@@ -48,6 +48,8 @@
 #include <QSettings>
 #include <QSignalMapper>
 #include <QStatusBar>
+#include <QStyle>
+#include <QTabBar>
 #include <QThread>
 #include <QTimer>
 #include <QToolBar>
@@ -1401,7 +1403,7 @@ bool MainWindow::eventFilter(QObject* o, QEvent* e)
     return QMainWindow::eventFilter(o, e);
 }
 
-void MainWindow::addWindow(MDIView* view)
+void MainWindow::addWindow(MDIView* view, bool closeButton)
 {
     // make workspace parent of view
 
@@ -1426,6 +1428,20 @@ void MainWindow::addWindow(MDIView* view)
         QAction* action = menu->addAction(tr("Close All"));
         connect(action, &QAction::triggered, d->mdiArea, &QMdiArea::closeAllSubWindows);
         d->mdiArea->addSubWindow(child);
+
+        if (!closeButton) {
+            QTabBar* tabBar = d->mdiArea->findChild<QTabBar*>();
+            if (tabBar) {
+                int index = tabBar->count() - 1;
+                // The style decides on which side QTabBar puts the close button
+                auto side = static_cast<QTabBar::ButtonPosition>(tabBar->style()->styleHint(
+                    QStyle::SH_TabBar_CloseButtonPosition,
+                    nullptr,
+                    tabBar
+                ));
+                tabBar->setTabButton(index, side, nullptr);
+            }
+        }
     }
 
     connect(view, &MDIView::message, this, &MainWindow::showMessage);
