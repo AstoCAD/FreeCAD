@@ -35,7 +35,7 @@ These typically need to be modified for each FreeCAD release
 
 #--------------------------------
 # Generate the version and payload instructions from the staged build.
-!execute '"${FILES_FREECAD}\bin\freecadcmd.exe" --safe-mode "${__FILEDIR__}\write_version_nsh.py" --pass "${FILES_FREECAD}" "${FILES_DEPS}"' = 0
+!execute '"${FILES_FREECAD}\bin\AstoCADcmd.exe" --safe-mode "${__FILEDIR__}\write_version_nsh.py" --pass "${FILES_FREECAD}" "${FILES_DEPS}"' = 0
 !include /CHARSET=UTF8 "${__FILEDIR__}\version.nsh"
 !delfile "${__FILEDIR__}\version.nsh"
 

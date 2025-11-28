@@ -8,7 +8,7 @@ import sys
 import FreeCAD
 
 
-PAYLOAD_DIRS = ('bin', 'data', 'doc', 'Ext', 'lib', 'Mod')
+PAYLOAD_DIRS = ('bin', 'data', 'doc', 'Ext', 'lib', 'Mod', 'share')
 
 
 def installed_path(path):
