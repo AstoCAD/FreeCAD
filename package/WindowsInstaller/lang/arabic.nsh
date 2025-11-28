@@ -1,5 +1,5 @@
 ﻿/*
-FreeCAD Installer Language File
+AstoCAD Installer Language File
 Language: Arabic
 */
 
@@ -11,7 +11,7 @@ ${LangFileString} TEXT_WELCOME "هذا المساعد سوف يرشدك خلال
 				$\r$\n\
 				$_CLICK"
 
-${LangFileString} TEXT_FINISH_WEBSITE "زيارة freecad.org لمشاهدة آخر الاخبار, الدعم والأفكار"
+${LangFileString} TEXT_FINISH_WEBSITE "زيارة AstoCAD.com لمشاهدة آخر الاخبار, الدعم والأفكار"
 
 ${LangFileString} SecFileAssocTitle "اقتران الملف"
 ${LangFileString} SecDesktopTitle "رمز سطح المكتب"
@@ -32,9 +32,9 @@ ${LangFileString} UnNotInRegistryLabel "لم يتم العثور على ليك �
 ${LangFileString} UnInstallRunning "يجب إغلاق ليك أولا!"
 ${LangFileString} UnNotAdminLabel "يجب أن يكون لديك صلاحيات المدير لكي تحذف ليك!"
 ${LangFileString} UnReallyRemoveLabel "هل ترغب بإزالة ليك مع كل مكوناته؟"
-${LangFileString} UnFreeCADPreferencesTitle 'تفضيلات مستخدم ليك'
+${LangFileString} UnAstoCADPreferencesTitle 'تفضيلات مستخدم ليك'
 
-${LangFileString} SecUnPreferencesDescription 'حذف FreeCAD$\'s ضبط$\r$\n\
+${LangFileString} SecUnPreferencesDescription 'حذف AstoCAD$\'s ضبط$\r$\n\
 						(مجلد $\"$AppPre\username\$\r$\n\
 						$AppSuff\$\r$\n\
 						${APP_DIR_USERDATA}$\")$\r$\n\

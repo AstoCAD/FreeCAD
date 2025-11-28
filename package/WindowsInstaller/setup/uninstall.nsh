@@ -88,7 +88,7 @@ SectionEnd
 
 #---------------------------------
 # user preferences
-Section /o "un.$(UnFreeCADPreferencesTitle)" un.SecUnPreferences
+Section /o "un.$(UnAstoCADPreferencesTitle)" un.SecUnPreferences
 
  # issue a warning dialog
  MessageBox MB_YESNO|MB_DEFBUTTON2|MB_ICONEXCLAMATION $(DialogUnPreferences) /SD IDYES IDYES +2 # continue if yes

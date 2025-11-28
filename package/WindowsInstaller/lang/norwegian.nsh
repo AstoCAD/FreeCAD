@@ -1,5 +1,5 @@
 ﻿/*
-FreeCAD Installer Language File
+AstoCAD Installer Language File
 Language: Norwegian
 */
 
@@ -11,32 +11,32 @@ ${LangFileString} TEXT_WELCOME "Denne veiviseren installerer $(^NameDA) på data
 				$\r$\n\
 				$_CLICK"
 
-${LangFileString} TEXT_FINISH_WEBSITE "Besøk freecad.org for de seneste nyhetene, hjelp og støtte"
+${LangFileString} TEXT_FINISH_WEBSITE "Besøk AstoCAD.com for de seneste nyhetene, hjelp og støtte"
 
 ${LangFileString} SecFileAssocTitle "Fil-assosiasjoner"
 ${LangFileString} SecDesktopTitle "Skrivebordsikon"
 
-${LangFileString} SecCoreDescription "FreeCAD-filene."
-${LangFileString} SecFileAssocDescription "Filer med endelsen .FCStd åpnes automatisk i FreeCAD."
-${LangFileString} SecDesktopDescription "Et FreeCAD-ikon på skrivebordet."
+${LangFileString} SecCoreDescription "AstoCAD-filene."
+${LangFileString} SecFileAssocDescription "Filer med endelsen .FCStd åpnes automatisk i AstoCAD."
+${LangFileString} SecDesktopDescription "Et AstoCAD-ikon på skrivebordet."
 
-${LangFileString} AlreadyInstalled "FreeCAD ${APP_SERIES_KEY2} er allerede installert!$\r$\n\
-				Vil du likevel installere FreeCAD over den eksisterende versjonen?"
-${LangFileString} NewerInstalled "Du prøver å installere en eldre versjon av FreeCAD enn den du har installert fra før.$\r$\n\
-				  Dersom du ønsker dette må du avinstallere FreeCAD $OldVersionNumber først."
+${LangFileString} AlreadyInstalled "AstoCAD ${APP_SERIES_KEY2} er allerede installert!$\r$\n\
+				Vil du likevel installere AstoCAD over den eksisterende versjonen?"
+${LangFileString} NewerInstalled "Du prøver å installere en eldre versjon av AstoCAD enn den du har installert fra før.$\r$\n\
+				  Dersom du ønsker dette må du avinstallere AstoCAD $OldVersionNumber først."
 
-${LangFileString} FinishPageRun "Start FreeCAD"
+${LangFileString} FinishPageRun "Start AstoCAD"
 
-${LangFileString} UnNotInRegistryLabel "Fant ikke FreeCAD i registeret.$\r$\n\
+${LangFileString} UnNotInRegistryLabel "Fant ikke AstoCAD i registeret.$\r$\n\
 					Snarveier på skrivebordet og i startmenyen fjernes ikke."
-${LangFileString} UnInstallRunning "Du må avslutte FreeCAD først!"
-${LangFileString} UnNotAdminLabel "Du må ha administratorrettigheter for å fjerne FreeCAD!"
-${LangFileString} UnReallyRemoveLabel "Er du sikker på at du vil fjerne FreeCAD og alle tilhørende komponenter?"
-${LangFileString} UnFreeCADPreferencesTitle 'FreeCAD sine bruker innstillinger'
+${LangFileString} UnInstallRunning "Du må avslutte AstoCAD først!"
+${LangFileString} UnNotAdminLabel "Du må ha administratorrettigheter for å fjerne AstoCAD!"
+${LangFileString} UnReallyRemoveLabel "Er du sikker på at du vil fjerne AstoCAD og alle tilhørende komponenter?"
+${LangFileString} UnAstoCADPreferencesTitle 'AstoCAD sine bruker innstillinger'
 
-${LangFileString} SecUnPreferencesDescription 'Sletter FreeCAD sine konfigurasjonsmapper$\r$\n\
+${LangFileString} SecUnPreferencesDescription 'Sletter AstoCAD sine konfigurasjonsmapper$\r$\n\
 						$\"$AppPre\username\$\r$\n\
 						$AppSuff\$\r$\n\
 						${APP_DIR_USERDATA}$\")$\r$\n\
 						for alle brukere.'
-${LangFileString} SecUnProgramFilesDescription "Avinstallerer FreeCAD og alle delkomponenter."
+${LangFileString} SecUnProgramFilesDescription "Avinstallerer AstoCAD og alle delkomponenter."

@@ -1,5 +1,5 @@
 ﻿/*
-FreeCAD Installer Language File
+AstoCAD Installer Language File
 Language: Russian
 */
 
@@ -11,32 +11,32 @@ ${LangFileString} TEXT_WELCOME "Этот мастер проведет вас ч
 				$\r$\n\
 				$_CLICK"
 
-${LangFileString} TEXT_FINISH_WEBSITE "Перейти на freecad.org за новостями, поддержкой и советами"
+${LangFileString} TEXT_FINISH_WEBSITE "Перейти на AstoCAD.com за новостями, поддержкой и советами"
 
 ${LangFileString} SecFileAssocTitle "Ассоциации файлов"
 ${LangFileString} SecDesktopTitle "Значок на рабочем столе"
 
-${LangFileString} SecCoreDescription "Файлы FreeCAD."
-${LangFileString} SecFileAssocDescription "Файлы с расширением .FCStd будут автоматически открываться в FreeCAD."
-${LangFileString} SecDesktopDescription "Значок FreeCAD на рабочем столе."
+${LangFileString} SecCoreDescription "Файлы AstoCAD."
+${LangFileString} SecFileAssocDescription "Файлы с расширением .FCStd будут автоматически открываться в AstoCAD."
+${LangFileString} SecDesktopDescription "Значок AstoCAD на рабочем столе."
 
-${LangFileString} AlreadyInstalled "FreeCAD ${APP_SERIES_KEY2} уже установлен!$\r$\n\
-				Вы все равно хотите установить FreeCAD поверх существующей версии?"
-${LangFileString} NewerInstalled "Вы пытаетесь установить более старую версию FreeCAD, чем уже установленная.$\r$\n\
-				  Если вы действительно хотите этого, то сначала необходимо удалить существующий FreeCAD $OldVersionNumber."
+${LangFileString} AlreadyInstalled "AstoCAD ${APP_SERIES_KEY2} уже установлен!$\r$\n\
+				Вы все равно хотите установить AstoCAD поверх существующей версии?"
+${LangFileString} NewerInstalled "Вы пытаетесь установить более старую версию AstoCAD, чем уже установленная.$\r$\n\
+				  Если вы действительно хотите этого, то сначала необходимо удалить существующий AstoCAD $OldVersionNumber."
 
-${LangFileString} FinishPageRun "Запустить FreeCAD"
+${LangFileString} FinishPageRun "Запустить AstoCAD"
 
-${LangFileString} UnNotInRegistryLabel "Не удалось найти FreeCAD в реестре.$\r$\n\
+${LangFileString} UnNotInRegistryLabel "Не удалось найти AstoCAD в реестре.$\r$\n\
 					Ярлыки на рабочем столе и в меню Пуск не будут удалены."
-${LangFileString} UnInstallRunning "Вы должны сначала закрыть FreeCAD!"
-${LangFileString} UnNotAdminLabel "Необходимо иметь права администратора для удаления FreeCAD!"
-${LangFileString} UnReallyRemoveLabel "Вы действительно хотите полностью удалить FreeCAD и все его компоненты?"
-${LangFileString} UnFreeCADPreferencesTitle 'Пользовательские настройки FreeCAD'
+${LangFileString} UnInstallRunning "Вы должны сначала закрыть AstoCAD!"
+${LangFileString} UnNotAdminLabel "Необходимо иметь права администратора для удаления AstoCAD!"
+${LangFileString} UnReallyRemoveLabel "Вы действительно хотите полностью удалить AstoCAD и все его компоненты?"
+${LangFileString} UnAstoCADPreferencesTitle 'Пользовательские настройки AstoCAD'
 
-${LangFileString} SecUnPreferencesDescription 'Удалить настройки FreeCAD$\r$\n\
+${LangFileString} SecUnPreferencesDescription 'Удалить настройки AstoCAD$\r$\n\
 						(каталог $\"$AppPre\username\$\r$\n\
 						$AppSuff\$\r$\n\
 						${APP_DIR_USERDATA}$\")$\r$\n\
 						для вас или для всех пользователей (если вы администратор).'
-${LangFileString} SecUnProgramFilesDescription "Удалить FreeCAD и все его компоненты."
+${LangFileString} SecUnProgramFilesDescription "Удалить AstoCAD и все его компоненты."

@@ -1,5 +1,5 @@
 ﻿/*
-FreeCAD Installer Language File
+AstoCAD Installer Language File
 Language: English
 */
 
@@ -11,41 +11,41 @@ ${LangFileString} TEXT_WELCOME "This wizard will guide you through the installat
 				$\r$\n\
 				$_CLICK"
 
-${LangFileString} TEXT_FINISH_WEBSITE "Visit freecad.org/ for the latest news, support and tips"
+${LangFileString} TEXT_FINISH_WEBSITE "Visit AstoCAD.com/ for the latest news, support and tips"
 
 ${LangFileString} SecFileAssocTitle "File associations"
 ${LangFileString} SecDesktopTitle "Desktop icon"
 
-${LangFileString} SecCoreDescription "The FreeCAD files."
-${LangFileString} SecFileAssocDescription "Files with a .FCStd extension will automatically open in FreeCAD."
-${LangFileString} SecDesktopDescription "A FreeCAD icon on the desktop."
+${LangFileString} SecCoreDescription "The AstoCAD files."
+${LangFileString} SecFileAssocDescription "Files with a .FCStd extension will automatically open in AstoCAD."
+${LangFileString} SecDesktopDescription "A AstoCAD icon on the desktop."
 
-${LangFileString} AlreadyInstalled "FreeCAD ${APP_SERIES_KEY2} is already installed!$\r$\n\
-				Do you nevertheless want to install FreeCAD over the existing version?"
-${LangFileString} NewerInstalled "You are trying to install an older version of FreeCAD than what you have installed.$\r$\n\
-				  If you really want this, you must uninstall the existing FreeCAD $OldVersionNumber before."
+${LangFileString} AlreadyInstalled "AstoCAD ${APP_SERIES_KEY2} is already installed!$\r$\n\
+				Do you nevertheless want to install AstoCAD over the existing version?"
+${LangFileString} NewerInstalled "You are trying to install an older version of AstoCAD than what you have installed.$\r$\n\
+				  If you really want this, you must uninstall the existing AstoCAD $OldVersionNumber before."
 
-${LangFileString} FinishPageRun "Launch FreeCAD"
+${LangFileString} FinishPageRun "Launch AstoCAD"
 
-${LangFileString} UnNotInRegistryLabel "Unable to find FreeCAD in the registry.$\r$\n\
+${LangFileString} UnNotInRegistryLabel "Unable to find AstoCAD in the registry.$\r$\n\
 					Shortcuts on the desktop and in the Start Menu will not be removed."
-${LangFileString} UnInstallRunning "You must close FreeCAD first!"
-${LangFileString} UnNotAdminLabel "You must have administrator privileges to uninstall FreeCAD!"
-${LangFileString} UnReallyRemoveLabel "Are you sure you want to completely remove FreeCAD and all of its components?"
-${LangFileString} UnFreeCADPreferencesTitle 'FreeCAD$\'s user preferences'
+${LangFileString} UnInstallRunning "You must close AstoCAD first!"
+${LangFileString} UnNotAdminLabel "You must have administrator privileges to uninstall AstoCAD!"
+${LangFileString} UnReallyRemoveLabel "Are you sure you want to completely remove AstoCAD and all of its components?"
+${LangFileString} UnAstoCADPreferencesTitle 'AstoCAD$\'s user preferences'
 
-${LangFileString} SecUnPreferencesDescription 'Deletes FreeCAD$\'s configuration$\r$\n\
+${LangFileString} SecUnPreferencesDescription 'Deletes AstoCAD$\'s configuration$\r$\n\
 						(folder $\"$AppPre\username\$\r$\n\
 						$AppSuff\$\r$\n\
 						${APP_DIR_USERDATA}$\")$\r$\n\
 						for you or for all users (if you are admin).'
-${LangFileString} DialogUnPreferences 'You chose to delete the FreeCAD user configuration.$\r$\n\
-						This will also delete all installed FreeCAD addons, and will affect the$\r$\n\
-						preferences for all versions of FreeCAD.$\r$\n\
+${LangFileString} DialogUnPreferences 'You chose to delete the AstoCAD user configuration.$\r$\n\
+						This will also delete all installed AstoCAD addons, and will affect the$\r$\n\
+						preferences for all versions of AstoCAD.$\r$\n\
 						Are you sure you want to proceed?'
-${LangFileString} SecUnProgramFilesDescription "Uninstall FreeCAD and all of its components."
+${LangFileString} SecUnProgramFilesDescription "Uninstall AstoCAD and all of its components."
 
-${LangFileString} DirNotEmptyWarning "This folder already contains files or folders:$\r$\n$INSTDIR$\r$\n$\r$\nChoose an empty folder to install FreeCAD."
-${LangFileString} UnsafeLegacyFolder "Removing the old copy of FreeCAD could delete other files in this folder:$\r$\n$RegisteredDir$\r$\n$\r$\nRun Setup again and choose a new, empty folder. Then clean up the old folder by hand. Keep anything that isn't part of FreeCAD, and don't run the old uninstaller."
-${LangFileString} RegisteredUninstallFailed "Setup couldn't remove the old copy of FreeCAD, so it didn't install the new one."
-${LangFileString} InvalidInstallPath "FreeCAD Setup couldn't open this folder:$\r$\n$INSTDIR"
+${LangFileString} DirNotEmptyWarning "This folder already contains files or folders:$\r$\n$INSTDIR$\r$\n$\r$\nChoose an empty folder to install AstoCAD."
+${LangFileString} UnsafeLegacyFolder "Removing the old copy of AstoCAD could delete other files in this folder:$\r$\n$RegisteredDir$\r$\n$\r$\nRun Setup again and choose a new, empty folder. Then clean up the old folder by hand. Keep anything that isn't part of AstoCAD, and don't run the old uninstaller."
+${LangFileString} RegisteredUninstallFailed "Setup couldn't remove the old copy of AstoCAD, so it didn't install the new one."
+${LangFileString} InvalidInstallPath "AstoCAD Setup couldn't open this folder:$\r$\n$INSTDIR"
