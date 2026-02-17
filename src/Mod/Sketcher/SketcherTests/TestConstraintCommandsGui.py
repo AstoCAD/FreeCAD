@@ -4,7 +4,7 @@
 import FreeCAD as App
 import Part
 import Sketcher
-from PySide import QtCore
+from PySide import QtCore, QtGui
 from SketcherTests.GuiTestCase import FreeCADGui as Gui, SketcherGuiTestCase
 
 
@@ -298,6 +298,37 @@ class TestConstraintCommandsGui(SketcherGuiTestCase):
                 self.assertEqual(self.sketch.solve(), 0)
                 self.doc.undo()
                 self.assertEqual(self.sketch.ConstraintCount, count)
+
+    def test_manipulator_changes_context_menu(self):
+        recipients = []
+        menus = []
+
+        class Manipulator:
+            def modifyContextMenu(self, recipient):
+                recipients.append(recipient)
+                return {"append": "Std_About", "menuItem": "Sketcher_DeleteAllConstraints"}
+
+        def close_menu():
+            menu = QtGui.QApplication.activePopupWidget()
+            if menu:
+                menus.append(Gui.Command.get("Std_About").getAction()[0] in menu.actions())
+                menu.close()
+
+        # The menu runs its own event loop, so a timer has to close it.
+        timer = QtCore.QTimer()
+        timer.timeout.connect(close_menu)
+        manipulator = Manipulator()
+        Gui.addWorkbenchManipulator(manipulator)
+        try:
+            Gui.Selection.clearSelection()
+            self.flush_gui(50)
+            timer.start(50)
+            self.right_click(self.viewport, QtCore.QPoint(40, self.viewport.height() - 40))
+        finally:
+            timer.stop()
+            Gui.removeWorkbenchManipulator(manipulator)
+        self.assertEqual(recipients, ["Sketch"])
+        self.assertEqual(menus, [True])
 
     def test_disabled_continuous_mode_releases_previous_handler(self):
         notifications = App.ParamGet("User parameter:BaseApp/Preferences/NotificationArea")

@@ -353,6 +353,12 @@ void Workbench::setupCustomShortcuts() const
 
 void Workbench::createContextMenu(const char* recipient, MenuItem* item) const
 {
+    // The sketch menu has its own action row
+    if (strcmp(recipient, "Sketch") != 0
+        && Gui::Selection().countObjectsOfType<App::DocumentObject>() > 0) {
+        *item << "Std_ContextActionRow" << "Separator";
+    }
+
     setupContextMenu(recipient, item);
     WorkbenchManipulator::changeContextMenu(recipient, item);
 }
