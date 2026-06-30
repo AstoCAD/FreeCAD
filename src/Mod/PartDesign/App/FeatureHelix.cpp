@@ -379,6 +379,15 @@ App::DocumentObjectExecReturn* Helix::execute()
     double angle = Angle.getValue();
     double growth = Growth.getValue();
 
+    // Height and Height2 accept negative values, so no constraint clamps an infinite value
+    // set from Python or the property editor; it would reach the helix path as inf or NaN.
+    const bool usesHeight = mode != HelixMode::pitch_turns_angle;
+    if (usesHeight && (!std::isfinite(height) || (twoSides && !std::isfinite(height2)))) {
+        return new App::DocumentObjectExecReturn(
+            QT_TRANSLATE_NOOP("Exception", "Error: height must be a finite number!")
+        );
+    }
+
     const bool trimOverlap = twoSides && mode != HelixMode::pitch_turns_angle
         && isNegativeHeight(height) != isNegativeHeight(height2);
     if (trimOverlap && std::abs(height + height2) < Precision::Confusion()) {

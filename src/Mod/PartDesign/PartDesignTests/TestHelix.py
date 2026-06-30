@@ -22,7 +22,7 @@
 # *                                                                         *
 # ***************************************************************************
 
-from math import hypot, pi, radians, tan
+from math import hypot, isfinite, pi, radians, tan
 from pathlib import Path
 import tempfile
 import unittest
@@ -491,6 +491,22 @@ class TestHelix(unittest.TestCase):
                 helix.Height2 = -50
                 self.Doc.recompute()
                 self.assertIn("Invalid", helix.State)
+
+    def testInfiniteHeightFails(self):
+        """Height and Height2 accept negative values, so an infinite value is not clamped."""
+        for sideType, propertyName in (("One side", "Height"), ("Two sides", "Height2")):
+            with self.subTest(sideType=sideType, propertyName=propertyName):
+                helix = self.createRectangleHelix("InfiniteHeightBody")
+                helix.SideType = sideType
+                helix.Mode = 2  # height-turns-angle derives Pitch and Growth from the heights
+                self.Doc.recompute()
+                self.assertNotIn("Invalid", helix.State)
+                setattr(helix, propertyName, float("inf"))
+                self.Doc.recompute()
+                self.assertIn("Invalid", helix.State)
+                # The infinite height must not reach the derived values (inf * tan(0) is NaN).
+                self.assertTrue(isfinite(helix.Pitch.Value))
+                self.assertTrue(isfinite(helix.Growth.Value))
 
     def testTwoSidedSaveRestore(self):
         """Retain direction, signed heights and recomputation after reopening."""
