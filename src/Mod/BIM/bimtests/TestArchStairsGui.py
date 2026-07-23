@@ -92,3 +92,20 @@ class TestArchStairsGui(TestArchBaseGui):
 
         self.assertTrue(segment.RailingLeft.ViewObject.Visibility)
         self.assertTrue(segment.RailingRight.ViewObject.Visibility)
+
+    def test_stair_designer_does_not_create_a_stair_under_an_open_task_dialog(self):
+        import FreeCADGui
+        from PySide import QtGui
+        from bimcommands.BimStairDesigner import Arch_StairDesigner
+
+        class _OtherPanel:
+            def __init__(self):
+                self.form = QtGui.QWidget()
+
+        FreeCADGui.Control.showDialog(_OtherPanel())
+        names = [o.Name for o in self.document.Objects]
+
+        Arch_StairDesigner().Activated()
+
+        self.assertEqual([o.Name for o in self.document.Objects], names)
+        self.assertFalse(self.document.HasPendingTransaction)
