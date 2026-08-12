@@ -46,6 +46,14 @@ public:
 
     virtual void mouseMoveEvent(QMouseEvent* event) = 0;
     virtual void mousePressEvent(QMouseEvent* event) { Q_UNUSED(event) };
+    // return true when the handler consumed the event; otherwise the page view handles it.
+    // Consumed by default: most handlers run inside a task dialog, and scene items open
+    // their own edit dialogs on double-click, which would replace that task.
+    virtual bool mouseDoubleClickEvent(QMouseEvent* event)
+    {
+        Q_UNUSED(event)
+        return true;
+    };
     virtual void mouseReleaseEvent(QMouseEvent* event);
 
     virtual void keyPressEvent(QKeyEvent* event) = 0;
