@@ -300,6 +300,13 @@ public:
         }
     }
 
+    bool mouseDoubleClickEvent(QMouseEvent* event) override
+    {
+        // leave double-clicks to the page view, so the item under the cursor gets selected
+        Q_UNUSED(event)
+        return false;
+    }
+
     void mouseMoveEvent(QMouseEvent* event) override
     {
         mousePos = event->pos();
