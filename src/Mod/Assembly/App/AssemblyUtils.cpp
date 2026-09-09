@@ -44,6 +44,7 @@
 #include <Base/Interpreter.h>
 
 #include <algorithm>
+#include <set>
 
 #include <Mod/Part/App/DatumFeature.h>
 #include <Mod/Part/App/LinkArray.h>
@@ -833,7 +834,7 @@ void collectComponentsRecursively(
         else if (obj->isLinkGroup()) {
             auto* linkGroup = static_cast<App::Link*>(obj);
             for (auto* elt : linkGroup->ElementList.getValues()) {
-                if (!elt || isSuppressedLinkElement(elt)) {
+                if (!elt || !visited.insert(elt).second || isSuppressedLinkElement(elt)) {
                     continue;
                 }
                 results.push_back(elt);
