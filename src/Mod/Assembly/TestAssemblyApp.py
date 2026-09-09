@@ -22,6 +22,22 @@
 import TestApp
 
 from AssemblyTests.TestCore import TestCore
+from AssemblyTests.TestDynamics import TestDynamics
+from AssemblyTests.TestPointMeasurement import TestPointMeasurement
+from AssemblyTests.TestMotionProfile import TestMotionProfile
+from AssemblyTests.TestSimulationEvents import TestSimulationEvents
+from AssemblyTests.TestSimulationRegression import TestSimulationRegression
+from AssemblyTests.TestContact import TestContact
+from AssemblyTests.TestContactGroups import TestContactGroups
+from AssemblyTests.TestMassProperties import TestMassProperties
 
 # Use the modules so that code checkers don't complain (flake8)
 True if TestCore else False
+True if TestDynamics else False
+True if TestPointMeasurement else False
+True if TestMotionProfile else False
+True if TestSimulationEvents else False
+True if TestSimulationRegression else False
+True if TestContact else False
+True if TestContactGroups else False
+True if TestMassProperties else False
