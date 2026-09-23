@@ -22,6 +22,9 @@
 
 #pragma once
 
+#include <map>
+#include <string>
+
 #include <Inventor/events/SoKeyboardEvent.h>
 
 #include <Base/Exception.h>
@@ -421,6 +424,11 @@ public:
 
     ~DrawSketchDefaultHandler() override
     {}
+
+    bool addsToActiveLayer() const override
+    {
+        return true;
+    }
 
     /** @name public DrawSketchHandler interface
      * NOTE: Not intended to be specialised. It calls some functions intended to be
@@ -1012,6 +1020,7 @@ protected:
     {
         auto shapeGeometry = toPointerVector(ShapeGeometry);
         std::string sketchObj = Gui::Command::getObjectCmd(sketchgui->getObject());
+        const int firstGeoId = getHighestCurveIndex() + 1;
         Gui::Command::doCommand(Gui::Command::Doc, "ActiveSketch = %s\n", sketchObj.c_str());
         Gui::Command::doCommand(
             Gui::Command::Doc,
@@ -1022,6 +1031,9 @@ protected:
             )
                 .c_str()
         );
+
+        // before the constraints: a layer decides which constraints its geometry takes
+        commandRestoreShapeGeometryLayers(firstGeoId);
 
         size_t initialConstraintCount = sketchgui->getSketchObject()->Constraints.getSize();
         auto shapeConstraints = toPointerVector(ShapeConstraints);
@@ -1049,6 +1061,43 @@ protected:
     //@}
 
 private:
+    /** Geometry copied from the sketch (by the transform tools) keeps the layer of its source,
+     * as copies do in SketchObject. The Python code that adds ShapeGeometry does not carry the
+     * layer, so the copies arrive on the active layer and are moved back here. Fresh geometry
+     * has no layer and stays on the active one. So does a copy whose layer is locked: a locked
+     * layer takes no new geometry.*/
+    void commandRestoreShapeGeometryLayers(int firstGeoId)
+    {
+        const Sketcher::SketchObject* sketch = sketchgui->getSketchObject();
+        const int activeLayer = static_cast<int>(sketch->ActiveLayer.getValue());
+        const int arrivalLayer = sketch->hasLayer(activeLayer) ? activeLayer : 0;
+
+        std::map<int, std::string> geoIdsOfLayer;
+        for (size_t i = 0; i < ShapeGeometry.size(); ++i) {
+            const int layer
+                = Sketcher::GeometryFacade::getFacade(ShapeGeometry[i].get())->getGeometryLayerId();
+            if (layer < 0 || layer == arrivalLayer) {
+                continue;
+            }
+            std::string& geoIds = geoIdsOfLayer[layer];
+            if (!geoIds.empty()) {
+                geoIds += ",";
+            }
+            geoIds += std::to_string(firstGeoId + static_cast<int>(i));
+        }
+        for (const auto& [layer, geoIds] : geoIdsOfLayer) {
+            if (!sketch->hasLayer(layer) || sketch->isLayerLocked(layer)) {
+                continue;
+            }
+            Gui::cmdAppObjectArgs(
+                sketchgui->getObject(),
+                "setGeometryLayer([%s], %d)",
+                geoIds.c_str(),
+                layer
+            );
+        }
+    }
+
     // Reassign the correct virtual space index for the added constraints
     void reassignVirtualSpace(size_t startIndex)
     {
