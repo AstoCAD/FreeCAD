@@ -21,6 +21,7 @@ SET(Test_SRCS
     TestIntPairList.py
     TestGui.py
     TestGroupVisibilityRestoreGui.py
+    TestPropertyEditorGui.py
     TestPySideUic.py
     TestUnicode.py
     TestUnits.py

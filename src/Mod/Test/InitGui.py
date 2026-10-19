@@ -101,6 +101,7 @@ FreeCAD.__unit_test__ += [
     "TestTreeSelection",
     "TestView3DFramebufferCapture",
     "TestGroupVisibilityRestoreGui",
+    "TestPropertyEditorGui",
     "TestGraphicsViewWrapping",
     "TestMDIView",
     "TestRubberbandSelection",
