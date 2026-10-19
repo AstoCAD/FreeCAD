@@ -40,4 +40,6 @@ class CosmeticEdge(PyObjectBase):
     """Gives the radius of CosmeticEdge in mm."""
 
     Format: dict
-    """The appearance attributes (style, weight, color, visible) for this CosmeticEdge."""
+    """The appearance attributes (style, weight, color, visible, lineNumber) for this CosmeticEdge.
+    The line number follows the style unless lineNumber is given. A lineNumber equal to the
+    current one does not override a changed style."""
