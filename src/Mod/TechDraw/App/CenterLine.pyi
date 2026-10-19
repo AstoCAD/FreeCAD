@@ -38,7 +38,8 @@ class CenterLine(PyObjectBase):
     """0 - vert/ 1 - horiz/ 2 - aligned."""
 
     Format: dict[str, Any]
-    """The appearance attributes (style, color, weight, visible) for this CenterLine."""
+    """The appearance attributes (style, color, weight, visible) for this CenterLine.
+    A changed style also selects the matching line number."""
 
     HorizShift: float
     """The left/right offset for this CenterLine."""

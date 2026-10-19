@@ -27,6 +27,7 @@
 
 #include "CenterLinePy.h"
 #include "DrawUtil.h"
+#include "LineGenerator.h"
 
 
 using namespace TechDraw;
@@ -135,6 +136,10 @@ void CenterLinePy::setFormat(Py::Dict arg)
     }
 
     TechDraw::LineFormat* format = &(this->getCenterLinePtr()->m_format);
+    if (style != format->getStyle()) {
+        // the line is drawn from its line number, so a new style selects the matching line
+        format->setLineNumber(LineGenerator::fromQtStyle(static_cast<Qt::PenStyle>(style)));
+    }
     format->setStyle(style);
     format->setWidth(weight);
     format->setColor(DrawUtil::pyTupleToColor(pColor));
