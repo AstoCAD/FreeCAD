@@ -9,6 +9,50 @@ import MatGui
 import Materials
 import Part
 from PySide import QtCore, QtWidgets
+from pivy import coin
+
+
+class TestMeasureDistanceDisplayUnit(unittest.TestCase):
+    def setUp(self):
+        self.doc = App.newDocument("MeasureDistanceDisplayUnitTest")
+        self.measure = self.doc.addObject("Measure::MeasureDistanceDetached", "Distance")
+        self.measure.Position1 = App.Vector(0, 0, 0)
+        self.measure.Position2 = App.Vector(30, 40, 120)
+        self.measure.ViewObject.ShowDelta = True
+        self.doc.recompute()
+
+    def tearDown(self):
+        App.closeDocument(self.doc.Name)
+
+    def annotation_nodes(self):
+        search = coin.SoSearchAction()
+        search.setType(coin.SoType.fromName("SoFrameLabel"))
+        search.setInterest(coin.SoSearchAction.ALL)
+        search.setSearchingAll(True)
+        # The delta dimensions are nodekits; their internal labels are excluded
+        # from Coin searches unless nodekit child searching is enabled.
+        searching_children = coin.SoBaseKit.isSearchingChildren()
+        try:
+            coin.SoBaseKit.setSearchingChildren(True)
+            search.apply(self.measure.ViewObject.RootNode)
+        finally:
+            coin.SoBaseKit.setSearchingChildren(searching_children)
+        paths = search.getPaths()
+        nodes = [
+            coin.SoFullPath.fromSoPath(paths[index]).getTail()
+            for index in range(paths.getLength())
+        ]
+        self.assertEqual(len(nodes), 4)
+        return nodes
+
+    def test_delta_annotation_background_preserves_blue_channel(self):
+        expected = (0.1, 0.2, 0.8)
+        self.measure.ViewObject.TextBackgroundColor = expected
+        Gui.updateGui()
+        for node in self.annotation_nodes():
+            actual = node.getField("backgroundColor").getValue().getValue()
+            for channel, value in zip(actual, expected):
+                self.assertAlmostEqual(channel, value, places=6)
 
 
 class TestMassPropertiesMaterial(unittest.TestCase):
