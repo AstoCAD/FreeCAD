@@ -200,8 +200,11 @@ PyObject* DocumentPy::load(PyObject* args)
         return nullptr;
     }
 
-    getDocumentPtr()->FileName.setValue(filename);
-    Base::FileInfo fi(filename);
+    // The document keeps the file name for later saves and external links: make it
+    // independent of the working directory, which may change.
+    const std::string file = Base::FileInfo::absolutePath(filename);
+    getDocumentPtr()->FileName.setValue(file);
+    Base::FileInfo fi(file);
     if (!fi.isReadable()) {
         PyErr_Format(PyExc_IOError, "No such file or directory: '%s'", filename);
         return nullptr;

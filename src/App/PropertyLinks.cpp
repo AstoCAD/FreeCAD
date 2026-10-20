@@ -3420,7 +3420,12 @@ public:
         }
 
         QFileInfo docFileInfo{QString::fromUtf8(docPath)};
-        QDir docDir(docFileInfo.canonicalPath());
+        // canonicalPath() is not usable while the owner file does not exist
+        // yet (e.g. a link made during the first save): it gives an empty or
+        // "." path, which would make the path relative to the current working
+        // directory.
+        QDir docDir(docFileInfo.exists() ? docFileInfo.canonicalPath()
+                                         : docFileInfo.absolutePath());
         if (!absolute) {
             path = QDir::cleanPath(docDir.absoluteFilePath(path));
             if (fullPath) {
@@ -4223,8 +4228,24 @@ void PropertyXLink::Save(Base::Writer& writer) const
         writer.Stream() << writer.ind() << "<XLink name=\"" << _pcLink->getExportName();
     }
     else {
+        // Save the path relative to the owner document, so that the files can
+        // be moved together. filePath is relative to where the owner was when
+        // the link was resolved (see DocInfo::get()), which a Save As to
+        // another directory makes stale, so compute it again from the
+        // absolute path of the linked document.
         const char* path = filePath.c_str();
         std::string _path;
+        if (!exporting && docInfo && !filePath.empty()) {
+            try {
+                _path = DocInfo::getDocPath(docInfo->getFullPath().toUtf8().constData(),
+                                            owner->getDocument(),
+                                            true);
+                path = _path.c_str();
+            }
+            catch (const Base::Exception&) {
+                // owner not saved yet: keep filePath
+            }
+        }
         if (exporting) {
             // Here means we are exporting the owner but not exporting the
             // linked object.  Try to use absolute file path for easy transition
