@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 
+from AssemblyTests.TestHeadlessJointRestore import TestHeadlessJointRestoreGui
 from AssemblyTests.TestLoadUI import TestLoadUI
 from AssemblyTests.TestInitialVelocityUI import TestInitialVelocityUI
 from AssemblyTests.TestCommandInsertLink import TestCommandInsertLink
@@ -11,6 +12,7 @@ from AssemblyTests.TestSimulationTabs import TestSimulationTabs
 from AssemblyTests.TestViewProviderAssembly import TestViewProviderAssembly
 
 # Use the modules so that code checkers don't complain (flake8)
+True if TestHeadlessJointRestoreGui else False
 True if TestLoadUI else False
 True if TestInitialVelocityUI else False
 True if TestCommandInsertLink else False
