@@ -18,3 +18,5 @@
 #   License along with FreeCAD. If not, see https://www.gnu.org/licenses       #
 #                                                                              #
 ################################################################################
+
+FreeCAD.__unit_test__ += ["TestMeasureShapeFinder"]
