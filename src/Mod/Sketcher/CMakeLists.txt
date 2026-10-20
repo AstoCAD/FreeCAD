@@ -64,6 +64,7 @@ if(BUILD_GUI)
           SketcherTests/TestAttachmentSupport.py
           SketcherTests/TestSketchRubberbandGui.py
           SketcherTests/TestSketchDatumNavigationGui.py
+          SketcherTests/TestSketchReorientGui.py
     )
 endif(BUILD_GUI)
 
