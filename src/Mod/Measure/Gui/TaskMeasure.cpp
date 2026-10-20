@@ -33,6 +33,7 @@
 
 
 #include "TaskMeasure.h"
+#include "EditableFocus.h"
 
 #include <App/DocumentObjectGroup.h>
 #include <App/Link.h>
@@ -69,53 +70,6 @@ constexpr auto taskMeasureSettingsGroup = "TaskMeasure";
 constexpr auto taskMeasureShowDeltaSettingsName = "ShowDelta";
 constexpr auto taskMeasureAutoSaveSettingsName = "AutoSave";
 constexpr auto taskMeasureGreedySelection = "GreedySelection";
-
-bool isEditableWidget(QWidget* widget)
-{
-    for (; widget; widget = widget->parentWidget()) {
-        if (auto lineEdit = qobject_cast<QLineEdit*>(widget)) {
-            return !lineEdit->isReadOnly();
-        }
-        if (auto spinBox = qobject_cast<QAbstractSpinBox*>(widget)) {
-            return !spinBox->isReadOnly();
-        }
-        if (auto textEdit = qobject_cast<QTextEdit*>(widget)) {
-            return !textEdit->isReadOnly();
-        }
-        if (auto plainTextEdit = qobject_cast<QPlainTextEdit*>(widget)) {
-            return !plainTextEdit->isReadOnly();
-        }
-        if (auto comboBox = qobject_cast<QComboBox*>(widget)) {
-            return comboBox->isEditable();
-        }
-    }
-    return false;
-}
-
-bool hasEditableFocus()
-{
-    QWidget* focusWidget = QApplication::focusWidget();
-    if (isEditableWidget(focusWidget)) {
-        return true;
-    }
-
-    // A proxy editor keeps keyboard focus on its containing graphics view.
-    for (QWidget* widget = focusWidget; widget; widget = widget->parentWidget()) {
-        auto view = qobject_cast<QGraphicsView*>(widget);
-        if (!view || !view->scene()) {
-            continue;
-        }
-        for (auto item = view->scene()->focusItem(); item; item = item->parentItem()) {
-            if (auto proxy = qgraphicsitem_cast<QGraphicsProxyWidget*>(item)) {
-                QWidget* embeddedWidget = proxy->widget();
-                return embeddedWidget
-                    && (isEditableWidget(embeddedWidget)
-                        || isEditableWidget(embeddedWidget->focusWidget()));
-            }
-        }
-    }
-    return false;
-}
 
 class MeasureSaveShortcutFilter: public QObject
 {

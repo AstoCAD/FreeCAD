@@ -20,6 +20,7 @@
  ******************************************************************************/
 
 #include "TaskMassProperties.h"
+#include "EditableFocus.h"
 #include "Mod/Measure/App/MassPropertiesResult.h"
 #include "Mod/Measure/App/MassPropertiesObject.h"
 #include "ViewProviderMassPropertiesResult.h"
@@ -390,6 +391,12 @@ bool TaskMassProperties::eventFilter(QObject* watched, QEvent* event)
     if (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress) {
         auto* keyEvent = static_cast<QKeyEvent*>(event);
         if (keyEvent->key() != Qt::Key_Delete && keyEvent->key() != Qt::Key_Backspace) {
+            // The key can reach this filter at an object other than the editor, such as its
+            // window or a graphics view holding a proxy editor, so test the focus as well.
+            if (MeasureGui::isEditableWidget(qobject_cast<QWidget*>(watched))
+                || MeasureGui::hasEditableFocus()) {
+                return Gui::TaskView::TaskDialog::eventFilter(watched, event);
+            }
             event->accept();
             return true;
         }

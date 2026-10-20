@@ -37,6 +37,8 @@ SET(MeasureGui_SRCS
     ${MeasureGui_SRCS}
     AppMeasureGui.cpp
     Command.cpp
+    EditableFocus.cpp
+    EditableFocus.h
     Resources/Measure.qrc
     PreCompiled.h
     QuickMeasure.pyi
