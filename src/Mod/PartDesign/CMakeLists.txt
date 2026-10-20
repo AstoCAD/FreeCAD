@@ -78,6 +78,7 @@ if(BUILD_GUI)
         PartDesignTests/TestQuantityExpressionGui.py
         PartDesignTests/TestRevolutionReferencesGui.py
         PartDesignTests/TestMoveFeatureSourceTipGui.py
+        PartDesignTests/TestDuplicateEmptySelectionGui.py
         PartDesignTests/TestShapeBinderHighlightGui.py
         PartDesignTests/TestBooleanBoundingBoxGui.py
         PartDesignTests/TestBooleanDisplayGui.py
