@@ -104,6 +104,7 @@ FreeCAD.__unit_test__ += [
     "TestAddPropertyGui",
     "TestExpressionVarSetGui",
     "TestPropertyEditorGui",
+    "TestPropertyEditorCancelGui",
     "TestGestureNavigationGui",
     "TestTreeDeletionGui",
     "TestTreeLinkDeletionGui",
