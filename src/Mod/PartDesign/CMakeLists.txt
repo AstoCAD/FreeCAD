@@ -76,6 +76,7 @@ if(BUILD_GUI)
         PartDesignTests/TestLoftSelectionGui.py
         PartDesignTests/TestRevolutionReferencesGui.py
         PartDesignTests/TestMoveFeatureSourceTipGui.py
+        PartDesignTests/TestShapeBinderHighlightGui.py
         PartDesignTests/TestBooleanBoundingBoxGui.py
         PartDesignTests/TestBooleanDisplayGui.py
         PartDesignTests/TestBooleanDisplayModesGui.py
