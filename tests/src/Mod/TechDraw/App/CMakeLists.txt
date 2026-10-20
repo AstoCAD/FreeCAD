@@ -2,6 +2,7 @@
 
 add_executable(TechDraw_tests_run
         CosmeticExtension.cpp
+        DrawDimHelper.cpp
         DrawViewBreak.cpp
         DrawViewSection.cpp
         LineFormat.cpp
