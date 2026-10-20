@@ -438,7 +438,11 @@ void PropertyMatrix::setPyObject(PyObject* value)
                     cMatrix[x][y] = PyFloat_AsDouble(item);
                 }
                 else if (PyLong_Check(item)) {
-                    cMatrix[x][y] = (double)PyLong_AsLong(item);
+                    // a Python int may exceed a C long but still be a valid matrix value
+                    cMatrix[x][y] = PyLong_AsDouble(item);
+                    if (PyErr_Occurred()) {
+                        throw Py::Exception();
+                    }
                 }
                 else {
                     throw Base::TypeError(
