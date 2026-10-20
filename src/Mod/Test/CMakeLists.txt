@@ -36,6 +36,7 @@ SET(Test_SRCS
     TestPySideUic.py
     TestUnicode.py
     TestUnits.py
+    TestQuantityPower.py
     TestWorkbench.py
     unittestgui.py
     testmakeWireString.py

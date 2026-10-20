@@ -28,6 +28,7 @@ FreeCAD.__unit_test__ += [
     "TestBase",
     "TestFreeCADInit",
     "TestUnits",
+    "TestQuantityPower",
     "TestDocument",
     "TestLinkSuppression",
     "TestIntPairList",
