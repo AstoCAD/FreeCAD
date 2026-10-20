@@ -1599,6 +1599,7 @@ bool ViewProviderSketch::mouseButtonPressed(int Button, bool pressed, const SbVe
                     }
                     break;
                 }
+                case STATUS_SKETCH_StartRubberBand:
                 case STATUS_SKETCH_UseRubberBand:
                     // Cancel rubberband
                     rubberband->setWorking(false);
@@ -4852,6 +4853,11 @@ void ViewProviderSketch::unsetEdit(int ModNum)
         if (sketchHandler) {
             deactivateHandler();
         }
+        // An interaction still pending when edit ends, such as a press on empty space that
+        // has not yet started a rubberband, must not carry over into the next edit session.
+        if (Mode != STATUS_NONE) {
+            setSketchMode(STATUS_NONE);
+        }
 
         reparentAnnotations(false);
         editCoinManager = nullptr;
@@ -5024,6 +5030,10 @@ void ViewProviderSketch::unsetEditViewer(Gui::View3DInventorViewer* viewer)
     cameraSensor.setDeleteCallback(nullptr, nullptr);
     cameraSensor.detach();
 
+    if (Mode == STATUS_SKETCH_UseRubberBand) {
+        setSketchMode(STATUS_NONE);
+    }
+    rubberband->setWorking(false);
     viewer->removeGraphicsItem(rubberband.get());
     if (annotations) {
         annotations->cancelDrag();
