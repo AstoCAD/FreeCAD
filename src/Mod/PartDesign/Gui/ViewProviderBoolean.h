@@ -60,6 +60,8 @@ public:
     void beforeDelete() override;
     bool onDelete(const std::vector<std::string>&) override;
     const char* getDefaultDisplayMode() const override;
+    /// Selects the Tools scene for every shape style while Display is Tools
+    void setDisplayMode(const char* ModeName) override;
     std::vector<App::DocumentObject*> claimChildren3D() const override;
     void onChanged(const App::Property* prop) override;
     void update(const App::Property* prop) override;

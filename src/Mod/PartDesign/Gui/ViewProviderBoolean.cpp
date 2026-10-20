@@ -28,6 +28,7 @@
 #include <Inventor/nodes/SoTransform.h>
 
 #include <algorithm>
+#include <cstring>
 #include <set>
 #include <utility>
 
@@ -397,6 +398,18 @@ const char* ViewProviderBoolean::getDefaultDisplayMode() const
     return "Flat Lines";
 }
 
+void ViewProviderBoolean::setDisplayMode(const char* ModeName)
+{
+    ViewProvider::setDisplayMode(ModeName);
+
+    // Display=Tools replaces the result in every shape style, so a style change (property
+    // editor, Body propagation, setActiveMode) must keep the Tools scene. "Group" is not a
+    // style but its own scene, selected by the group extension.
+    if (Display.getValue() != 0 && std::strcmp(ModeName, "Group") != 0) {
+        setDisplayMaskMode("BooleanTools");
+    }
+}
+
 std::vector<App::DocumentObject*> ViewProviderBoolean::claimChildren3D() const
 {
     auto* feature = getObject<PartDesign::Boolean>();
@@ -426,8 +439,12 @@ void ViewProviderBoolean::onChanged(const App::Property* prop)
     ViewProvider::onChanged(prop);
 
     if (prop == &Display) {
+        const bool wasVisible = Gui::ViewProvider::isShow();
         updateToolsDisplay();
         setDisplayMode(getConfiguredDisplayMode());
+        if (!wasVisible) {
+            Gui::ViewProvider::hide();
+        }
         if (_activeBodyExposure) {
             _activeBodyExposure->booleanMode = getActualMode();
         }
