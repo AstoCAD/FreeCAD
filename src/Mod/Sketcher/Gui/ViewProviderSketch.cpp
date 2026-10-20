@@ -66,6 +66,7 @@
 #include <Gui/Document.h>
 #include <Gui/MainWindow.h>
 #include <Gui/MenuManager.h>
+#include <Gui/Navigation/NavigationStyle.h>
 #include <Gui/Selection/Selection.h>
 #include <Gui/Selection/SelectionObject.h>
 #include <Gui/Selection/SoFCUnifiedSelection.h>
@@ -1714,6 +1715,15 @@ bool ViewProviderSketch::mouseWheelEvent(int delta, const SbVec2s& cursorPos,
 
 void ViewProviderSketch::editDoubleClicked()
 {
+    // A modal dialog opened from the double click can consume the release of that click.
+    auto resetNavigationButtonState = [this]() {
+        if (auto* view = qobject_cast<Gui::View3DInventor*>(getActiveView())) {
+            if (auto* navigation = view->getViewer()->navigationStyle()) {
+                navigation->resetButtonState();
+            }
+        }
+    };
+
     if (preselection.isPreselectPointValid()) {
         Base::Console().log("double click point:{}\n", preselection.PreselectPoint);
     }
@@ -1735,6 +1745,7 @@ void ViewProviderSketch::editDoubleClicked()
 
         if (textConstrId != -1) {
             EditTextDialog editTextDialog(this, textConstrId, Gui::getMainWindow());
+            resetNavigationButtonState();
             editTextDialog.exec();
             setSketchMode(STATUS_NONE);
         }
@@ -1763,10 +1774,12 @@ void ViewProviderSketch::editDoubleClicked()
                 int tid = getDocument()->openCommand(
                     QT_TRANSLATE_NOOP("Command", "Modify sketch constraints"));
                 EditDatumDialog editDatumDialog(tid, this, id);
+                resetNavigationButtonState();
                 editDatumDialog.exec();
             }
             else if (Constr->Type == Sketcher::Text) {
                 EditTextDialog editTextDialog(this, id, Gui::getMainWindow());
+                resetNavigationButtonState();
                 editTextDialog.exec();
             }
         }
