@@ -23,6 +23,7 @@
 
 #include <App/Application.h>
 #include <App/Document.h>
+#include <App/Link.h>
 #include <Gui/Application.h>
 #include <Gui/Command.h>
 #include <Gui/Control.h>
@@ -65,7 +66,27 @@ void StdCmdMeasure::activated(int iMsg)
 bool StdCmdMeasure::isActive()
 {
     App::Document* doc = App::GetApplication().getActiveDocument();
-    if (!doc || doc->countObjectsOfType<App::GeoFeature>() == 0) {
+    if (!doc) {
+        return false;
+    }
+
+    bool hasGeometry = doc->countObjectsOfType<App::GeoFeature>() != 0;
+    if (!hasGeometry) {
+        for (auto* obj : doc->getObjects()) {
+            const auto* link = freecad_cast<App::Link*>(obj);
+            if (!link) {
+                continue;
+            }
+            // A link to a link in another document reaches geometry only at the end of the chain.
+            const App::DocumentObject* target = link->getTrueLinkedObject(true);
+            if (link->LinkedObject.getValue(App::GeoFeature::getClassTypeId())
+                || (target && target->isDerivedFrom<App::GeoFeature>())) {
+                hasGeometry = true;
+                break;
+            }
+        }
+    }
+    if (!hasGeometry) {
         return false;
     }
 
