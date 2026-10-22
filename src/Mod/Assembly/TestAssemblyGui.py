@@ -8,6 +8,7 @@ from AssemblyTests.TestGroupedInsertGui import TestGroupedAssemblyInsert
 from AssemblyTests.TestBomRestoredColumnsGui import TestBomRestoredColumns
 from AssemblyTests.TestCommandCreateView import TestCommandCreateView
 from AssemblyTests.TestExplodedViewReentryGui import TestExplodedViewReentryGui
+from AssemblyTests.TestExplodedViewAlignHoverGui import TestExplodedViewAlignHoverGui
 from AssemblyTests.TestCommandCreateJoint import TestCommandCreateJoint
 from AssemblyTests.TestRigidGroupTransactionGui import TestRigidGroupTransactionGui
 from AssemblyTests.TestSimulationExport import TestSimulationExport
@@ -24,6 +25,7 @@ True if TestGroupedAssemblyInsert else False
 True if TestBomRestoredColumns else False
 True if TestCommandCreateView else False
 True if TestExplodedViewReentryGui else False
+True if TestExplodedViewAlignHoverGui else False
 True if TestCommandCreateJoint else False
 True if TestRigidGroupTransactionGui else False
 True if TestSimulationExport else False
