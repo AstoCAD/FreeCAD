@@ -11,6 +11,7 @@ SET(Test_SRCS
     RunAutoSaverStress.py
     TestDocument.py
     TestGuiDocument.py
+    TestTextDocumentOpenGui.py
     TestInactiveDocumentUnitsGui.py
     TestMetadata.py
     TestStringHasher.py
