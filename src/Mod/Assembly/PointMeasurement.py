@@ -158,6 +158,13 @@ class Measurement:
         obj.Axis = ["X", "Y", "Z", "Magnitude"]
         obj.Proxy = self
 
+    def onDocumentRestored(self, obj):
+        # A file saved without the GUI has no view provider proxy: attach the
+        # one that opens the editor on double-click, as for contacts.
+        if App.GuiUp and obj.ViewObject is not None and obj.ViewObject.Proxy is None:
+            from CommandPointMeasurement import ViewProviderMeasurement
+            ViewProviderMeasurement(obj.ViewObject)
+
     def execute(self, obj):
         pass
 
@@ -172,5 +179,10 @@ def create(study):
     obj = study.Document.addObject("App::FeaturePython", "PointMeasurement")
     Measurement(obj)
     study.addObject(obj)
+    if App.GuiUp and obj.ViewObject is not None:
+        # Scripted measurements need the same edit callback and icon as the
+        # ones created from the Simulation task.
+        from CommandPointMeasurement import ViewProviderMeasurement
+        ViewProviderMeasurement(obj.ViewObject)
     Dynamics.purge_touched(obj, study)
     return obj

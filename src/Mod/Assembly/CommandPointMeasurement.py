@@ -56,7 +56,6 @@ def edit(study, measurement=None):
     try:
         if measurement is None:
             measurement = PM.create(study)
-            ViewProviderMeasurement(measurement.ViewObject)
         panel = TaskPointMeasurement(study, measurement)
         dialog = Gui.Control.showDialog(panel)
     except Exception:
