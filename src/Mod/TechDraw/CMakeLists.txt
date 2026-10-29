@@ -234,12 +234,14 @@ SET(TDTest_SRCS
     TDTest/DrawViewDimensionTreeTest.py
     TDTest/DrawViewAnnotationSpacesGuiTest.py
     TDTest/DrawViewSelectionTeardownGuiTest.py
+    TDTest/DrawViewDeleteWhileRunningGuiTest.py
     TDTest/DrawViewPartTest.py
     TDTest/DrawViewSectionTest.py
     TDTest/DrawComplexSectionPlacementGuiTest.py
     TDTest/DrawViewSectionSelectionTest.py
     TDTest/DrawViewBalloonTest.py
     TDTest/DrawViewDetailTest.py
+    TDTest/DrawViewDetailConsoleTest.py
     TDTest/DrawViewScaleTypeTest.py
     TDTest/DrawViewBreakRemovalTest.py
     TDTest/DrawViewRemovalTest.py
