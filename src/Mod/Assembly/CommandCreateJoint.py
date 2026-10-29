@@ -474,6 +474,11 @@ class CommandToggleGrounded:
         if not selection:
             return
 
+        # Open no transaction when nothing would be toggled, so that a pending
+        # transaction of the document is not interrupted.
+        if not self.hasSomethingToToggle(assembly, selection):
+            return
+
         App.ActiveDocument.openTransaction("Toggle grounded")
         for sel in selection:
             # If you select 2 solids (bodies for example) within an assembly.
@@ -520,6 +525,25 @@ class CommandToggleGrounded:
                 # Create groundedJoint.
                 createGroundedJoint(moving_part)
         App.ActiveDocument.commitTransaction()
+
+    @staticmethod
+    def hasSomethingToToggle(assembly, selection):
+        """Return True when Activated would remove or create a grounding for the selection.
+
+        Uses the same checks as Activated: a selected grounded joint, or a
+        selection inside a component of the assembly.
+        """
+        for sel in selection:
+            for sub in sel.SubElementNames:
+                resolved = sel.Object.resolveSubElement(sub)
+                if resolved and hasattr(resolved[0], "ObjectToGround"):
+                    return True
+                moving_part, _new_sub = UtilsAssembly.getComponentReference(
+                    assembly, sel.Object, sub
+                )
+                if moving_part:
+                    return True
+        return False
 
 
 class CommandCreateJointRigidGroup:
