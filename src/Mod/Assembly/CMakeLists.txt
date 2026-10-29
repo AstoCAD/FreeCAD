@@ -89,6 +89,7 @@ SET(AssemblyTests_SRCS
     AssemblyTests/TestExplodedViewAlignHoverGui.py
     AssemblyTests/TestCommandCreateJoint.py
     AssemblyTests/TestRigidGroupTransactionGui.py
+    AssemblyTests/TestGroundedEmptySelectionGui.py
     AssemblyTests/TestCommandInsertLink.py
     AssemblyTests/TestGroupedInsertGui.py
     AssemblyTests/TestBomRestoredColumnsGui.py

@@ -12,6 +12,7 @@ from AssemblyTests.TestExplodedViewReentryGui import TestExplodedViewReentryGui
 from AssemblyTests.TestExplodedViewAlignHoverGui import TestExplodedViewAlignHoverGui
 from AssemblyTests.TestCommandCreateJoint import TestCommandCreateJoint
 from AssemblyTests.TestRigidGroupTransactionGui import TestRigidGroupTransactionGui
+from AssemblyTests.TestGroundedEmptySelectionGui import TestGroundedEmptySelectionGui
 from AssemblyTests.TestSimulationExport import TestSimulationExport
 from AssemblyTests.TestSimulationGravity import TestSimulationGravity
 from AssemblyTests.TestSimulationTabs import TestSimulationTabs
@@ -30,6 +31,7 @@ True if TestExplodedViewReentryGui else False
 True if TestExplodedViewAlignHoverGui else False
 True if TestCommandCreateJoint else False
 True if TestRigidGroupTransactionGui else False
+True if TestGroundedEmptySelectionGui else False
 True if TestSimulationExport else False
 True if TestSimulationGravity else False
 True if TestSimulationTabs else False
