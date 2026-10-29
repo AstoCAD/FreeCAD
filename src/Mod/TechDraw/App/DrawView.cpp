@@ -550,7 +550,9 @@ bool DrawView::checkFit() const
 {
 //    Base::Console().message("DV::checkFit() - {}\n", getNameInDocument());
     auto page = findParentPage();
-    return checkFit(page);
+    // a view removed while its background task ran is kept by the undo transaction and gets
+    // here without a page when the task finishes
+    return !page || checkFit(page);
 }
 
 //!check if View is too big for page
@@ -757,9 +759,11 @@ void DrawView::requestPaint()
     signalGuiPaint(this);
 }
 
-void DrawView::showProgressMessage(std::string featureName, std::string text)
+void DrawView::showProgressMessage(const char* featureName, std::string text)
 {
-    if (Preferences::reportProgress()) {
+    // the background tasks call this with getNameInDocument(), which is null once the view
+    // has been removed from its document
+    if (featureName && Preferences::reportProgress()) {
         signalProgressMessage(this, featureName, text);
     }
 }

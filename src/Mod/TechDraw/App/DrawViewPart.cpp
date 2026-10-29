@@ -437,7 +437,11 @@ DrawViewPart::~DrawViewPart()
     }
     if (m_faceFuture.isRunning()) {
         Base::Console().message("{} is waiting for face finding to finish\n", Label.getValue());
-        m_faceFuture.waitForFinished();
+        try {
+            m_faceFuture.waitForFinished();
+        }
+        catch (...) {
+        }
     }
     removeAllReferencesFromGeom();
 }
@@ -1063,8 +1067,11 @@ TopoDS_Shape DrawViewPart::getShapeForGeometryBuild() const
 TechDraw::GeometryObjectPtr DrawViewPart::buildGeometryObject(const TopoDS_Shape& shape,
                                                               const gp_Ax2& viewAxis)
 {
+    // a section or detail view removed while its cut task ran is kept by the undo
+    // transaction and gets here when the task finishes, without a name in a document
+    const char* name = getNameInDocument();
     TechDraw::GeometryObjectPtr go(
-        std::make_shared<TechDraw::GeometryObject>(getNameInDocument(), this));
+        std::make_shared<TechDraw::GeometryObject>(name ? name : "", this));
     go->setIsoCount(IsoCount.getValue());
     go->isPerspective(Perspective.getValue());
     go->setFocus(Focus.getValue());
