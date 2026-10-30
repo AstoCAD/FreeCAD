@@ -154,6 +154,21 @@ class DraftModification(test_base.DraftTestCaseDoc):
         obj = Draft.offset(wire, offset, copy=True)
         self.assertTrue(obj, "'{}' failed".format(operation))
 
+    def test_offset_bspline_occ(self):
+        """The OCC option is ignored for a BSpline, which is offset by its points."""
+        # Regression test for:
+        # https://github.com/FreeCAD/FreeCAD/issues/17429
+        points = [Vector(0, 0, 0), Vector(10, 5, 0), Vector(20, 0, 0)]
+        spline = Draft.make_bspline(points)
+        self.doc.recompute()
+
+        new_points = [point.add(Vector(0, 1, 0)) for point in points]
+        copy = Draft.offset(spline, new_points, copy=True, occ=True)
+        self.doc.recompute()
+        self.assertEqual(utils.get_type(copy), "BSpline")
+        for vec_copy, vec in zip(copy.Points, new_points):
+            self.assertTrue(vec_copy.isEqual(vec, 1e-6))
+
     def test_offset_closed_with_reversed_edge(self):
         """Create a closed wire with a reversed edge, then produce an offset copy."""
         # Regression test for:
