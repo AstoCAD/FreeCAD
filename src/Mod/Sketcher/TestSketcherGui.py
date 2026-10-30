@@ -40,6 +40,7 @@ from SketcherTests.TestEditDatumConflictGui import TestEditDatumConflictGui
 from SketcherTests.TestMoveGeometryRedrawGui import TestMoveGeometryRedrawGui
 from SketcherTests.TestOffsetConstraintGui import TestOffsetConstraintGui
 from SketcherTests.TestTextToolLastFontGui import TestTextToolLastFontGui
+from SketcherTests.TestAutoConstraintRedundancyGui import TestAutoConstraintRedundancyGui
 
 # Use the module so that code checkers don't complain (flake8)
 (
@@ -79,5 +80,6 @@ from SketcherTests.TestTextToolLastFontGui import TestTextToolLastFontGui
     and TestMoveGeometryRedrawGui
     and TestOffsetConstraintGui
     and TestTextToolLastFontGui
+    and TestAutoConstraintRedundancyGui
     else False
 )
