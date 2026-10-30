@@ -341,6 +341,7 @@ def export(exportList, filename, colors=None, preferences=None):
         objectslist = _prepare_export_list_skipping_std_groups(exportList, preferences)
     else:
         objectslist = Draft.get_group_contents(exportList, walls=True, addgroups=True)
+    collected = list(objectslist)
 
     # separate 2D and special objects. Special objects provide their own IFC export method
 
@@ -570,7 +571,12 @@ def export(exportList, filename, colors=None, preferences=None):
                     group.extend([subobj] + Draft.get_windows(subobj))
             else:
                 group = [FreeCAD.ActiveDocument.getObject(n[:-1]) for n in obj.getSubObjects()]
+            # an App::Part also contains the base objects of its children:
+            # do not export those as separate products
+            group = Arch.pruneIncluded(group, strict=True, silent=True)
             assemblyElements.extend(subobj.Name for subobj in group)
+            # the content of an App::Part was not collected above: export it too
+            objectslist.extend([o for o in group if o not in collected and o not in objectslist])
 
         if assemblyElements:
             assemblyElementsTotal.append([obj.Name, assemblyElements])
@@ -1440,7 +1446,10 @@ def export(exportList, filename, colors=None, preferences=None):
     # assembly relations
 
     for objName, assemblyElements in assemblyElementsTotal:
-        assemblyElements = [products[name] for name in assemblyElements]
+        # a member can have no product (a 2D object exported as annotation, for ex.)
+        assemblyElements = [products[name] for name in assemblyElements if name in products]
+        if not assemblyElements:
+            continue
         ifcfile.createIfcRelAggregates(
             ifcopenshell.guid.new(), history, "Assembly", "", products[objName], assemblyElements
         )
