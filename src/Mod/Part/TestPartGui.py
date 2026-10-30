@@ -30,6 +30,7 @@ from parttests.TestMirrorPlaneReferencesGui import (
     TestMirrorAdmittedPlanePaths,
     TestMirrorLabelPathSerialization,
 )
+from parttests.TestPartExtrudeGui import PartExtrudeGuiTestCases
 from parttests.TestPartMirrorGui import PartMirrorGuiTestCases
 from parttests.TestProjectionOnSurfaceGui import ProjectionOnSurfaceTestCases
 from parttests.TestSectionCutGui import SectionCutTestCases
