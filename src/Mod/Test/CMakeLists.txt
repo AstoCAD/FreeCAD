@@ -79,6 +79,7 @@ SET(Test_SRCS
     TestViewProviderLink.py
     TestTaskDialogGate.py
     TestUserEditModeGui.py
+    TestLinkToggleVisibilityGui.py
 )
 
 SET(TestData_SRCS
