@@ -238,6 +238,7 @@ SET(TDTest_SRCS
     TDTest/DrawViewDeleteWhileRunningGuiTest.py
     TDTest/TestInsertSymbolStackTopGui.py
     TDTest/TestDimensionLabelSnapGui.py
+    TDTest/DrawTaskUndoGuiTest.py
     TDTest/DrawViewPartTest.py
     TDTest/DrawViewSectionTest.py
     TDTest/DrawComplexSectionPlacementGuiTest.py
