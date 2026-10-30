@@ -85,6 +85,9 @@ CONVERTTXT = translate(
 )
 PREFS = FreeCAD.ParamGet("User parameter:BaseApp/Preferences/Mod/Help")
 ICON = ":/icons/help-browser.svg"
+# seconds to wait for the documentation server; these requests run in the GUI
+# thread, so without a timeout a stalled connection freezes FreeCAD
+NETWORK_TIMEOUT = 10
 
 
 def show(page, view=None, conv=None):
@@ -108,27 +111,27 @@ def show(page, view=None, conv=None):
     if not location:
         FreeCAD.Console.PrintError(LOCTXT + "\n")
         return
-    md = get_contents(location)
-    html = convert(md, conv)
     baseurl = get_uri(location)
     if _pagename != "":
         pagename = _pagename
     else:
         pagename = os.path.basename(page.replace("_", " ").replace(".md", ""))
     title = translate("Help", "Help") + ": " + pagename
+    # the contents are downloaded only where they are shown: the desktop browser fetches
+    # the page itself, and each request can block the GUI thread up to NETWORK_TIMEOUT
     if FreeCAD.GuiUp:
         if PREFS.GetBool("optionTab", False) and get_qtwebwidgets():
             # MDI tab
-            show_tab(html, baseurl, title, view)
+            show_tab(convert(get_contents(location), conv), baseurl, title, view)
         elif PREFS.GetBool("optionDialog", False) and get_qtwebwidgets():
             # floating dock window
-            show_dialog(html, baseurl, title, view)
+            show_dialog(convert(get_contents(location), conv), baseurl, title, view)
         else:
             # desktop web browser - default
             show_browser(location)
     else:
         # console mode, we just print the output
-        print(md)
+        print(get_contents(location))
 
 
 def underscore_page(page):
@@ -166,7 +169,7 @@ def location_url(url_localized: str, url_english: str) -> tuple:
     """
     try:
         req = urllib.request.Request(url_localized)
-        with urllib.request.urlopen(req) as response:
+        with urllib.request.urlopen(req, timeout=NETWORK_TIMEOUT) as response:
             html = response.read().decode("utf-8")
             if url_localized.startswith(MD_RAW_URL):
                 pagename_match = re.search(r"Name/.*?:\s*(.+)", html)
@@ -177,7 +180,7 @@ def location_url(url_localized: str, url_english: str) -> tuple:
                 return (url_localized, pagename_match.group(1))
             else:
                 return (url_localized, "")
-    except urllib.error.URLError:
+    except (urllib.error.URLError, TimeoutError):
         return (url_english, "")
 
 
@@ -306,10 +309,11 @@ def get_contents(location):
         import urllib.request
 
         try:
-            r = urllib.request.urlopen(location)
+            r = urllib.request.urlopen(location, timeout=NETWORK_TIMEOUT)
+            data = r.read()
         except:
             return ERRORTXT
-        contents = r.read().decode("utf8")
+        contents = data.decode("utf8")
         return contents
     else:
         if os.path.exists(location):
