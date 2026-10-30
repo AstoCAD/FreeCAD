@@ -82,6 +82,7 @@ SET(Test_SRCS
     TestViewProviderLink.py
     TestTaskDialogGate.py
     TestViewCallbackRemovalGui.py
+    TestGuiPythonApiGui.py
     TestUserEditModeGui.py
     TestLinkToggleVisibilityGui.py
     TestShowPlacementOnSelectionGui.py

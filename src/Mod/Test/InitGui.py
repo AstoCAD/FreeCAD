@@ -138,6 +138,7 @@ FreeCAD.__unit_test__ += [
     "TestViewProviderLink",
     "TestTaskDialogGate",
     "TestViewCallbackRemovalGui",
+    "TestGuiPythonApiGui",
     "TestLayerWidget",
     "TestUserEditModeGui",
     "TestLinkToggleVisibilityGui",
