@@ -317,6 +317,7 @@ SET(bimtests_SRCS
     bimtests/TestArchReport.py
     bimtests/TestArchReportGui.py
     bimtests/TestArchIfc.py
+    bimtests/TestBimIfcPropertiesGui.py
     bimtests/TestBimNudgeGui.py
     bimtests/TestIfcExportImport2D.py
 )
