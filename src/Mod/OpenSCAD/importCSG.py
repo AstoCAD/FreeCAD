@@ -451,7 +451,12 @@ def checkObjShape(obj):
     if hasattr(obj, 'Shape'):
         if obj.Shape.isNull():
             if printverbose: print('Shape is Null - recompute')
-            obj.recompute()
+            # Recompute the object together with its dependencies: a
+            # non-recursive recompute fails when a child (e.g. a MultiFuse or
+            # a nested Cut) has not been computed yet either. The recursive
+            # recompute is forced, so it also runs when the document's
+            # recomputes are frozen.
+            obj.recompute(True)
         if obj.Shape.isNull():
             print(f'Recompute failed : {obj.Name}')
     else:
