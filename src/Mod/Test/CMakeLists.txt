@@ -80,6 +80,7 @@ SET(Test_SRCS
     TestTaskDialogGate.py
     TestUserEditModeGui.py
     TestLinkToggleVisibilityGui.py
+    TestComboBoxShortcutGui.py
 )
 
 SET(TestData_SRCS
