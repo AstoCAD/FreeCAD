@@ -45,7 +45,7 @@ from .calculixutils import define_masks
 from femmesh import meshsetsgetter
 from femtools import membertools
 from femtools.checksanalysis import check_member_for_solver_calculix
-from femtools.objecttools import ObjectTools
+from femtools.objecttools import ObjectTools, PrerequisiteError
 
 
 class CalculiXTools(ObjectTools):
@@ -60,13 +60,19 @@ class CalculiXTools(ObjectTools):
 
         self._clear_results()
 
-        mesh_obj = membertools.get_mesh_to_solve(self.analysis)
+        try:
+            mesh_obj = membertools.get_mesh_to_solve(self.analysis)
+        except FreeCAD.Base.FreeCADError:
+            # no mesh or more than one, the prerequisite check reports it
+            mesh_obj = None
         message = check_member_for_solver_calculix(
             self.analysis,
             self.obj,
             mesh_obj,
             membertools.AnalysisMember(self.analysis),
         )
+        if message:
+            raise PrerequisiteError(message)
 
         meshdatagetter = meshsetsgetter.MeshSetsGetter(
             self.analysis,
