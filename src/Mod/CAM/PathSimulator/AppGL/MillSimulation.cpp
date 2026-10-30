@@ -107,6 +107,7 @@ void MillSimulation::InitSimulation(float quality, float maxStockDimension)
     mpPos.Y = startPos[1];
     mpPos.Z = startPos[2];
     mpPos.SegmentId = segId++;
+    mpPos.Rapid = prevMotion.rapid ? 1 : 0;
     millPathLine.MillPathPointsBuffer.push_back(mpPos);
 
     for (int i = 1; i < nOperations; i++) {
@@ -117,13 +118,26 @@ void MillSimulation::InitSimulation(float quality, float maxStockDimension)
             const std::vector<MillPathSegment*> segments = mRotary.TurnsWhileCutting(curMotion)
                 ? mRotary.MakeContinuousSegments(*tool, prevMotion, curMotion)
                 : std::vector<MillPathSegment*> {mRotary.MakeSegment(*tool, prevMotion, curMotion)};
+            auto& points = millPathLine.MillPathPointsBuffer;
+            const int rapid = curMotion.rapid ? 1 : 0;
             for (MillPathSegment* segment : segments) {
                 segment->firstStep = mNTotalSteps;
                 segment->indexInArray = i;
                 segment->segmentIndex = segId++;
                 mNTotalSteps += segment->numSimSteps;
                 MillPathSegments.push_back(segment);
-                segment->AppendPathPoints(millPathLine.MillPathPointsBuffer);
+                if (points.back().Rapid != rapid) {
+                    // repeat the start point so that the whole segment gets its own move type
+                    MillPathPosition start = points.back();
+                    start.SegmentId = segment->segmentIndex;
+                    start.Rapid = rapid;
+                    points.push_back(start);
+                }
+                const size_t first = points.size();
+                segment->AppendPathPoints(points);
+                for (size_t j = first; j < points.size(); j++) {
+                    points[j].Rapid = rapid;
+                }
             }
         }
 
@@ -922,6 +936,11 @@ void MillSimulation::SetBackgroundColor(const vec3& c)
 void MillSimulation::SetPathColor(const vec3& normal, const vec3& rapid)
 {
     simDisplay.SetPathColor(normal, rapid);
+}
+
+void MillSimulation::SetPathLineWidth(float width)
+{
+    simDisplay.SetPathLineWidth(width);
 }
 
 
