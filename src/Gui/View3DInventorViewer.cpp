@@ -1735,7 +1735,10 @@ void View3DInventorViewer::resetEditingRoot(bool updateLinks)
 SoPickedPoint* View3DInventorViewer::getPointOnRay(const SbVec2s& pos, const ViewProvider* vp) const
 {
     SoPath* path {};
-    if (vp == editViewProvider && pcEditingRoot->getNumChildren() > 1) {
+    // The editing root holds the nodes of the edited view provider only when they were
+    // moved there. setupEditingRoot() can also be given a node of its own, such as a
+    // dragger, and then the view provider is still found in the scene graph.
+    if (vp == editViewProvider && restoreEditingRoot && pcEditingRoot->getNumChildren() > 1) {
         path = new SoPath(1);
         path->ref();
         path->append(pcEditingRoot);
@@ -1790,7 +1793,8 @@ SoPickedPoint* View3DInventorViewer::getPointOnRay(
     // to fail to get intersections between the ray and a line
 
     SoPath* path {};
-    if (vp == editViewProvider && pcEditingRoot->getNumChildren() > 1) {
+    // see the other overload for the editing root
+    if (vp == editViewProvider && restoreEditingRoot && pcEditingRoot->getNumChildren() > 1) {
         path = new SoPath(1);
         path->ref();
         path->append(pcEditingRoot);
