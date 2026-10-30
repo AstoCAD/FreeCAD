@@ -83,6 +83,7 @@ SET(Test_SRCS
     TestViewCallbackRemovalGui.py
     TestUserEditModeGui.py
     TestLinkToggleVisibilityGui.py
+    TestShowPlacementOnSelectionGui.py
     TestComboBoxShortcutGui.py
     TestLinkImportVisibilityGui.py
     TestNavigationPreferenceReloadGui.py
