@@ -19,7 +19,7 @@ set(Spreadsheet_TestScripts
 )
 
 if(BUILD_GUI)
-    list (APPEND Spreadsheet_Scripts InitGui.py TestSpreadsheetGui.py)
+    list (APPEND Spreadsheet_Scripts InitGui.py TestSpreadsheetGui.py TestSpreadsheetContextMenuGui.py)
     list(APPEND Spreadsheet_TestScripts SpreadsheetTests/TestSpreadsheetGui.py)
 endif(BUILD_GUI)
 

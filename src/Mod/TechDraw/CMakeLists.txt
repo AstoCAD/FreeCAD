@@ -232,6 +232,7 @@ SET(TDTest_SRCS
     TDTest/DrawViewDimensionTest.py
     TDTest/TestAreaLeaderRedrawGui.py
     TDTest/DrawViewDimensionTreeTest.py
+    TDTest/DrawPageDocumentWindowMenuGuiTest.py
     TDTest/DrawViewAnnotationSpacesGuiTest.py
     TDTest/DrawViewSelectionTeardownGuiTest.py
     TDTest/DrawViewDeleteWhileRunningGuiTest.py
