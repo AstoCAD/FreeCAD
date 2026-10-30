@@ -38,4 +38,5 @@ from bimtests.TestBimNudgeGui import TestBimNudgeGui
 from bimtests.TestNativeIfcGui import TestNativeIfcGui
 from bimtests.TestBimIfcPropertiesGui import TestBimIfcPropertiesGui
 from bimtests.TestBimIfcQuantitiesGui import TestBimIfcQuantitiesGui
+from bimtests.TestBimSetupGui import TestBimSetupGui
 from bimtests.TestArchReferenceGui import TestArchReferenceGui
