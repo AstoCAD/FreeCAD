@@ -80,6 +80,7 @@ if(BUILD_GUI)
           SketcherTests/TestEditDatumConflictGui.py
           SketcherTests/TestMoveGeometryRedrawGui.py
           SketcherTests/TestOffsetConstraintGui.py
+          SketcherTests/TestTextToolLastFontGui.py
     )
 endif(BUILD_GUI)
 
