@@ -1919,8 +1919,9 @@ int SketchObject::getSingleScaleDefiningConstraint() const
 
     int found = -1;
     for (size_t i = 0; i < vals.size(); ++i) {
-        // An angle does not define scale
-        if (vals[i]->isDimensional() && vals[i]->Type != Angle) {
+        // An angle does not define scale, and neither does the ratio of refractive
+        // indices of Snell's law
+        if (vals[i]->isDimensional() && vals[i]->Type != Angle && vals[i]->Type != SnellsLaw) {
             if (found != -1) { // More than one scale defining constraint
                 return -1;
             }
