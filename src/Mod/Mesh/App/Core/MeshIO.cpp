@@ -26,7 +26,9 @@
 #include <algorithm>
 #include <cmath>
 #include <iomanip>
+#include <limits>
 #include <sstream>
+#include <string>
 #include <string_view>
 
 #include <boost/algorithm/string.hpp>
@@ -903,19 +905,47 @@ void MeshInput::LoadXML(Base::XMLReader& reader)
     reader.readElement("Faces");
     Cnt = reader.getAttribute<long>("Count");
 
+    // SaveXML writes the indices as unsigned long, so an open edge is 4294967295 or
+    // 18446744073709551615 depending on the platform; -1 is accepted as well
+    auto readIndex = [&reader](const char* name) -> ElementIndex {
+        const unsigned long long value = std::stoull(reader.getAttribute<const char*>(name));
+        if (value == 0xffffffffULL || value == std::numeric_limits<unsigned long long>::max()) {
+            return ELEMENT_INDEX_MAX;
+        }
+        if (value >= ELEMENT_INDEX_MAX) {
+            throw Base::BadFormatError("Invalid data structure");
+        }
+        return static_cast<ElementIndex>(value);
+    };
+
     cFacets.resize(Cnt);
     for (int i = 0; i < Cnt; i++) {
         reader.readElement("F");
-        cFacets[i]._aulPoints[0] = reader.getAttribute<long>("p0");
-        cFacets[i]._aulPoints[1] = reader.getAttribute<long>("p1");
-        cFacets[i]._aulPoints[2] = reader.getAttribute<long>("p2");
-        cFacets[i]._aulNeighbours[0] = reader.getAttribute<long>("n0");
-        cFacets[i]._aulNeighbours[1] = reader.getAttribute<long>("n1");
-        cFacets[i]._aulNeighbours[2] = reader.getAttribute<long>("n2");
+        cFacets[i]._aulPoints[0] = readIndex("p0");
+        cFacets[i]._aulPoints[1] = readIndex("p1");
+        cFacets[i]._aulPoints[2] = readIndex("p2");
+        cFacets[i]._aulNeighbours[0] = readIndex("n0");
+        cFacets[i]._aulNeighbours[1] = readIndex("n1");
+        cFacets[i]._aulNeighbours[2] = readIndex("n2");
     }
 
     reader.readEndElement("Faces");
     reader.readEndElement("Mesh");
+
+    // make sure to have valid point and neighbour indices (as MeshKernel::Read does for the
+    // binary format)
+    for (auto& it : cFacets) {
+        for (PointIndex index : it._aulPoints) {
+            if (index >= cPoints.size()) {
+                throw Base::BadFormatError("Invalid data structure");
+            }
+        }
+        for (FacetIndex index : it._aulNeighbours) {
+            if (index != FACET_INDEX_MAX && index >= cFacets.size()) {
+                throw Base::BadFormatError("Invalid data structure");
+            }
+        }
+    }
 
     _rclMesh.Adopt(cPoints, cFacets);
 }
