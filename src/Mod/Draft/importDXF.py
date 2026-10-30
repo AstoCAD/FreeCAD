@@ -2092,6 +2092,10 @@ def addText(text, attrib=False):
         newob.Placement.Base = pos
         if gui:
             newob.ViewObject.FontSize = fsize
+            if not (draftui and dxfUseStandardSize):
+                # The DXF height already is the drawing size, so the annotation
+                # scale multiplier from the preferences must not enlarge the text
+                newob.ViewObject.ScaleMultiplier = 1
             if hasattr(text, "alignment"):
                 if text.alignment in [2, 5, 8]:
                     newob.ViewObject.Justification = "Center"
