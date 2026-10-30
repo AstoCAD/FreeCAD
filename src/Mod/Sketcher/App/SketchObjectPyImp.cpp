@@ -1262,12 +1262,25 @@ PyObject* SketchObjectPy::setDatum(PyObject* args)
         return nullptr;
     } while (false);
 
+    // SketchObject::setDatum() reports both its own argument checks and the result of solving
+    // the sketch through the same status values, so tell them apart here to give the right
+    // message (see https://github.com/FreeCAD/FreeCAD/issues/26506).
+    const bool rejectedDatum =
+        this->getSketchObjectPtr()->checkDatum(Index, Datum) != SketchSolveStatus::Success;
+
     const auto status = this->getSketchObjectPtr()->setDatum(Index, Datum);
     if (status != SketchSolveStatus::Success) {
         std::stringstream str;
         switch (status) {
             case SketchSolveStatus::SolverError:
-                str << "Invalid constraint index: " << Index;
+                if (!rejectedDatum) {
+                    str << "Cannot set the datum " << Quantity.getUserString()
+                        << " for the constraint with index " << Index
+                        << " because the sketch cannot be solved with this value";
+                }
+                else {
+                    str << "Invalid constraint index: " << Index;
+                }
                 break;
             case SketchSolveStatus::ConflictingConstraints:
                 str << "Cannot set the datum because the sketch contains conflicting constraints";
@@ -1277,10 +1290,22 @@ PyObject* SketchObjectPy::setDatum(PyObject* args)
                     << Index << " is invalid";
                 break;
             case SketchSolveStatus::Overconstrained:
-                str << "Negative datum values are not valid for the constraint with index " << Index;
+                if (rejectedDatum) {
+                    str << "Negative datum values are not valid for the constraint with index "
+                        << Index;
+                }
+                else {
+                    str << "Cannot set the datum because the sketch is over-constrained";
+                }
                 break;
             case SketchSolveStatus::MalformedConstraints:
-                str << "Zero is not a valid datum for the constraint with index " << Index;
+                if (rejectedDatum) {
+                    str << "Zero is not a valid datum for the constraint with index " << Index;
+                }
+                else {
+                    str << "Cannot set the datum because the sketch contains malformed "
+                           "constraints";
+                }
                 break;
             case SketchSolveStatus::InvalidGeometry:
                 str << "Cannot set the datum because of invalid geometry";
