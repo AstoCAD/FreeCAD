@@ -88,6 +88,11 @@ def offset(obj, delta, copy=False, bind=False, sym=False, occ=False):
         )
         copy = True
 
+    if occ and isinstance(delta, (list, tuple)):
+        # A BSpline gets its new Points as delta. It is offset by moving
+        # them, the OCC-style offset does not apply to it.
+        occ = False
+
     def getRect(p, obj):
         """returns length,height,placement"""
         pl = obj.Placement.copy()
