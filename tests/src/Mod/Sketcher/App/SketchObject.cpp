@@ -857,3 +857,33 @@ TEST_F(SketchObjectTest, testGetElementName)
     EXPECT_STREQ(reverse_export_name.newName.c_str(), (";" + tagName + "v1;SKT.Vertex1").c_str());
     EXPECT_STREQ(reverse_export_name.oldName.c_str(), "Vertex1");
 }
+
+TEST_F(SketchObjectTest, testSnellsLawDoesNotDefineScale)
+{
+    // Arrange: an incoming ray, an outgoing ray and the boundary through their common point
+    auto addLine = [this](const Base::Vector3d& start, const Base::Vector3d& end) {
+        Part::GeomLineSegment line;
+        line.setPoints(start, end);
+        return getObject()->addGeometry(&line);
+    };
+    int incoming = addLine(Base::Vector3d(-10.0, 10.0, 0.0), Base::Vector3d(0.0, 0.0, 0.0));
+    int outgoing = addLine(Base::Vector3d(0.0, 0.0, 0.0), Base::Vector3d(6.0, -10.0, 0.0));
+    int boundary = addLine(Base::Vector3d(-20.0, 0.0, 0.0), Base::Vector3d(20.0, 0.0, 0.0));
+
+    auto snellsLaw = std::make_unique<Sketcher::Constraint>();
+    snellsLaw->Type = Sketcher::ConstraintType::SnellsLaw;
+    snellsLaw->First = incoming;
+    snellsLaw->FirstPos = Sketcher::PointPos::end;
+    snellsLaw->Second = outgoing;
+    snellsLaw->SecondPos = Sketcher::PointPos::start;
+    snellsLaw->Third = boundary;
+    snellsLaw->setValue(1.5);
+    getObject()->addConstraint(snellsLaw.get());
+
+    // Act, Assert: a ratio of refractive indices is no length the sketch can be scaled by
+    EXPECT_EQ(getObject()->getSingleScaleDefiningConstraint(), -1);
+
+    // Act, Assert: it does not hide the one length that does define the scale either
+    int distance = addLineWithDistance(getObject());
+    EXPECT_EQ(getObject()->getSingleScaleDefiningConstraint(), distance);
+}

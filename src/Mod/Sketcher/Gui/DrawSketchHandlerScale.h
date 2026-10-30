@@ -546,8 +546,10 @@ private:
                     );
                 }
 
+                // The ratio of Snell's law, like an angle, stays as it is when the rays and
+                // their boundary are scaled
                 if ((cstr->Type == Symmetric || cstr->Type == Tangent || cstr->Type == Perpendicular
-                     || cstr->Type == Angle)
+                     || cstr->Type == Angle || cstr->Type == SnellsLaw)
                     && firstIndex != GeoEnum::GeoUndef && secondIndex != GeoEnum::GeoUndef
                     && thirdIndex != GeoEnum::GeoUndef) {
                     newConstr->First = firstIndex;
