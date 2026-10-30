@@ -24,6 +24,9 @@ import FreeCAD
 import Part
 import Path
 import math
+import Path.Dressup.Tags as PathDressupTag
+import Path.Main.Job as PathJob
+import Path.Op.Profile as PathProfile
 
 from types import SimpleNamespace
 from FreeCAD import Vector
@@ -166,3 +169,29 @@ class TestHoldingTagsFeed(PathTestUtils.PathTestBase):
         )
         obj = SimpleNamespace(Base=SimpleNamespace(Name="Base", Path=path))
         self.assertEqual(PathData(obj).feeds, [None, 1000, 300])
+
+
+class TestHoldingTagsCreate(PathTestUtils.PathTestBase):
+    """Tests for creating the HoldingTags dressup without the GUI."""
+
+    def setUp(self):
+        self.doc = FreeCAD.newDocument("TestHoldingTagsCreate")
+        FreeCAD.setActiveDocument(self.doc.Name)
+        box = self.doc.addObject("Part::Box", "Box")
+        self.job = PathJob.Create("Job", [box], None)
+        self.profile = PathProfile.Create("Profile")
+        self.doc.recompute()
+
+    def tearDown(self):
+        FreeCAD.closeDocument(self.doc.Name)
+
+    def test10(self):
+        """Verify the dressup replaces its base operation in the job (#33599)."""
+        self.assertIn(self.profile, self.job.Operations.Group)
+
+        dressup = PathDressupTag.Create(self.profile)
+
+        self.assertIsNotNone(dressup)
+        group = self.job.Operations.Group
+        self.assertIn(dressup, group)
+        self.assertNotIn(self.profile, group)
