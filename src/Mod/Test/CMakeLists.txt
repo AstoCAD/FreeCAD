@@ -79,6 +79,7 @@ SET(Test_SRCS
     TestCornerAxisCrossVisual.py
     TestViewProviderLink.py
     TestTaskDialogGate.py
+    TestViewCallbackRemovalGui.py
     TestUserEditModeGui.py
     TestLinkToggleVisibilityGui.py
     TestComboBoxShortcutGui.py
