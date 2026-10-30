@@ -224,7 +224,11 @@ class AttachmentEditorTaskPanel(FrozenClass):
 
         self.obj = obj_to_attach
         try:
-            self.attach_pending = not self.obj.hasExtension("Part::AttachExtension")
+            # The attach extension cannot be removed again, so it is only added
+            # on OK/Apply when something was actually attached.
+            self.attach_pending = hasattr(self.obj, "Placement") and not self.obj.hasExtension(
+                "Part::AttachExtension"
+            )
         except Exception:
             pass
 
@@ -555,6 +559,9 @@ class AttachmentEditorTaskPanel(FrozenClass):
     def writeParameters(self):
         "Transfer from the dialog to the object"
         if self.attach_pending:
+            if not self.attacher.References and self.attacher.Mode == "Deactivated":
+                # nothing attached: leave the object untouched
+                return
             self.obj.addExtension("Part::AttachExtensionPython")
             self.attach_pending = False
             self.bindOffsetExpressions()
