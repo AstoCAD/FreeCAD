@@ -81,6 +81,7 @@ set(Part_tests
     parttests/ColorPerFaceTest.py
     parttests/ColorTransparencyTest.py
     parttests/TaskFaceAppearancesTest.py
+    parttests/TestAttachmentEditorGui.py
     parttests/TestPartExtrudeGui.py
     parttests/TestPartMirrorGui.py
     parttests/TestProjectionOnSurfaceGui.py
