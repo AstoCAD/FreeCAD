@@ -78,6 +78,7 @@ SET(Test_SRCS
     TestCornerAxisCrossVisual.py
     TestViewProviderLink.py
     TestUserEditModeGui.py
+    TestLinkToggleVisibilityGui.py
 )
 
 SET(TestData_SRCS
