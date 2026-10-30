@@ -872,6 +872,10 @@ int SketchObject::deleteAllConstraints(DeleteOptions options)
 void SketchObject::addGeometryState(const Constraint* cstr) const
 {
     const std::vector<Part::Geometry*>& vals = getInternalGeometry();
+    // the state lives on internal geometry only (a Block on an axis or external edge has none)
+    if (cstr->First < 0 || cstr->First >= int(vals.size())) {
+        return;
+    }
 
     Sketcher::InternalType::InternalType constraintInternalAlignment = InternalType::None;
     bool constraintBlockedState = false;
@@ -889,6 +893,9 @@ void SketchObject::addGeometryState(const Constraint* cstr) const
 void SketchObject::removeGeometryState(const Constraint* cstr) const
 {
     const std::vector<Part::Geometry*>& vals = getInternalGeometry();
+    if (cstr->First < 0 || cstr->First >= int(vals.size())) {
+        return;
+    }
 
     // Assign correct Internal Geometry Type (see SketchGeometryExtension)
     if (cstr->Type == InternalAlignment) {
@@ -2356,6 +2363,8 @@ bool SketchObject::evaluateConstraint(const Constraint* constraint) const
     // constraints always require a First!!
     bool requireSecond = false;
     bool requireThird = false;
+    // Block and InternalAlignment set a state on their First, which only internal geometry has
+    bool requireInternalFirst = false;
 
     switch (constraint->Type) {
         case Radius:
@@ -2383,6 +2392,10 @@ bool SketchObject::evaluateConstraint(const Constraint* constraint) const
             requireSecond = true;
             requireThird = true;
             break;
+        case Block:
+        case InternalAlignment:
+            requireInternalFirst = true;
+            break;
         default:
             break;
     }
@@ -2396,7 +2409,7 @@ bool SketchObject::evaluateConstraint(const Constraint* constraint) const
 
     // First is always required and GeoId must be within range
     geoId = constraint->First;
-    ret = ret && (geoId >= -extGeoCount && geoId < intGeoCount);
+    ret = ret && (geoId >= (requireInternalFirst ? 0 : -extGeoCount) && geoId < intGeoCount);
 
     geoId = constraint->Second;
     ret = ret
