@@ -35,3 +35,4 @@ from bimtests.TestWebGLExportGui import TestWebGLExportGui
 from bimtests.TestArchCoveringGui import TestArchCoveringGui
 from bimtests.TestBimNudgeGui import TestBimNudgeGui
 from bimtests.TestNativeIfcGui import TestNativeIfcGui
+from bimtests.TestBimIfcPropertiesGui import TestBimIfcPropertiesGui
