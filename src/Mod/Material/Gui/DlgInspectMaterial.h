@@ -23,6 +23,7 @@
 
 #include <memory>
 
+#include <QSet>
 #include <QStandardItem>
 #include <QStandardItemModel>
 #include <QTreeView>
@@ -61,6 +62,8 @@ private:
     std::unique_ptr<Ui_DlgInspectMaterial> ui;
     QString clipboardText;
     int clipboardIndent;
+    // UUIDs of the materials shown so far in the inheritance chain, to stop on a cycle
+    QSet<QString> inspectedUUIDs;
 
     void appendClip(QString text);
     QStandardItem* clipItem(QString text);
