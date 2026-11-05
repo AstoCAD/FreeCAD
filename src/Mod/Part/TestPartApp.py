@@ -1930,6 +1930,33 @@ class PartShapeContentTests(unittest.TestCase):
         self.assertIn("Volume", self._content(mixed))
 
 
+class PartTrimmedSurfaceNaNTests(unittest.TestCase):
+    def testNaNTrimParametersRaise(self):
+        nan = float("nan")
+        with self.assertRaises(ValueError):
+            Part.RectangularTrimmedSurface(Part.Plane(), nan, 1, 0, 1)
+        with self.assertRaises(ValueError):
+            Part.RectangularTrimmedSurface(Part.Plane(), nan, 1, True)
+        surf = Part.RectangularTrimmedSurface(Part.Plane(), 0, 1, 0, 1)
+        with self.assertRaises(ValueError):
+            surf.setTrim(nan, nan, nan, nan)
+        surf.setTrim(0, 2, 0, 3)
+        self.assertAlmostEqual(surf.toShape().Area, 6)
+
+    def testInfiniteTrimParametersRaise(self):
+        # on a basis surface that is periodic in U, OCCT turned an infinite U bound into NaN
+        inf = float("inf")
+        with self.assertRaises(ValueError):
+            Part.RectangularTrimmedSurface(Part.Cylinder(), inf, 1.0, 0.0, 1.0)
+        with self.assertRaises(ValueError):
+            Part.RectangularTrimmedSurface(Part.Cylinder(), -inf, 1.0, True)
+        surf = Part.RectangularTrimmedSurface(Part.Cylinder(), 0.0, 1.0, 0.0, 1.0)
+        with self.assertRaises(ValueError):
+            surf.setTrim(-inf, inf, 0.0, 1.0)
+        for value, expected in zip(surf.bounds(), (0.0, 1.0, 0.0, 1.0)):
+            self.assertAlmostEqual(value, expected)
+
+
 class PartShapeFromMeshTests(unittest.TestCase):
     def testFacetWithInvalidPointIndexRaises(self):
         v = Base.Vector

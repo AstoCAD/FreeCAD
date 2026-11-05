@@ -22,10 +22,13 @@
  *                                                                         *
  ***************************************************************************/
 
+#include <initializer_list>
+
 #include <Geom_RectangularTrimmedSurface.hxx>
 
 
 #include "OCCError.h"
+#include "PyFiniteInput.h"
 
 // inclusion of the generated files (generated out of RectangularTrimmedSurfacePy.xml)
 #include "GeometryCurvePy.h"
@@ -34,6 +37,18 @@
 
 
 using namespace Part;
+
+namespace
+{
+// Geom_RectangularTrimmedSurface does not handle NaN trim parameters (the process crashes), and
+// for a periodic basis surface it turns an infinite one into NaN (ElCLib::AdjustPeriodic)
+void checkTrimParameters(std::initializer_list<double> values)
+{
+    for (double value : values) {
+        checkFinite(value, "Trim parameters");
+    }
+}
+}  // namespace
 
 // returns a string which represents the object e.g. when printed in python
 std::string RectangularTrimmedSurfacePy::representation() const
@@ -67,6 +82,7 @@ int RectangularTrimmedSurfacePy::PyInit(PyObject* args, PyObject* /*kwd*/)
             &PyBool_Type,
             &vsense
         )) {
+        checkTrimParameters({u1, u2, v1, v2});
         getGeomTrimmedSurfacePtr()->setHandle(new Geom_RectangularTrimmedSurface(
             Handle(Geom_Surface)::DownCast(
                 static_cast<GeometrySurfacePy*>(surf)->getGeomSurfacePtr()->handle()
@@ -96,6 +112,7 @@ int RectangularTrimmedSurfacePy::PyInit(PyObject* args, PyObject* /*kwd*/)
             &PyBool_Type,
             &sense
         )) {
+        checkTrimParameters({param1, param2});
         Standard_Boolean UTrim = Base::asBoolean(utrim);
         Standard_Boolean Sense = Base::asBoolean(sense);
         getGeomTrimmedSurfacePtr()->setHandle(new Geom_RectangularTrimmedSurface(
@@ -120,6 +137,7 @@ PyObject* RectangularTrimmedSurfacePy::setTrim(PyObject* args)
     if (!PyArg_ParseTuple(args, "dddd", &u1, &u2, &v1, &v2)) {
         return nullptr;
     }
+    checkTrimParameters({u1, u2, v1, v2});
 
     try {
         Handle(Geom_RectangularTrimmedSurface)
