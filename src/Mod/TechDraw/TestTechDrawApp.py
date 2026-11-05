@@ -40,6 +40,7 @@ from TDTest.DrawViewDimensionSavedGeometryTest import DrawViewDimensionSavedGeom
 from TDTest.DrawCosmeticCircleRadiusTest import DrawCosmeticCircleRadiusTest  # noqa: F401
 from TDTest.DrawCosmeticEdgeLineNumberTest import DrawCosmeticEdgeLineNumberTest  # noqa: F401
 from TDTest.DrawDecorateLineInvalidEdgeTest import DrawDecorateLineInvalidEdgeTest  # noqa: F401
+from TDTest.DrawCosmeticRefreshNoGeometryTest import DrawCosmeticRefreshNoGeometryTest  # noqa: F401
 from TDTest.DrawEdgeWalkerNullEdgeTest import DrawEdgeWalkerNullEdgeTest  # noqa: F401
 from TDTest.DrawNearestFractionTest import DrawNearestFractionTest  # noqa: F401
 from TDTest.DrawViewSectionCycleTest import DrawViewSectionCycleTest  # noqa: F401
