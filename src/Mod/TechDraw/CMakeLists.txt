@@ -183,6 +183,7 @@ SET(TDTest_SRCS
     TDTest/DrawBrokenOutSectionDepthTest.py
     TDTest/DrawCosmeticCircleRadiusTest.py
     TDTest/DrawCosmeticEdgeLineNumberTest.py
+    TDTest/DrawDecorateLineInvalidEdgeTest.py
     TDTest/DrawEdgeWalkerNullEdgeTest.py
     TDTest/DrawNearestFractionTest.py
     TDTest/DrawViewSectionCycleTest.py
