@@ -209,6 +209,7 @@ void DlgInspectMaterial::updateMaterialTree(const Materials::Material& material)
     auto model = qobject_cast<QStandardItemModel*>(tree->model());
     model->clear();
 
+    inspectedUUIDs.clear();
     addMaterial(tree, model, material);
 }
 
@@ -349,8 +350,15 @@ void DlgInspectMaterial::addMaterialDetails(QTreeView* tree,
     addExpanded(tree, parent, inherits);
 
     indent();
+    // A card can inherit from itself or from one of its descendants. Stop at the first material
+    // already shown in this chain instead of recursing until the stack overflows.
+    inspectedUUIDs.insert(material.getUUID());
     auto parentUUID = material.getParentUUID();
-    if (!parentUUID.isEmpty()) {
+    if (!parentUUID.isEmpty() && inspectedUUIDs.contains(parentUUID)) {
+        auto cycle = clipItem(tr("Cyclic inheritance: ") + parentUUID);
+        addExpanded(tree, inherits, cycle);
+    }
+    else if (!parentUUID.isEmpty()) {
         auto parentMaterial = Materials::MaterialManager::getManager().getMaterial(material.getParentUUID());
         addMaterial(tree, inherits, *parentMaterial);
     }
