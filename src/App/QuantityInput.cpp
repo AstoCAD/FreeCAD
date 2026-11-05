@@ -10,6 +10,7 @@
 #include <App/Expression.h>
 #include <App/ExpressionParser.h>
 #include <App/ObjectIdentifier.h>
+#include <App/UserParameters.h>
 #include <Base/Exception.h>
 #include <Base/NumericFormatting.h>
 #include <Base/NumericInput.h>
@@ -438,6 +439,7 @@ App::QuantityInputResult App::interpretQuantityInput(
     std::shared_ptr<Expression> parsedExpression;
     bool quantityParse = grammar != QuantityInputGrammar::Expression;
     bool additiveQuantity = false;
+    int userParameterReferences = 0;
     try {
         if (grammar == QuantityInputGrammar::QuantityFirst) {
             // try QuantityFirst first
@@ -461,6 +463,10 @@ App::QuantityInputResult App::interpretQuantityInput(
             const std::string inputString(input);
             auto parsed = App::ExpressionParser::parseUserInput(owner, inputString.c_str(), locale);
             parsedExpression = std::shared_ptr<Expression>(std::move(parsed));
+            if (owner) {
+                // Fallback only: identifiers that resolve the usual way are left untouched.
+                userParameterReferences = UserParameters::qualifyReferences(owner, *parsedExpression);
+            }
             if (!owner || additiveQuantity) {
                 // Additive quantity input is evaluated by the expression parser, but the terms
                 // keep quantity semantics: `1 + 10/2 mm` means `1 + (10/2) mm`.
@@ -537,5 +543,6 @@ App::QuantityInputResult App::interpretQuantityInput(
     result.status = InputStatus::Acceptable;
     result.quantity = quantity;
     result.expression = std::move(parsedExpression);
+    result.userParameterReferences = userParameterReferences;
     return result;
 }

@@ -285,6 +285,19 @@ class TestExpressionVarSetGui(unittest.TestCase):
         self.assertAlmostEqual(self.variables.Quarter.Value, 6)
         self.assertAlmostEqual(source.Distance.Value, 6)
 
+    def testUserParameterExpression(self):
+        # A bare user parameter name was taken for a reference to the target object itself:
+        # "myVar reference causes a cyclic dependency", and OK stayed disabled.
+        source = self.valueSource("Distance", "App::PropertyLength", 5)
+        self.doc.addUserParameter(source, "myVar", "4 mm")
+        self.doc.recompute()
+        actual = self.store(source, "Distance", "mm", "2 * myVar", "Doubled")
+        with self.subTest(stage="immediate"):
+            self.assertAlmostEqual(actual, 8)
+        self.assertIn("UserParameters.myVar", dict(self.variables.ExpressionEngine)["Doubled"])
+        self.doc.recompute()
+        self.assertAlmostEqual(source.Distance.Value, 8)
+
     def testRelativeSourceExpression(self):
         source = self.valueSource("Result", "App::PropertyLength", 10)
         self.doc.recompute()

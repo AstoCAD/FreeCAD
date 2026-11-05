@@ -31,6 +31,7 @@ add_executable(App_tests_run
         PropertyExpressionEngine.cpp
         StringHasher.cpp
         StartupConfiguration.cpp
+        UserParameters.cpp
         VarSet.cpp
         VRMLObject.cpp
 )

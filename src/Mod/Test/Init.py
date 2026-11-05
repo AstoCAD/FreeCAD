@@ -40,6 +40,7 @@ FreeCAD.__unit_test__ += [
     "TestFloatConstraintQuantityIntegerConversion",
     "TestHelpFallback",
     "TestProjectUtility",
+    "TestUserParameters",
     "TestMetadata",
     "TestRecompute",
     "TestStringHasher",
