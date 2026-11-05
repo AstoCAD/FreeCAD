@@ -184,6 +184,7 @@ SET(TDTest_SRCS
     TDTest/DrawCosmeticCircleRadiusTest.py
     TDTest/DrawCosmeticEdgeLineNumberTest.py
     TDTest/DrawDecorateLineInvalidEdgeTest.py
+    TDTest/DrawCosmeticRefreshNoGeometryTest.py
     TDTest/DrawEdgeWalkerNullEdgeTest.py
     TDTest/DrawNearestFractionTest.py
     TDTest/DrawViewSectionCycleTest.py
