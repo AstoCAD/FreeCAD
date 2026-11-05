@@ -19,6 +19,34 @@ class TestArchImportersGui(TestArchBaseGui):
         assert App.ActiveDocument.BuildingPart001.Label == "Level"
         assert App.ActiveDocument.Wall
 
+    def test_obj_export_skips_hidden_app_part(self):
+        """The contents of a hidden App::Part are not exported to OBJ, like other hidden
+        objects, although hiding the Part leaves the Visibility of its children unchanged."""
+        import os
+        import shutil
+        import tempfile
+        from importers import importOBJ
+
+        visible = self.document.addObject("Part::Box", "VisibleBox")
+        hidden_child = self.document.addObject("Part::Box", "PartBox")
+        part = self.document.addObject("App::Part", "Part")
+        part.addObject(hidden_child)
+        group = self.document.addObject("App::DocumentObjectGroup", "Group")
+        group.addObjects([visible, part])
+        self.document.recompute()
+        part.Visibility = False
+        self.assertTrue(hidden_child.Visibility)
+
+        tmpdir = tempfile.mkdtemp()
+        try:
+            filename = os.path.join(tmpdir, "hidden_part.obj")
+            importOBJ.export([group], filename)
+            with open(filename, encoding="utf8") as f:
+                names = [l for l in f.read().splitlines() if l.startswith("o ")]
+        finally:
+            shutil.rmtree(tmpdir, ignore_errors=True)
+        self.assertEqual(names, ["o " + visible.Label])
+
 
 SH3D_HOME = """<?xml version='1.0'?>
 <home version='7200' name='0-JoinWall.sh3d' camera='topCamera' wallHeight='250.0'>
