@@ -244,6 +244,7 @@ SET(TDTest_SRCS
     TDTest/DrawTaskUndoGuiTest.py
     TDTest/DrawSectionTabOrderGuiTest.py
     TDTest/DrawCtrlClickJitterGuiTest.py
+    TDTest/DrawCompositeHitShapeGuiTest.py
     TDTest/DrawViewPartTest.py
     TDTest/DrawViewSectionTest.py
     TDTest/DrawComplexSectionPlacementGuiTest.py
