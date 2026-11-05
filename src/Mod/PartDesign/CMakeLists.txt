@@ -83,6 +83,7 @@ if(BUILD_GUI)
         PartDesignTests/TestRevolutionReferencesGui.py
         PartDesignTests/TestMoveFeatureSourceTipGui.py
         PartDesignTests/TestDuplicateEmptySelectionGui.py
+        PartDesignTests/TestCopyPasteGui.py
         PartDesignTests/TestShapeBinderHighlightGui.py
         PartDesignTests/TestBooleanBoundingBoxGui.py
         PartDesignTests/TestBooleanDisplayGui.py
