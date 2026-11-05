@@ -9,6 +9,7 @@ add_executable(App_tests_run
         Branding.cpp
         ComplexGeoData.cpp
         CommandLine.cpp
+        CopyPasteRules.cpp
         Document.cpp
         DocumentObject.cpp
         DocumentObserver.cpp
