@@ -48,6 +48,17 @@ class PointsLoadTest(unittest.TestCase):
         fileName = self.writeFile(".asc", "0 0 0\n1 2 3\n")
         self.assertEqual(Points.Points(fileName).CountPoints, 2)
 
+    def testConstructFromUnsupportedFile(self):
+        """Errors while loading must become Python exceptions"""
+        fileName = self.writeFile(".unsupported", "0 0 0\n")
+        with self.assertRaises(RuntimeError):
+            Points.Points(fileName)
+
+    def testConstructFromMissingFile(self):
+        fileName = os.path.join(tempfile.gettempdir(), "TestPointsAppMissingFile.asc")
+        with self.assertRaises(OSError):
+            Points.Points(fileName)
+
     def writeBinaryFile(self, suffix, content):
         fd, fileName = tempfile.mkstemp(suffix=suffix)
         with os.fdopen(fd, "wb") as f:
