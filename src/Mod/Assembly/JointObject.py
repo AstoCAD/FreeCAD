@@ -1011,6 +1011,10 @@ class Joint:
         self.matchJCS(joint, savePlc)
 
     def matchJCS(self, joint, savePlc=True, reverse=False):
+        # A suppressed joint has no effect, so it must not move parts either.
+        if getattr(joint, "Suppressed", False):
+            return False
+
         assembly = self.getAssembly(joint)
         sameDir = self.areJcsSameDir(joint)
         if reverse:
@@ -1024,10 +1028,13 @@ class Joint:
 
         isAssembly = assembly is not None
         if isAssembly:
+            # Temporarily suppress the joint so it is not counted as a connection,
+            # then restore the user's suppression state.
+            suppressed_backup = joint.Suppressed
             joint.Suppressed = True
             part1Connected = assembly.isPartConnected(part1)
             part2Connected = assembly.isPartConnected(part2)
-            joint.Suppressed = False
+            joint.Suppressed = suppressed_backup
         else:
             part1Connected = True
             part2Connected = False
