@@ -1404,7 +1404,7 @@ void Hole::onChanged(const App::Property* prop)
 
         std::string holeCutTypeStr;
         if (HoleCutType.isValid()) {
-            std::string holeCutTypeStr = HoleCutType.getValueAsString();
+            holeCutTypeStr = HoleCutType.getValueAsString();
         }
         if (holeCutTypeStr == "None") {
             HoleCutCustomValues.setReadOnly(true);
@@ -1418,7 +1418,7 @@ void Hole::onChanged(const App::Property* prop)
             HoleCutDepth.setReadOnly(false);
             HoleCutCountersinkAngle.setReadOnly(true);
         }
-        else if (holeCutTypeStr == "Countersink") {
+        else if (holeCutTypeStr == "Countersink" || holeCutTypeStr == "Counterdrill") {
             HoleCutCustomValues.setReadOnly(true);
             HoleCutDiameter.setReadOnly(false);
             HoleCutDepth.setReadOnly(false);
