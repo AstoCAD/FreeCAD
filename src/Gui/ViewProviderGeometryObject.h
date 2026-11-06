@@ -123,10 +123,16 @@ public:
      * empty, else of the face @a element ("Face1" ...).
      */
     bool isLookFromMaterial(const std::string& element = {}) const;
+    /** Whether the face @a face ("Face1" ...) has an override of its own, apart from an override
+     * of the whole object. Only such an override can be cleared for the face alone.
+     */
+    bool hasFaceOverride(const std::string& face) const;
     /** Clears the overrides of @a faces ("Face1" ...), or all of them if @a faces is empty, so
      * that their look comes from the physical material again.
      */
     void resetToMaterial(const std::vector<std::string>& faces = {});
+    /// Gives @a look to the faces @a faces ("Face1" ...): an override of these faces
+    void setFaceAppearance(const std::vector<std::string>& faces, const App::Material& look);
     //@}
 
     bool isSelectable() const override
