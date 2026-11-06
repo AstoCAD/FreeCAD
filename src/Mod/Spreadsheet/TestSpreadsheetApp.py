@@ -3,6 +3,7 @@
 from SpreadsheetTests.TestSpreadsheet import (
     SpreadsheetAggregates,
     SpreadsheetCases,
+    SpreadsheetEditing,
     SpreadsheetFunction,
 )
 from SpreadsheetTests.TestImportXLSX import TestFormulaTranslator
