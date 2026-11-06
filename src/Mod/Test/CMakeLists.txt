@@ -103,6 +103,7 @@ SET(Test_SRCS
     TestLinkGroupToolTipsGui.py
     TestImagePlaneDraggerGui.py
     TestCameraSettingsNestingGui.py
+    TestNewPartNameGui.py
 )
 
 SET(TestData_SRCS
