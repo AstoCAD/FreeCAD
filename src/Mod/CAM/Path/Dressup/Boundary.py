@@ -20,6 +20,7 @@
 ################################################################################
 
 from PySide.QtCore import QT_TRANSLATE_NOOP
+import Constants
 import FreeCAD
 import Path
 import Path.Base.Util as PathUtil
@@ -63,6 +64,17 @@ def _opHeight(op, prop):
     if base is not None:
         return _opHeight(base, prop)
     return None
+
+
+def _entersFromAbove(inside, outside):
+    """Return True if a vertical line, split into the edges where it may cut
+    (inside) and the others (outside), comes down into the inside from above
+    and stays there to its bottom: every outside part lies above every inside
+    part."""
+    if not inside:
+        return False
+    entry = max(v.Z for e in inside for v in e.Vertexes)
+    return all(v.Z >= entry - Path.Geom.Tolerance for e in outside for v in e.Vertexes)
 
 
 class DressupPathBoundary(object):
@@ -314,11 +326,20 @@ class PathBoundary:
         bogusY = True  # true for start moves, than position Y not defined
         commands = [cmd]
         lastExit = None
+        # The depth of the last drill cycle. A cycle without a Z word, a
+        # modal repeat of the previous one, drills to that depth.
+        cycleZ = None
         for cmd in path.Commands[1:]:
             if cmd.Name not in Path.Geom.CmdMoveAll:
                 Path.Log.track("no-move", cmd)
+                if cmd.Name in Constants.GCODE_CYCLE_CANCEL:
+                    cycleZ = None
                 commands.append(cmd)
                 continue
+
+            if cmd.Name not in Path.Geom.CmdMoveDrill:
+                # any other motion ends the cycles, and their depth with them
+                cycleZ = None
 
             bogusX = True if bogusX and cmd.x is None else False
             bogusY = True if bogusY and cmd.y is None else False
@@ -328,6 +349,43 @@ class PathBoundary:
                 commands.append(cmd)
                 pos = Path.Geom.commandEndPoint(cmd, pos)
                 lastExit = None
+                continue
+
+            if cmd.Name in Path.Geom.CmdMoveDrill:
+                # process cmd G73, G81, G82, G83, G85
+                # A cycle drills straight down at its own X, Y from the height
+                # the tool is at, and returns there. Test that line, not the
+                # line from the previous hole, which crosses whatever lies
+                # between the holes.
+                # The tool reaches the hole from above, as on the links this
+                # dressup inserts (boundaryCommands), so the line may start
+                # above the boundary, e.g. above the stock it is made of. Keep
+                # the cycle when the line stays in the boundary from where it
+                # enters it down to the bottom of the hole.
+                # An excluding boundary is a solid the tool must stay out of:
+                # no part of the line may lie in it, whatever its height. A
+                # clamp reaches above the height the tool starts at.
+                if cmd.z is not None:
+                    cycleZ = cmd.z
+                hole = Path.Geom.commandEndPoint(cmd, pos)
+                top = FreeCAD.Vector(hole.x, hole.y, pos.z)
+                line = cmd
+                if cmd.z is None and cycleZ is not None:
+                    # Write the depth out: the cycle that gave it may be
+                    # one this dressup drops.
+                    line = Path.Command(cmd.Name, dict(cmd.Parameters, Z=cycleZ))
+                    line.Annotations = cmd.Annotations
+                edge = Path.Geom.edgeForCmd(line, top)
+                if edge:
+                    inside = edge.common(self.boundary).Edges
+                    outside = edge.cut(self.boundary).Edges
+                    if self.inside:
+                        keep = _entersFromAbove(inside, outside)
+                    else:
+                        keep = bool(outside) and not inside
+                    if keep:
+                        commands.append(line)
+                pos = top
                 continue
 
             # convert cmd to edge
@@ -340,12 +398,6 @@ class PathBoundary:
             outside = edge.cut(self.boundary).Edges
             if not self.inside:
                 inside, outside = outside, inside
-
-            if cmd.Name in Path.Geom.CmdMoveDrill:
-                # process cmd G73, G81, G82, G83, G85
-                if inside and not outside:
-                    commands.append(cmd)
-                continue
 
             if inside and not outside:
                 # cmd fully included by boundary

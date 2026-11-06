@@ -73,3 +73,100 @@ class TestDressupBoundaryArray(PathTestUtils.PathTestBase):
         # Every base must be cleared, so the highest heights are used.
         self.assertRoughly(pb.safeHeight, self.profile2.SafeHeight.Value)
         self.assertRoughly(pb.clearanceHeight, self.profile2.ClearanceHeight.Value)
+
+
+class TestDressupBoundaryDrill(PathTestUtils.PathTestBase):
+    """The Boundary dressup keeps the drill cycles whose holes it contains."""
+
+    def setUp(self):
+        self.doc = FreeCAD.newDocument("TestDressupBoundaryDrill")
+        FreeCAD.setActiveDocument(self.doc.Name)
+        box = self.doc.addObject("Part::Box", "Box")
+        self.job = PathJob.Create("Job", [box], None)
+        self.op = PathProfile.Create("Profile")
+        self.doc.recompute()
+        clearance = self.op.ClearanceHeight.Value
+        safe = self.op.SafeHeight.Value
+        # Consecutive cycles, as the Drilling operation emits them: no move
+        # between the holes, the tool travels at the retract plane.
+        self.op.Path = Path.Path(
+            [
+                Path.Command("G0", {"Z": clearance}),
+                Path.Command("G0", {"X": 0, "Y": 0}),
+                Path.Command("G0", {"Z": safe}),
+                Path.Command("G81", {"X": 0, "Y": 0, "Z": -5, "R": 3, "F": 1}),
+                Path.Command("G81", {"X": 20, "Y": 0, "Z": -5, "R": 3, "F": 1}),
+                Path.Command("G81", {"X": 40, "Y": 0, "Z": -5, "R": 3, "F": 1}),
+                Path.Command("G0", {"Z": clearance}),
+            ]
+        )
+
+    def tearDown(self):
+        FreeCAD.closeDocument(self.doc.Name)
+
+    def _holes(self, x0, x1, inside, z0=-100, z1=100):
+        boundary = Part.makeBox(x1 - x0, 100, z1 - z0, FreeCAD.Vector(x0, -50, z0))
+        commands = PathDressupBoundary.PathBoundary(self.op, boundary, inside).execute()
+        return [cmd.x for cmd in commands.Commands if cmd.Name == "G81"]
+
+    def test00_holes_inside(self):
+        """Only the holes inside the boundary are drilled."""
+        self.assertEqual(self._holes(-10, 50, True), [0, 20, 40])
+        self.assertEqual(self._holes(30, 50, True), [40])
+        self.assertEqual(self._holes(10, 50, True), [20, 40])
+
+    def test01_holes_outside(self):
+        """Only the holes outside an excluding boundary are drilled."""
+        self.assertEqual(self._holes(15, 25, False), [0, 40])
+        self.assertEqual(self._holes(-10, 10, False), [20, 40])
+
+    def test02_boundary_below_the_tool(self):
+        """A boundary whose top is below the tool, as a stock boundary is, keeps its holes."""
+        self.assertGreater(self.op.SafeHeight.Value, 2)
+        self.assertEqual(self._holes(-10, 50, True, -10, 2), [0, 20, 40])
+        self.assertEqual(self._holes(30, 50, True, -10, 2), [40])
+        self.assertEqual(self._holes(15, 25, False, -10, 2), [0, 40])
+
+    def test02_excluding_boundary_above_the_tool(self):
+        """A hole whose line starts inside an excluding boundary, as under a clamp, is not drilled."""
+        safe = self.op.SafeHeight.Value
+        self.assertEqual(self._holes(15, 25, False, safe - 1, 200), [0, 40])
+        self.assertEqual(self._holes(15, 25, False, 1, safe + 1), [0, 40])
+
+    def test03_hole_leaving_the_boundary(self):
+        """A hole that goes on below the boundary, or through a gap in it, is not drilled."""
+        self.assertEqual(self._holes(-10, 50, True, -3, 2), [])
+        boundary = Part.makeBox(60, 100, 3, FreeCAD.Vector(-10, -50, -7)).fuse(
+            Part.makeBox(60, 100, 4, FreeCAD.Vector(-10, -50, -2))
+        )
+        commands = PathDressupBoundary.PathBoundary(self.op, boundary, True).execute()
+        self.assertEqual([cmd.x for cmd in commands.Commands if cmd.Name == "G81"], [])
+
+    def test04_modal_cycles_without_depth(self):
+        """Cycles that repeat the previous one without a Z word drill to its depth."""
+        clearance = self.op.ClearanceHeight.Value
+        safe = self.op.SafeHeight.Value
+        # As imported G-code has them: only the first cycle gives the depth.
+        self.op.Path = Path.Path(
+            [
+                Path.Command("G0", {"Z": clearance}),
+                Path.Command("G0", {"X": 0, "Y": 0}),
+                Path.Command("G0", {"Z": safe}),
+                Path.Command("G81", {"X": 0, "Y": 0, "Z": -5, "R": 3, "F": 1}),
+                Path.Command("G81", {"X": 20, "Y": 0, "R": 3, "F": 1}),
+                Path.Command("G81", {"X": 40, "Y": 0, "R": 3, "F": 1}),
+                Path.Command("G80"),
+                Path.Command("G0", {"Z": clearance}),
+            ]
+        )
+        self.assertEqual(self._holes(100, 110, False), [0, 20, 40])
+        self.assertEqual(self._holes(15, 25, False), [0, 40])
+        self.assertEqual(self._holes(30, 50, True), [40])
+        self.assertEqual(self._holes(-10, 50, True, -3, 2), [])
+
+        # A kept cycle says its depth, whether or not the cycle it took it from is kept.
+        boundary = Part.makeBox(20, 100, 200, FreeCAD.Vector(30, -50, -100))
+        commands = PathDressupBoundary.PathBoundary(self.op, boundary, True).execute()
+        cycles = [cmd for cmd in commands.Commands if cmd.Name == "G81"]
+        self.assertEqual(len(cycles), 1)
+        self.assertRoughly(cycles[0].z, -5)
