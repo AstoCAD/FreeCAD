@@ -147,6 +147,7 @@ FreeCAD.__unit_test__ += [
     "TestGuiPythonApiGui",
     "TestLayerWidget",
     "TestUserEditModeGui",
+    "TestPlacementDialogGui",
     "TestLinkToggleVisibilityGui",
     "TestShowPlacementOnSelectionGui",
     "TestComboBoxShortcutGui",
