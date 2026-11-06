@@ -75,6 +75,41 @@ def _make_projected_horizontal_area_face(projected_faces):
     return fused_face.removeSplitter()
 
 
+def getPartExtrusionVector(extrusion):
+    """Return (vector, offset) describing how a Part::Extrusion extrudes its base, or None.
+
+    Follows Part::Extrusion: the direction is Dir, reversed by Reversed. The lengths
+    are LengthFwd and LengthRev, or the length of Dir when both are zero (as written
+    by Draft.extrude and BIM_ExtrudeFace), and Symmetric splits LengthFwd between both
+    sides. As in Part::Extrusion::extrudeShape, the extrusion is the base moved by
+    offset (back by LengthRev) and extruded by vector (LengthFwd + LengthRev). Both
+    are in the frame of Dir. Returns None for a tapered extrusion, which a base and a
+    vector cannot describe.
+    """
+
+    tol = 1e-7  # Precision::Confusion, as in Part::Extrusion
+    direction = FreeCAD.Vector(extrusion.Dir)
+    if direction.Length < tol:
+        return None
+    length_fwd = extrusion.LengthFwd.Value
+    length_rev = extrusion.LengthRev.Value
+    if abs(length_fwd) < tol and abs(length_rev) < tol:
+        length_fwd = direction.Length
+    if extrusion.Symmetric:
+        length_fwd = length_rev = length_fwd * 0.5
+    if abs(length_fwd + length_rev) < tol:
+        return None
+    if abs(extrusion.TaperAngle.Value) >= tol or abs(extrusion.TaperAngleRev.Value) >= tol:
+        return None
+    direction.normalize()
+    if extrusion.Reversed:
+        direction = direction.negative()
+    offset = FreeCAD.Vector()
+    if abs(length_rev) > tol:
+        offset = FreeCAD.Vector(direction).multiply(-length_rev)
+    return FreeCAD.Vector(direction).multiply(length_fwd + length_rev), offset
+
+
 def addToComponent(compobject, addobject, prop):
     """Add an object to a component's property.
 
@@ -713,15 +748,13 @@ class Component(ArchIFC.IfcProduct):
             # the base is a Part Extrusion
             elif obj.Base.isDerivedFrom("Part::Extrusion"):
                 if obj.Base.Base and len(obj.Base.Base.Shape.Wires) == 1:
+                    prism = getPartExtrusionVector(obj.Base)
+                    if prism is None:
+                        return None
+                    extrusion, offset = prism
                     base, placement = self.rebase(obj.Base.Base.Shape)
-                    extrusion = FreeCAD.Vector(obj.Base.Dir).normalize()
-                    if extrusion.Length == 0:
-                        extrusion = FreeCAD.Vector(0, 0, 1)
-                    else:
-                        extrusion = placement.inverse().Rotation.multVec(extrusion)
-                    if hasattr(obj.Base, "LengthFwd"):
-                        if obj.Base.LengthFwd.Value:
-                            extrusion = extrusion.multiply(obj.Base.LengthFwd.Value)
+                    placement.move(offset)
+                    extrusion = placement.inverse().Rotation.multVec(extrusion)
                     if not self.isIdentity(obj.Base.Placement):
                         placement = placement.multiply(obj.Base.Placement)
                     return (base, extrusion, placement)
@@ -733,15 +766,13 @@ class Component(ArchIFC.IfcProduct):
                 for sub in obj.Base.Shapes:
                     if sub.isDerivedFrom("Part::Extrusion"):
                         if sub.Base:
+                            prism = getPartExtrusionVector(sub)
+                            if prism is None:
+                                return None
+                            extrusion, offset = prism
                             base, placement = self.rebase(sub.Base.Shape)
-                            extrusion = FreeCAD.Vector(sub.Dir).normalize()
-                            if extrusion.Length == 0:
-                                extrusion = FreeCAD.Vector(0, 0, 1)
-                            else:
-                                extrusion = placement.inverse().Rotation.multVec(extrusion)
-                            if hasattr(sub, "LengthFwd"):
-                                if sub.LengthFwd.Value:
-                                    extrusion = extrusion.multiply(sub.LengthFwd.Value)
+                            placement.move(offset)
+                            extrusion = placement.inverse().Rotation.multVec(extrusion)
                             placement = obj.Placement.multiply(placement)
                             rshapes.append(base)
                             revs.append(extrusion)
