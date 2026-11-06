@@ -20,6 +20,7 @@ set(Measure_Scripts
     TestMassPropertiesPreviewLifecycleGui.py
     TestMeasureShapeFinder.py
     TestMeasurementMissingElement.py
+    TestMeasurementAxisAngle.py
 )
 
 if(BUILD_GUI)
