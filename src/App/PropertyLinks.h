@@ -858,6 +858,18 @@ public:
 protected:
     DocumentObject* getPyValue(PyObject* item) const override;
 
+    /**
+     * @brief Set the value identified by a path.
+     *
+     * A path into a linked object (e.g. `.Group[0].Length`) sets the object's own property
+     * and leaves the list unchanged: an item is the object itself, not a copy to store back.
+     * Other paths, such as `.Group[0]`, are handled by the parent.
+     *
+     * @param[in] path The path to the value.
+     * @param[in] value The value to set.
+     */
+    void setPathValue(const ObjectIdentifier& path, const boost::any& value) override;
+
 protected:
     mutable std::map<std::string, int> _nameMap;
 };

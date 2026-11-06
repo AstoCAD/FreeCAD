@@ -1007,6 +1007,19 @@ void PropertyLinkList::setSize(int newSize, const_reference def)
     }
 }
 
+void PropertyLinkList::setPathValue(const ObjectIdentifier& path, const boost::any& value)
+{
+    int first = 0;
+    if (getItemPathIndex(path, &first) >= 0
+        && static_cast<int>(path.getComponents().size()) > first + 1) {
+        // The item is the linked object itself, so the generic path sets its property in
+        // place. Storing the item back with set1Value() would signal a change of the list.
+        PropertyLinkListBase::setPathValue(path, value);
+        return;
+    }
+    inherited::setPathValue(path, value);
+}
+
 void PropertyLinkList::set1Value(int idx, DocumentObject* const& value)
 {
     DocumentObject* obj = nullptr;
