@@ -307,9 +307,9 @@ class RegressionTests(unittest.TestCase):
 
     def test_issue_34061_missing_material(self):
         """
-        34061: A shape material that is not in any library must fall back to the
-        default material instead of stopping the box and the objects after it
-        from being restored.
+        34061: A shape material that is not in any library must not stop the box
+        and the objects after it from being restored. The material is kept with
+        the copy.
         """
         box = self.Doc.addObject("Part::Box", "Box")
         box.Label = "MissingMaterialBox"
@@ -323,7 +323,8 @@ class RegressionTests(unittest.TestCase):
             box_copy, cylinder_copy = target.copyObject([box, cylinder])
             self.assertEqual(box_copy.Label, "MissingMaterialBox")
             self.assertEqual(cylinder_copy.Label, "NextObject")
-            self.assertEqual(box_copy.ShapeMaterial.UUID, cylinder.ShapeMaterial.UUID)
+            self.assertEqual(box_copy.ShapeMaterial.UUID, box.ShapeMaterial.UUID)
+            self.assertEqual(cylinder_copy.ShapeMaterial.UUID, cylinder.ShapeMaterial.UUID)
         finally:
             closeDocument(target.Name)
 
