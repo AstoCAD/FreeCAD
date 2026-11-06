@@ -50,6 +50,7 @@ from TDTest.DrawDistanceDim3dTest import DrawDistanceDim3dTest  # noqa: F401
 from TDTest.DrawCosmeticEdgeLineNumberTest import DrawCosmeticEdgeLineNumberTest  # noqa: F401
 from TDTest.DrawDecorateLineInvalidEdgeTest import DrawDecorateLineInvalidEdgeTest  # noqa: F401
 from TDTest.DrawCosmeticRefreshNoGeometryTest import DrawCosmeticRefreshNoGeometryTest  # noqa: F401
+from TDTest.DrawCenterLineFlipRestoreTest import DrawCenterLineFlipRestoreTest  # noqa: F401
 from TDTest.DrawEdgeWalkerNullEdgeTest import DrawEdgeWalkerNullEdgeTest  # noqa: F401
 from TDTest.DrawNearestFractionTest import DrawNearestFractionTest  # noqa: F401
 from TDTest.DrawMakeCanonicalPointTest import DrawMakeCanonicalPointTest  # noqa: F401
