@@ -190,6 +190,7 @@ SET(TDTest_SRCS
     TDTest/DrawCosmeticEdgeLineNumberTest.py
     TDTest/DrawDecorateLineInvalidEdgeTest.py
     TDTest/DrawCosmeticRefreshNoGeometryTest.py
+    TDTest/DrawCenterLineFlipRestoreTest.py
     TDTest/DrawEdgeWalkerNullEdgeTest.py
     TDTest/DrawNearestFractionTest.py
     TDTest/DrawMakeCanonicalPointTest.py
