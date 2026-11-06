@@ -35,8 +35,10 @@
 #include <App/Document.h>
 #include <App/Expression.h>
 #include <App/ObjectIdentifier.h>
+#include <App/PropertyGeo.h>
 #include <App/PropertyLinks.h>
 #include <App/PropertyStandard.h>
+#include <App/PropertyUnits.h>
 #include <App/VarSet.h>
 
 #include <src/App/InitApplication.h>
@@ -289,6 +291,53 @@ TEST_F(RenameProperty, updateExpressionDifferentContainer)
     doc->removeObject(varSet2->getNameInDocument());
 }
 
+// Tests whether references below a renamed property ('VarSet.Pos.Base.x') are updated
+TEST_F(RenameProperty, updateSubPathReferences)
+{
+    // Arrange
+    auto* placement = freecad_cast<App::PropertyPlacement*>(
+        varSet->addDynamicProperty("App::PropertyPlacement", "Pos", "Variables")
+    );
+    placement->setValue(Base::Placement(Base::Vector3d(3, 4, 5), Base::Rotation()));
+    auto* own = freecad_cast<App::PropertyLength*>(
+        varSet->addDynamicProperty("App::PropertyLength", "Own", "Variables")
+    );
+    auto* varSet2 = freecad_cast<App::VarSet*>(doc->addObject("App::VarSet", "VarSet2"));
+    auto* other = freecad_cast<App::PropertyLength*>(
+        varSet2->addDynamicProperty("App::PropertyLength", "Other", "Variables")
+    );
+    std::shared_ptr<App::Expression> ownExpr(App::Expression::parse(varSet, "Pos.Base.y"));
+    varSet->setExpression(App::ObjectIdentifier(*own), ownExpr);
+    std::shared_ptr<App::Expression> otherExpr(
+        App::Expression::parse(varSet2, "VarSet.Pos.Base.x")
+    );
+    varSet2->setExpression(App::ObjectIdentifier(*other), otherExpr);
+    varSet->ExpressionEngine.execute();
+    varSet2->ExpressionEngine.execute();
+    EXPECT_DOUBLE_EQ(own->getValue(), 4.0);
+    EXPECT_DOUBLE_EQ(other->getValue(), 3.0);
+
+    // Act
+    EXPECT_TRUE(varSet->renameDynamicProperty(placement, "NewPos"));
+    placement->setValue(Base::Placement(Base::Vector3d(6, 7, 8), Base::Rotation()));
+    EXPECT_NO_THROW(varSet->ExpressionEngine.execute());
+    EXPECT_NO_THROW(varSet2->ExpressionEngine.execute());
+
+    // Assert
+    EXPECT_DOUBLE_EQ(own->getValue(), 7.0);
+    EXPECT_DOUBLE_EQ(other->getValue(), 6.0);
+    std::vector<App::DocumentObject*> objects {varSet, varSet2};
+    for (auto* obj : objects) {
+        for (const auto& [id, expression] : obj->ExpressionEngine.getExpressions()) {
+            EXPECT_NE(expression->toString().find("NewPos.Base"), std::string::npos)
+                << expression->toString();
+        }
+    }
+
+    // Tear down
+    doc->removeObject(varSet2->getNameInDocument());
+}
+
 // Tests whether we can rename a property that is used in an expression in a different document
 TEST_F(RenameProperty, updateExpressionDifferentDocument)
 {
@@ -411,6 +460,35 @@ TEST_F(RenameProperty, keepsSubPathOfExpression)
         paths.push_back(id.toString() + " = " + expression->toString());
     }
     EXPECT_EQ(paths, (std::vector<std::string> {".NewPos.Base.x = 5 mm", ".NewPos.Base.y = 7 mm"}));
+}
+
+// Tests that an expression bound below the renamed property that reads the same property
+// ('.Pos.Base.y' = 'Pos.Base.x * 2') is rewritten to the new name
+TEST_F(RenameProperty, updateSelfReferenceOfExpression)
+{
+    // Arrange
+    auto* placement = freecad_cast<App::PropertyPlacement*>(
+        varSet->addDynamicProperty("App::PropertyPlacement", "Pos", "Variables")
+    );
+    placement->setValue(Base::Placement(Base::Vector3d(3, 0, 0), Base::Rotation()));
+    App::ObjectIdentifier pathY = App::ObjectIdentifier::parse(varSet, ".Pos.Base.y");
+    std::shared_ptr<App::Expression> exprY(App::Expression::parse(varSet, "Pos.Base.x * 2"));
+    varSet->setExpression(pathY, exprY);
+    varSet->ExpressionEngine.execute();
+    EXPECT_DOUBLE_EQ(placement->getValue().getPosition().y, 6.0);
+
+    // Act
+    EXPECT_TRUE(varSet->renameDynamicProperty(placement, "NewPos"));
+    placement->setValue(Base::Placement(Base::Vector3d(4, 0, 0), Base::Rotation()));
+    EXPECT_NO_THROW(varSet->ExpressionEngine.execute());
+
+    // Assert
+    auto expressions = varSet->ExpressionEngine.getExpressions();
+    ASSERT_EQ(expressions.size(), 1);
+    EXPECT_EQ(expressions.begin()->first.toString(), ".NewPos.Base.y");
+    const std::string text = expressions.begin()->second->toString();
+    EXPECT_NE(text.find("NewPos.Base.x"), std::string::npos) << text;
+    EXPECT_DOUBLE_EQ(placement->getValue().getPosition().y, 8.0);
 }
 
 // Tests whether we can rename a property and undo it
@@ -741,6 +819,38 @@ TEST_F(MoveProperty, updateSubPathExpressionMovedProp)
     EXPECT_EQ(expressions.begin()->first.getProperty(), movedProp);
     EXPECT_EQ(expressions.begin()->first.toString(), ".Pos.Base.x");
     EXPECT_EQ(expressions.begin()->second->toString(), "5 mm");
+}
+
+// Tests whether references below a moved property ('Pos.Base.x') are updated
+TEST_F(MoveProperty, updateSubPathReferences)
+{
+    // Arrange
+    auto* placement = freecad_cast<App::PropertyPlacement*>(
+        varSet1Doc1->addDynamicProperty("App::PropertyPlacement", "Pos", "Variables")
+    );
+    placement->setValue(Base::Placement(Base::Vector3d(3, 4, 5), Base::Rotation()));
+    auto* own = freecad_cast<App::PropertyLength*>(
+        varSet1Doc1->addDynamicProperty("App::PropertyLength", "Own", "Variables")
+    );
+    std::shared_ptr<App::Expression> expr(App::Expression::parse(varSet1Doc1, "Pos.Base.x"));
+    varSet1Doc1->setExpression(App::ObjectIdentifier(*own), expr);
+    varSet1Doc1->ExpressionEngine.execute();
+    EXPECT_DOUBLE_EQ(own->getValue(), 3.0);
+
+    // Act
+    auto* movedProp = freecad_cast<App::PropertyPlacement*>(
+        varSet1Doc1->moveDynamicProperty(placement, varSet2Doc1)
+    );
+    ASSERT_TRUE(movedProp != nullptr);
+    movedProp->setValue(Base::Placement(Base::Vector3d(6, 7, 8), Base::Rotation()));
+    EXPECT_NO_THROW(varSet1Doc1->ExpressionEngine.execute());
+
+    // Assert
+    EXPECT_DOUBLE_EQ(own->getValue(), 6.0);
+    EXPECT_STREQ(
+        varSet1Doc1->ExpressionEngine.getExpressions().begin()->second->toString().c_str(),
+        "VarSet001.Pos.Base.x"
+    );
 }
 
 void MoveProperty::testUndoProperty(App::DocumentObject* target)
