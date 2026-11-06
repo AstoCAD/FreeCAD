@@ -2237,18 +2237,22 @@ def getRepresentation(
         if (not shapes) and obj.isDerivedFrom("Part::Extrusion"):
             import ArchComponent
 
+            # None for tapered extrusions: exported as brep below
+            extrusion_prism = ArchComponent.getPartExtrusionVector(obj)
+        else:
+            extrusion_prism = None
+        if extrusion_prism is not None:
+            extrusion_vector, extrusion_offset = extrusion_prism
             pstr = str([v.Point for v in obj.Base.Shape.Vertexes])
             profile, pl = ArchComponent.Component.rebase(obj, obj.Base.Shape)
+            # an extrusion to both sides starts behind its base
+            pl.move(extrusion_offset)
             profile.scale(preferences["SCALE_FACTOR"])
             pl.Base = pl.Base.multiply(preferences["SCALE_FACTOR"])
             profile = getProfile(ifcfile, profile)
             if profile:
                 profiledefs[pstr] = profile
-            ev = FreeCAD.Vector(obj.Dir)
-            l = obj.LengthFwd.Value
-            if l:
-                ev = ev.normalize()  # new since 0.20 - obj.Dir length is ignored
-                ev.multiply(l)
+            ev = FreeCAD.Vector(extrusion_vector)
             ev.multiply(preferences["SCALE_FACTOR"])
             ev = pl.Rotation.inverted().multVec(ev)
             xvc = ifcbin.createIfcDirection(tuple(pl.Rotation.multVec(FreeCAD.Vector(1, 0, 0))))
