@@ -907,6 +907,12 @@ bool DocumentObject::renameDynamicProperty(Property* prop, const char* name)
         newId.setComponent(bound.propertyIndex, App::ObjectIdentifier::SimpleComponent(name));
         ExpressionEngine.setValue(newId, bound.expression);
     }
+    if (!expressionsToMove.empty()) {
+        // The rename signal rewrote the references to the old name in the bindings that were
+        // in the engine; these were not, so a binding that reads its own property
+        // (e.g. '.Pos.Base.y' = 'Pos.Base.x * 2') still names the old one. Apply the same rule.
+        ExpressionEngine.onRenameDynamicProperty(*prop, oldName.c_str());
+    }
 
     return renamed;
 }
