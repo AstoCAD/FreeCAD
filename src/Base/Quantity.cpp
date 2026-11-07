@@ -527,6 +527,38 @@ const Quantity Quantity::Gon                    ( 360.0 / 400.0         , Unit::
 // NOLINTNEXTLINE
 Quantity QuantResult;
 
+namespace
+{
+// The parser's semantic value (YYSTYPE in Quantity.y): a Quantity that also records whether it
+// was written with a leading unary plus. +5" and 5" have the same value, so only the parse can
+// tell a part with its own plus sign from a part without a sign.
+struct ParsedQuantity: Quantity
+{
+    ParsedQuantity() = default;
+    // NOLINTNEXTLINE(google-explicit-constructor,hicpp-explicit-conversions): the lexer and the
+    // grammar actions assign plain Quantities
+    ParsedQuantity(const Quantity& quantity, bool plusSign = false)
+        : Quantity(quantity)
+        , leadingPlus(plusSign)
+    {}
+
+    bool leadingPlus {false};
+};
+}  // namespace
+
+// A compound quantity like -10' 5" (feet and inches) has one sign for the whole value, as the
+// Building US schema writes it: a part without a sign of its own takes the sign of the leading
+// part. A part with its own sign (-10' -5", -1' 2" - 1/4", -1 mm + 2 mm) adds as written. The
+// sign of the leading part as written decides, not the running total (1' -14" 3" is 1"). A
+// written -0 counts as negative (the DMS schema writes -0.01° as -0°0′36″), so the signs are
+// tested, not the values.
+static Quantity
+addCompoundPart(const Quantity& lead, const Quantity& total, const ParsedQuantity& part)
+{
+    const bool ownSign = std::signbit(part.getValue()) || part.leadingPlus;
+    return std::signbit(lead.getValue()) && !ownSign ? total - part : total + part;
+}
+
 /* helper function for tuning number strings with groups in a locale agnostic way... */
 // NOLINTBEGIN
 double num_change(char* yytext, char dez_delim, char grp_delim)

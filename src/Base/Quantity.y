@@ -24,7 +24,7 @@
 
 /* Represents the many different ways we can access our data */
 %{
-    #define YYSTYPE Quantity
+    #define YYSTYPE ParsedQuantity
     #define yyparse Quantity_yyparse
     #define yyerror Quantity_yyerror
 %}
@@ -47,18 +47,18 @@
             |   num                             { QuantResult = $1;             }
             |   unit                            { QuantResult = $1;             }
             |   quantity                        { QuantResult = $1;             }
-            |   quantity quantity               { QuantResult = $1 + $2;        }
-            |   quantity quantity quantity      { QuantResult = $1 + $2 + $3;	}
+            |   quantity quantity               { QuantResult = addCompoundPart($1, $1, $2);    }
+            |   quantity quantity quantity      { QuantResult = addCompoundPart($1, addCompoundPart($1, $1, $2), $3);	}
 ;
     num:        NUM                             { $$ = $1; }
             |   ONE                             { $$ = $1; }
-            |   num '+' num                     { $$ = Quantity($1.getValue() + $3.getValue());     }
-            |   num MINUSSIGN num               { $$ = Quantity($1.getValue() - $3.getValue());     }
-            |   num '*' num                     { $$ = Quantity($1.getValue() * $3.getValue());     }
-            |   num '/' num                     { $$ = Quantity($1.getValue() / $3.getValue());     }
-            |   '+' num  %prec POS              { $$ = Quantity($2.getValue());                     }
+            |   num '+' num                     { $$ = ParsedQuantity(Quantity($1.getValue() + $3.getValue()), $1.leadingPlus);     }
+            |   num MINUSSIGN num               { $$ = ParsedQuantity(Quantity($1.getValue() - $3.getValue()), $1.leadingPlus);     }
+            |   num '*' num                     { $$ = ParsedQuantity(Quantity($1.getValue() * $3.getValue()), $1.leadingPlus);     }
+            |   num '/' num                     { $$ = ParsedQuantity(Quantity($1.getValue() / $3.getValue()), $1.leadingPlus);     }
+            |   '+' num  %prec POS              { $$ = ParsedQuantity(Quantity($2.getValue()), true);                     }
             |   MINUSSIGN num  %prec NEG        { $$ = Quantity(-$2.getValue());                    }
-            |   num '^' num                     { $$ = Quantity(pow($1.getValue(), $3.getValue())); }
+            |   num '^' num                     { $$ = ParsedQuantity(Quantity(pow($1.getValue(), $3.getValue())), $1.leadingPlus); }
             |   '(' num ')'                     { $$ = $2; }
             |   ACOS  '(' num ')'               { $$ = Quantity(Base::toDegrees(acos($3.getValue())));   }
             |   ASIN  '(' num ')'               { $$ = Quantity(Base::toDegrees(asin($3.getValue())));   }
@@ -82,8 +82,8 @@
             |   unit '^' num                    { $$ = $1.pow ($3);         }
             |   '(' unit ')'                    { $$ = $2;                  }
 ;
-    quantity:   num unit                        { $$ = $1*$2;               }
-            |   num '/' unit                    { $$ = Quantity($1)/$3;     }
+    quantity:   num unit                        { $$ = ParsedQuantity($1*$2, $1.leadingPlus);               }
+            |   num '/' unit                    { $$ = ParsedQuantity(Quantity($1)/$3, $1.leadingPlus);     }
 ;
 
 %%
