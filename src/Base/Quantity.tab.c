@@ -72,7 +72,7 @@
 /* First part of user prologue.  */
 #line 26 "Quantity.y"
 
-    #define YYSTYPE Quantity
+    #define YYSTYPE ParsedQuantity
     #define yyparse Quantity_yyparse
     #define yyerror Quantity_yyerror
 
@@ -1258,13 +1258,13 @@ yyreduce:
 
   case 6: /* input: quantity quantity  */
 #line 50 "Quantity.y"
-                                                { QuantResult = yyvsp[-1] + yyvsp[0];        }
+                                                { QuantResult = addCompoundPart(yyvsp[-1], yyvsp[-1], yyvsp[0]);        }
 #line 1260 "Quantity.tab.c"
     break;
 
   case 7: /* input: quantity quantity quantity  */
 #line 51 "Quantity.y"
-                                                { QuantResult = yyvsp[-2] + yyvsp[-1] + yyvsp[0];	}
+                                                { QuantResult = addCompoundPart(yyvsp[-2], addCompoundPart(yyvsp[-2], yyvsp[-2], yyvsp[-1]), yyvsp[0]);	}
 #line 1266 "Quantity.tab.c"
     break;
 
@@ -1282,31 +1282,31 @@ yyreduce:
 
   case 10: /* num: num '+' num  */
 #line 55 "Quantity.y"
-                                                { yyval = Quantity(yyvsp[-2].getValue() + yyvsp[0].getValue());     }
+                                                { yyval = ParsedQuantity(Quantity(yyvsp[-2].getValue() + yyvsp[0].getValue()), yyvsp[-2].leadingPlus);     }
 #line 1284 "Quantity.tab.c"
     break;
 
   case 11: /* num: num MINUSSIGN num  */
 #line 56 "Quantity.y"
-                                                { yyval = Quantity(yyvsp[-2].getValue() - yyvsp[0].getValue());     }
+                                                { yyval = ParsedQuantity(Quantity(yyvsp[-2].getValue() - yyvsp[0].getValue()), yyvsp[-2].leadingPlus);     }
 #line 1290 "Quantity.tab.c"
     break;
 
   case 12: /* num: num '*' num  */
 #line 57 "Quantity.y"
-                                                { yyval = Quantity(yyvsp[-2].getValue() * yyvsp[0].getValue());     }
+                                                { yyval = ParsedQuantity(Quantity(yyvsp[-2].getValue() * yyvsp[0].getValue()), yyvsp[-2].leadingPlus);     }
 #line 1296 "Quantity.tab.c"
     break;
 
   case 13: /* num: num '/' num  */
 #line 58 "Quantity.y"
-                                                { yyval = Quantity(yyvsp[-2].getValue() / yyvsp[0].getValue());     }
+                                                { yyval = ParsedQuantity(Quantity(yyvsp[-2].getValue() / yyvsp[0].getValue()), yyvsp[-2].leadingPlus);     }
 #line 1302 "Quantity.tab.c"
     break;
 
   case 14: /* num: '+' num  */
 #line 59 "Quantity.y"
-                                                { yyval = Quantity(yyvsp[0].getValue());                     }
+                                                { yyval = ParsedQuantity(Quantity(yyvsp[0].getValue()), true);                     }
 #line 1308 "Quantity.tab.c"
     break;
 
@@ -1318,7 +1318,7 @@ yyreduce:
 
   case 16: /* num: num '^' num  */
 #line 61 "Quantity.y"
-                                                { yyval = Quantity(pow(yyvsp[-2].getValue(), yyvsp[0].getValue())); }
+                                                { yyval = ParsedQuantity(Quantity(pow(yyvsp[-2].getValue(), yyvsp[0].getValue())), yyvsp[-2].leadingPlus); }
 #line 1320 "Quantity.tab.c"
     break;
 
@@ -1444,13 +1444,13 @@ yyreduce:
 
   case 37: /* quantity: num unit  */
 #line 85 "Quantity.y"
-                                                { yyval = yyvsp[-1]*yyvsp[0];               }
+                                                { yyval = ParsedQuantity(yyvsp[-1]*yyvsp[0], yyvsp[-1].leadingPlus);               }
 #line 1446 "Quantity.tab.c"
     break;
 
   case 38: /* quantity: num '/' unit  */
 #line 86 "Quantity.y"
-                                                { yyval = Quantity(yyvsp[-2])/yyvsp[0];     }
+                                                { yyval = ParsedQuantity(Quantity(yyvsp[-2])/yyvsp[0], yyvsp[-2].leadingPlus);     }
 #line 1452 "Quantity.tab.c"
     break;
 
