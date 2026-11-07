@@ -20,6 +20,7 @@
  ******************************************************************************/
 
 #include <boost/core/ignore_unused.hpp>
+#include <algorithm>
 #include <numeric>
 #include <limits>
 
@@ -437,8 +438,9 @@ float InspectNominalFastMesh::getDistance(const Base::Vector3f& point) const
 
 // ----------------------------------------------------------------
 
-InspectNominalPoints::InspectNominalPoints(const Points::PointKernel& Kernel, float /*offset*/)
+InspectNominalPoints::InspectNominalPoints(const Points::PointKernel& Kernel, float offset)
     : _rKernel(Kernel)
+    , _searchRadius(std::max<double>(offset, 0.0))
 {
     int uGridPerAxis = 50;  // totally 125.000 grid elements
     this->_pGrid = new Points::PointsGrid(Kernel, uGridPerAxis);
@@ -451,20 +453,41 @@ InspectNominalPoints::~InspectNominalPoints()
 
 float InspectNominalPoints::getDistance(const Base::Vector3f& point) const
 {
-    // TODO: Make faster
-    std::set<unsigned long> indices;
-    unsigned long x, y, z;
+    // The nearest point may lie in a neighbour grid element, so search all grid elements
+    // within the search radius around the point (farther points are not inspected anyway).
+    // The searched cube grows from one grid element up to the search radius: once the nearest
+    // point found is within the cube's half size, no point outside the cube can be nearer.
     Base::Vector3d pointd(point.x, point.y, point.z);
-    _pGrid->Position(pointd, x, y, z);
-    _pGrid->GetElements(x, y, z, indices);
-
+    double lenX {};
+    double lenY {};
+    double lenZ {};
+    _pGrid->GetGridLengths(lenX, lenY, lenZ);
+    double radius = std::min<double>(_searchRadius, std::max<double>({lenX, lenY, lenZ}));
+    std::vector<unsigned long> indices;
     double fMinDist = std::numeric_limits<double>::max();
-    for (unsigned long it : indices) {
-        Base::Vector3d pt = _rKernel.getPoint(it);
-        double fDist = Base::Distance(pointd, pt);
-        if (fDist < fMinDist) {
-            fMinDist = fDist;
+    for (;;) {
+        Base::BoundBox3d box(
+            pointd.x - radius,
+            pointd.y - radius,
+            pointd.z - radius,
+            pointd.x + radius,
+            pointd.y + radius,
+            pointd.z + radius
+        );
+        _pGrid->InSide(box, indices, false);
+
+        for (unsigned long it : indices) {
+            Base::Vector3d pt = _rKernel.getPoint(it);
+            double fDist = Base::Distance(pointd, pt);
+            if (fDist < fMinDist) {
+                fMinDist = fDist;
+            }
         }
+
+        if (fMinDist <= radius || !(radius < _searchRadius)) {
+            break;
+        }
+        radius = radius > 0.0 ? std::min<double>(2.0 * radius, _searchRadius) : _searchRadius;
     }
 
     return (float)fMinDist;
