@@ -41,7 +41,12 @@ from .controlcage import clear_match_data
 from .edit_tools import FormEditToolsMixin
 from .edit_journal import EditJournal
 from .callbacks import DeferredCallbacks, weak_callback
-from .capabilities import has_local_topology, validate_local_creases, require_base_topology
+from .capabilities import (
+    has_local_topology,
+    validate_local_creases,
+    require_base_topology,
+    reject_form_surface,
+)
 from .preview import MotionPreview
 from .preferences import preferences
 from .sessions import active_form_session, finish_active_form_session, set_active_form_session
@@ -2227,7 +2232,8 @@ class FormEditSession(FormEditToolsMixin):
         vertex_values, edge_values = self._sharpness_data()
         values = [vertex_values[index] for index in vertices]
         values.extend(edge_values.get(edge, 0.0) for edge in edges)
-        enabled = bool(values)
+        # A Form Surface filling does not read creases (reject_form_surface).
+        enabled = bool(values) and str(self.obj.FormType) != "Forms::Surface"
         for widget in (self.sharpness_slider, self.sharpness_spin):
             widget.setEnabled(enabled)
         if not values:
@@ -2284,6 +2290,7 @@ class FormEditSession(FormEditToolsMixin):
             return
         transaction = self._begin_action(App.Qt.translate("Forms_Edit", "Change form sharpness"))
         try:
+            reject_form_surface(self.obj, "Crease")
             if self.obj.CageMode == "Parametric":
                 self.obj.CageMode = "Editable"
                 self._set_parametric_state(False)
