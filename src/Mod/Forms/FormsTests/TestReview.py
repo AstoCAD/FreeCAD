@@ -930,6 +930,45 @@ class ReviewTest(unittest.TestCase):
         session._pipe_samples_changed(key, samples)
         self.assertIn('"samples": 6', pipe.SegmentSamples[0])
 
+    def test_edit_panel_sharpness_refuses_a_form_surface(self):
+        # The panel's sharpness slider and spin box follow the rule of
+        # Forms.set_edge_crease: a Form Surface filling ignores creases.
+        from Forms.edit import FormEditSession
+
+        body = self.doc.addObject("PartDesign::Body", "Body")
+        source = body.newObject("PartDesign::Feature", "Source")
+        source.Shape = Part.makeBox(10, 12, 14)
+        surface = Forms.create_surface(body, source, "Face6")
+        self.doc.recompute()
+        Forms.make_editable(surface)
+        self.doc.recompute()
+        cage = ControlCage.from_object(surface)
+        vertex = cage.faces[0][0]
+        edge = tuple(sorted(cage.faces[0][:2]))
+        before = (list(surface.VertexSharpness), list(surface.EdgeSharpness))
+
+        session = object.__new__(FormEditSession)
+        session.cleaned = False
+        session.obj = surface
+        session.document_edit = False
+        session._sync_sharpness_ui = Mock()
+        with patch("Forms.edit.report_modeling_error") as report:
+            session._set_selected_sharpness(5.0, ({vertex}, {edge}))
+        self.assertEqual((list(surface.VertexSharpness), list(surface.EdgeSharpness)), before)
+        report.assert_called_once()
+        self.assertIn("does not support Crease", str(report.call_args.args[1]))
+
+        session = object.__new__(FormEditSession)
+        session.obj = surface
+        session.sharpness_slider = Mock()
+        session.sharpness_spin = Mock()
+        session._selected_sharpness_context = Mock(
+            return_value=({vertex}, {edge}, {edge}, set())
+        )
+        session._sync_sharpness_ui()
+        session.sharpness_slider.setEnabled.assert_called_with(False)
+        session.sharpness_spin.setEnabled.assert_called_with(False)
+
     def test_active_session_registry_filters_and_finishes_sessions(self):
         from Forms import sessions
 
