@@ -283,7 +283,7 @@ private:
                      {
                          {tr("%1 pick polygon center"), {{Gui::MouseInput::MouseLeft}}},
                          {tr("%1/%2 increase/decrease number of sides"),
-                          {{Qt::Key_U}, {Qt::Key_J}}},
+                          {{Qt::Key_Home}, {Qt::Key_End}}},
                      }},
                 {.state = SelectMode::SeekSecond,
                  .hints =
@@ -291,7 +291,7 @@ private:
                          {tr("%1 pick rotation and size"), {{Gui::MouseInput::MouseMove}}},
                          {tr("%1 confirm"), {{Gui::MouseInput::MouseLeft}}},
                          {tr("%1/%2 increase/decrease number of sides"),
-                          {{Qt::Key_U}, {Qt::Key_J}}},
+                          {{Qt::Key_Home}, {Qt::Key_End}}},
                      }},
             });
     }

@@ -459,11 +459,11 @@ public:
     {
         const Gui::InputHint switchModeHint {
             .message = tr("%1 switch mode"),
-            .sequences = {{Qt::Key_M}}
+            .sequences = {{Qt::Key_Alt}}
         };
         const Gui::InputHint preserveCornerHint {
             .message = tr("%1 toggle preserve corner"),
-            .sequences = {{Qt::Key_U}}
+            .sequences = {{Qt::Key_Home}}
         };
 
         return Gui::lookupHints<SelectMode>(
@@ -509,7 +509,7 @@ void DSHFilletController::configureToolWidget()
 
         toolWidget->setCheckboxLabel(
             WCheckbox::FirstBox,
-            QApplication::translate("TaskSketcherTool_c1_fillet", "Preserve corner (U)")
+            QApplication::translate("TaskSketcherTool_c1_fillet", "Preserve corner (Home)")
         );
         toolWidget->setCheckboxToolTip(
             WCheckbox::FirstBox,

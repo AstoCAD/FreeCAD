@@ -117,12 +117,12 @@ private:
     {
         using State = std::pair<ConstructionMethod, SelectMode>;
 
-        const Gui::InputHint switchHint {.message = tr("%1 switch mode"), .sequences = {{Qt::Key_M}}};
+        const Gui::InputHint switchHint {.message = tr("%1 switch mode"), .sequences = {{Qt::Key_Alt}}};
         const Gui::InputHint roundedCornersHint {
             .message = tr("%1 toggle rounded corners"),
-            .sequences = {{Qt::Key_U}}
+            .sequences = {{Qt::Key_Home}}
         };
-        const Gui::InputHint frameHint {.message = tr("%1 toggle frame"), .sequences = {{Qt::Key_J}}};
+        const Gui::InputHint frameHint {.message = tr("%1 toggle frame"), .sequences = {{Qt::Key_End}}};
 
         return Gui::lookupHints<State>(
             {constructionMethod(), state()},
@@ -2112,7 +2112,7 @@ void DSHRectangleController::configureToolWidget()
 
         toolWidget->setCheckboxLabel(
             WCheckbox::FirstBox,
-            QApplication::translate("TaskSketcherTool_c1_rectangle", "Rounded corners (U)")
+            QApplication::translate("TaskSketcherTool_c1_rectangle", "Rounded corners (Home)")
         );
         toolWidget->setCheckboxToolTip(
             WCheckbox::FirstBox,
@@ -2125,7 +2125,7 @@ void DSHRectangleController::configureToolWidget()
 
         toolWidget->setCheckboxLabel(
             WCheckbox::SecondBox,
-            QApplication::translate("TaskSketcherTool_c2_rectangle", "Frame (J)")
+            QApplication::translate("TaskSketcherTool_c2_rectangle", "Frame (End)")
         );
         toolWidget->setCheckboxToolTip(
             WCheckbox::SecondBox,

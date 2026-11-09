@@ -264,7 +264,7 @@ public:
               .hints
               = {{tr("%1 pick edge to trim", "Sketcher Trimming: hint"),
                   {{Gui::MouseInput::MouseLeft}}},
-                 {tr("%1 toggle include axes as trim boundaries"), {{Qt::Key_U}}}}}}
+                 {tr("%1 toggle include axes as trim boundaries"), {{Qt::Key_Home}}}}}}
         );
     }
 };
@@ -275,7 +275,7 @@ void DSHTrimmingController::configureToolWidget()
     if (!init) {  // Code to be executed only upon initialisation
         toolWidget->setCheckboxLabel(
             WCheckbox::FirstBox,
-            QApplication::translate("TaskSketcherTool_c1_trimming", "Include axes (U)")
+            QApplication::translate("TaskSketcherTool_c1_trimming", "Include axes (Home)")
         );
         toolWidget->setCheckboxToolTip(
             WCheckbox::FirstBox,

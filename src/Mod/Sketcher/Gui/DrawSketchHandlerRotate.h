@@ -91,7 +91,7 @@ public:
     {
         const Gui::InputHint elementsHint {
             tr("%1/%2 increase/decrease number of elements", "Sketcher Rotate: hint"),
-            {{Qt::Key_U}, {Qt::Key_J}}
+            {{Qt::Key_Home}, {Qt::Key_End}}
         };
 
         return Gui::lookupHints<SelectMode>(

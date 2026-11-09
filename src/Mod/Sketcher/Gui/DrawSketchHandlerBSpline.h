@@ -423,13 +423,13 @@ private:
             constructionMethod() == ConstructionMethod::ControlPoints
                 ? tr("%1 switch to knots")
                 : tr("%1 switch to control points"),
-            {{Qt::Key_M}}
+            {{Qt::Key_Alt}}
         };
-        const Gui::InputHint periodicHint {tr("%1 toggle periodic"), {{Qt::Key_F}}};
-        const Gui::InputHint undoHint {tr("%1 undo last point"), {{Qt::Key_R}}};
+        const Gui::InputHint periodicHint {tr("%1 toggle periodic"), {{Qt::Key_PageDown}}};
+        const Gui::InputHint undoHint {tr("%1 undo last point"), {{Qt::Key_PageUp}}};
         const Gui::InputHint degreeHint {
             tr("%1/%2 increase/decrease degree"),
-            {{Qt::Key_U}, {Qt::Key_J}}
+            {{Qt::Key_Home}, {Qt::Key_End}}
         };
 
         return Gui::lookupHints<State>(
@@ -947,7 +947,7 @@ void DSHBSplineController::configureToolWidget()
 
         toolWidget->setCheckboxLabel(
             WCheckbox::FirstBox,
-            QApplication::translate("TaskSketcherTool_c1_bspline", "Periodic (F)")
+            QApplication::translate("TaskSketcherTool_c1_bspline", "Periodic (PgDown)")
         );
         toolWidget->setCheckboxToolTip(
             WCheckbox::FirstBox,

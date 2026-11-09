@@ -86,7 +86,7 @@ private:
     {
         using State = std::pair<ConstructionMethod, SelectMode>;
 
-        const Gui::InputHint switchModeHint {tr("%1 switch mode"), {{Qt::Key_M}}};
+        const Gui::InputHint switchModeHint {tr("%1 switch mode"), {{Qt::Key_Alt}}};
 
         return Gui::lookupHints<State>(
             {constructionMethod(), state()},

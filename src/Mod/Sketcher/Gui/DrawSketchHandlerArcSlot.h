@@ -95,7 +95,7 @@ public:
     {
         const Gui::InputHint switchModeHint {
             .message = tr("%1 switch mode"),
-            .sequences = {{Qt::Key_M}}
+            .sequences = {{Qt::Key_Alt}}
         };
 
         return Gui::lookupHints<SelectMode>(state(),

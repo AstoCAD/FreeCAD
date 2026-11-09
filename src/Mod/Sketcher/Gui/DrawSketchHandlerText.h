@@ -758,7 +758,7 @@ void DSHTextController::addConstraints()
 
 Gui::InputHint DrawSketchHandlerText::switchModeHint()
 {
-    return {QObject::tr("%1 switch mode"), {{Qt::Key_M}}};
+    return {QObject::tr("%1 switch mode"), {{Qt::Key_Alt}}};
 }
 
 DrawSketchHandlerText::HintTable DrawSketchHandlerText::getTextHintTable()

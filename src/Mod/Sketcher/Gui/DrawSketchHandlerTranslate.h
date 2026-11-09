@@ -512,11 +512,11 @@ public:
     {
         const Gui::InputHint elementsHint {
             tr("%1/%2 increase/decrease number of elements", "Sketcher Translate: hint"),
-            {{Qt::Key_U}, {Qt::Key_J}}
+            {{Qt::Key_Home}, {Qt::Key_End}}
         };
         const Gui::InputHint rowsHint {
             tr("%1/%2 increase/decrease number of rows", "Sketcher Translate: hint"),
-            {{Qt::Key_R}, {Qt::Key_F}}
+            {{Qt::Key_PageUp}, {Qt::Key_PageDown}}
         };
 
         return Gui::lookupHints<SelectMode>(

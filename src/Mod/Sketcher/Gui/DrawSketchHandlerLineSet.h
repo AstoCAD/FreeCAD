@@ -1008,10 +1008,10 @@ private:
         const Gui::InputHint switchModeHint {
             constructionMethod() == ConstructionMethod::Line ? tr("%1 switch to arc")
                                                              : tr("%1 switch to line"),
-            {{Qt::Key_M}}
+            {{Qt::Key_Alt}}
         };
-        const Gui::InputHint filletHint {tr("%1 toggle fillet"), {{Qt::Key_F}}};
-        const Gui::InputHint undoHint {tr("%1 undo last point"), {{Qt::Key_R}}};
+        const Gui::InputHint filletHint {tr("%1 toggle fillet"), {{Qt::Key_PageDown}}};
+        const Gui::InputHint undoHint {tr("%1 undo last point"), {{Qt::Key_PageUp}}};
 
         return Gui::lookupHints<SelectMode>(
             state(),
@@ -1765,7 +1765,7 @@ void DSHPolyLineController::configureToolWidget()
 
         toolWidget->setCheckboxLabel(
             WCheckbox::FirstBox,
-            QApplication::translate("TaskSketcherTool_c1_PolyLine", "Fillet (F)")
+            QApplication::translate("TaskSketcherTool_c1_PolyLine", "Fillet (PgDown)")
         );
         toolWidget->setCheckboxToolTip(
             WCheckbox::FirstBox,
