@@ -19,7 +19,10 @@
  *                                                                            *
  ******************************************************************************/
 
+#include <array>
+#include <charconv>
 #include <format>
+#include <system_error>
 
 #include <QDir>
 #include <QMetaType>
@@ -392,9 +395,30 @@ void MaterialProperty::setFloat(double value)
     _valuePtr->setValue(QVariant(value));
 }
 
+void MaterialProperty::setFloat(float value)
+{
+    // A float widened to double keeps the error of its binary form: 0.9f becomes
+    // 0.89999997615814209, which a card would then save as "0.8999999761581421" and which no
+    // longer equals a card's 0.9. Store the double of the float's shortest decimal form instead.
+    // It converts back to the same float.
+    std::array<char, 32> buffer {};
+    const auto [end, error] = std::to_chars(buffer.data(), buffer.data() + buffer.size(), value);
+    if (error == std::errc {}) {
+        bool ok = false;
+        double shortest =
+            QString::fromLatin1(buffer.data(), static_cast<qsizetype>(end - buffer.data()))
+                .toDouble(&ok);
+        if (ok) {
+            setFloat(shortest);
+            return;
+        }
+    }
+    setFloat(static_cast<double>(value));
+}
+
 void MaterialProperty::setFloat(const QString& value)
 {
-    _valuePtr->setValue(QVariant(value.toFloat()));
+    _valuePtr->setValue(QVariant(value.toDouble()));
 }
 
 void MaterialProperty::setQuantity(const Base::Quantity& value)

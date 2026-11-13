@@ -301,6 +301,18 @@ class DefaultMaterialTestCases(unittest.TestCase):
         self.assertEqual(box.ShapeMaterial.UUID, UUIDDefaultMaterial)
         self.assertEqual(box.ShapeMaterial.Name, "Default")
 
+    def testDefaultShininessIsExact(self):
+        """The shininess of the default appearance is not widened with float noise"""
+        view = FreeCAD.ParamGet("User parameter:BaseApp/Preferences/View")
+        shininess = view.GetInt("DefaultShapeShininess", 90)
+        view.SetInt("DefaultShapeShininess", 90)
+        try:
+            box = self.doc.addObject("Part::Box", "Box")
+        finally:
+            view.SetInt("DefaultShapeShininess", shininess)
+        # 0.9f widened to double would be 0.8999999761581421
+        self.assertEqual(box.ShapeMaterial.getAppearanceValue("Shininess"), 0.9)
+
 
 @unittest.skipUnless("BUILD_PART" in FreeCAD.__cmake__, "requires the Part module")
 class EmbeddedMaterialTestCases(unittest.TestCase):
