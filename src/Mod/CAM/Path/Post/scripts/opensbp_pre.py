@@ -76,7 +76,9 @@ def insert(filename, docname):
     """called when freecad imports a file
     This insert expects parse to return a list of strings
     each string will become a separate path"""
-    gfile = pyopen(filename)
+    # The post-processors write UTF-8. A byte that is not UTF-8 can only be in
+    # a comment, since G-code words are ASCII: replace it instead of failing.
+    gfile = pyopen(filename, encoding="utf-8", errors="replace")
     gcode = gfile.read()
     gfile.close()
     gcode = parse(gcode)

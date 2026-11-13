@@ -43,7 +43,9 @@ def open(filename):
 
 def insert(filename, docname):
     "called when freecad imports a file"
-    gfile = pyopen(filename)
+    # The post-processors write UTF-8. A byte that is not UTF-8 can only be in
+    # a comment, since G-code words are ASCII: replace it instead of failing.
+    gfile = pyopen(filename, encoding="utf-8", errors="replace")
     gcode = gfile.read()
     gfile.close()
     gcode = parse(gcode)
