@@ -499,7 +499,11 @@ def edgeForCmd(cmd, startPoint, tol=0.01):
 
         if isRoughly(startPoint.z, endPoint.z):
             if pointsCoincide(startPoint, endPoint):
-                return Part.makeCircle(R, center, FreeCAD.Vector(0, 0, 1))
+                # A full circle starts and ends where the tool is and runs in
+                # the direction of the command, like any other arc.
+                circle = Part.Circle(center, Vector(0, 0, -1 if cmd.Name in CmdMoveCW else 1), R)
+                start = circle.parameter(startPoint)
+                return Part.Edge(circle, start, start + 2 * math.pi)
             # midpoint is half the sweep from A, in the G2/G3 direction
             if cmd.Name in CmdMoveCW:
                 angle = getAngle(A) - diffAngle(getAngle(A), getAngle(B), "CW") / 2
