@@ -333,7 +333,7 @@ bool Reader3MF::LoadObject(DOMNodeList* nodes, const Component& comp)
                 DOMNode* nameAttr = attrs->getNamedItem(XStrLiteral("name").unicodeForm());
                 std::string name;
                 if (nameAttr) {
-                    name = StrX(nameAttr->getNodeValue()).c_str();
+                    name = StrXUTF8(nameAttr->getNodeValue()).str;
                 }
                 DOMNodeList* meshNode = elem->getElementsByTagName(XStrLiteral("mesh").unicodeForm());
                 if (meshNode->getLength() > 0) {
@@ -357,7 +357,10 @@ bool Reader3MF::LoadMeshFromComponents()
     for (const auto& it : components) {
         std::string path = it.path.substr(1);
         zip.reset(file->getInputStream(path));
-        LoadModel(*zip, it);
+        // the part a component refers to may be missing from the archive
+        if (zip) {
+            LoadModel(*zip, it);
+        }
     }
 
     return (!meshes.empty());
@@ -406,7 +409,8 @@ void Reader3MF::LoadComponent(DOMNamedNodeMap* attr, int id)
     Component component;
     component.id = id;
     if (DOMNode* pathAttr = attr->getNamedItem(XStrLiteral("p:path").unicodeForm())) {
-        component.path = StrX(pathAttr->getNodeValue()).c_str();
+        // part names in the archive are UTF-8
+        component.path = StrXUTF8(pathAttr->getNodeValue()).str;
     }
     if (DOMNode* idAttr = attr->getNamedItem(XStrLiteral("objectid").unicodeForm())) {
         component.objectId = std::stoi(StrX(idAttr->getNodeValue()).c_str());

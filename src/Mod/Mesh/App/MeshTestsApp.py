@@ -1262,6 +1262,80 @@ class MeshModuleExport(unittest.TestCase):
             Mesh.export([self.mesh], name, tolerance=0.1, exportAmfCompressed=False)
 
 
+class MeshRead3mfObjectName(unittest.TestCase):
+    """The object name of a 3MF file is read as UTF-8"""
+
+    def setUp(self):
+        self.doc = FreeCAD.newDocument("Mesh3mfNameTest")
+
+    def tearDown(self):
+        FreeCAD.closeDocument(self.doc.Name)
+
+    def testNonAsciiName(self):
+        # The name attribute was converted to the local code page, so the imported
+        # object got a label that is not valid UTF-8 (e.g. on Windows)
+        label = "Pièce 测试"
+        mesh = self.doc.addObject("Mesh::Feature", "Box")
+        mesh.Mesh = Mesh.createBox(1.0, 1.0, 1.0)
+        mesh.Label = label
+        with tempfile.TemporaryDirectory() as tmpDir:
+            fileName = os.path.join(tmpDir, "named.3mf")
+            Mesh.export([mesh], fileName)
+            # free the label: labels are unique in a document
+            mesh.Label = "Source"
+            Mesh.insert(fileName, self.doc.Name)
+        imported = [obj for obj in self.doc.Objects if obj is not mesh]
+        self.assertEqual(len(imported), 1)
+        self.assertEqual(imported[0].Label, label)
+        self.assertEqual(imported[0].Mesh.CountFacets, 12)
+
+
+class MeshRead3mfComponents(unittest.TestCase):
+    """A 3MF file whose root model only refers to parts in other model files"""
+
+    NS = (
+        'xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" '
+        'xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06"'
+    )
+
+    def _read(self, paths, parts):
+        import shutil
+        import zipfile
+
+        comps = "".join('<component p:path="/%s" objectid="1"/>' % path for path in paths)
+        root = (
+            '<?xml version="1.0" encoding="UTF-8"?><model unit="millimeter" %s><resources>'
+            '<object id="1" type="model"><components>%s</components></object>'
+            '</resources><build><item objectid="1"/></build></model>'
+        ) % (self.NS, comps)
+        part = (
+            '<?xml version="1.0" encoding="UTF-8"?><model unit="millimeter" %s><resources>'
+            '<object id="1" type="model"><mesh><vertices><vertex x="0" y="0" z="0"/>'
+            '<vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/></vertices>'
+            '<triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh></object>'
+            "</resources><build/></model>"
+        ) % self.NS
+        tmpDir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmpDir, True)
+        fileName = os.path.join(tmpDir, "components.3mf")
+        with zipfile.ZipFile(fileName, "w") as z:
+            z.writestr("3D/3dmodel.model", root.encode("utf-8"))
+            for name in parts:
+                z.writestr(name, part.encode("utf-8"))
+        return Mesh.read(fileName)
+
+    def testNonAsciiPartPath(self):
+        # The part path was converted to the local code page and missed the UTF-8 entry
+        name = "3D/Objects/Pièce.model"
+        self.assertEqual(self._read([name], [name]).CountFacets, 1)
+
+    def testMissingPart(self):
+        # A component whose part is not in the archive dereferenced a null stream
+        name = "3D/Objects/part.model"
+        mesh = self._read(["3D/Objects/missing.model", name], [name])
+        self.assertEqual(mesh.CountFacets, 1)
+
+
 class MeshDumpContent(unittest.TestCase):
     def setUp(self):
         self.doc = FreeCAD.newDocument("MeshDumpContentTest")
