@@ -91,9 +91,16 @@ class ExplodeGroup:
                 else:
                     FreeCAD.Console.PrintError(translate('OpenSCAD', 'Unable to explode %s') % obj.Name + '\n')
 
-        for obj in FreeCADGui.Selection.getSelection():
-            if len(obj.InList) == 0: # allowed only for for top level objects
-                explode(obj)
+        doc = FreeCAD.ActiveDocument
+        doc.openTransaction(QtCore.QT_TRANSLATE_NOOP('Command', 'Explode Group'))
+        try:
+            for obj in FreeCADGui.Selection.getSelection():
+                if len(obj.InList) == 0: # allowed only for for top level objects
+                    explode(obj)
+        except Exception:
+            doc.abortTransaction()
+            raise
+        doc.commitTransaction()
 
     def GetResources(self):
         return {'Pixmap'  : 'OpenSCAD_Explode_Group',
@@ -126,9 +133,16 @@ class Edgestofaces:
         edges=[]
         for selobj in selection:
             edges.extend(selobj.Object.Shape.Edges)
-        Overlappingfaces(edgestofaces(edges,None)).makefeatures(FreeCAD.ActiveDocument)
-        for selobj in selection:
-            selobj.Object.ViewObject.hide()
+        doc = FreeCAD.ActiveDocument
+        doc.openTransaction(QtCore.QT_TRANSLATE_NOOP('Command', 'Convert Edges to Faces'))
+        try:
+            Overlappingfaces(edgestofaces(edges,None)).makefeatures(doc)
+            for selobj in selection:
+                selobj.Object.ViewObject.hide()
+        except Exception:
+            doc.abortTransaction()
+            raise
+        doc.commitTransaction()
         FreeCAD.ActiveDocument.recompute()
 
     def GetResources(self):
@@ -144,12 +158,19 @@ class RefineShapeFeature:
         import Part
         import OpenSCADFeatures
         selection=FreeCADGui.Selection.getSelectionEx()
-        for selobj in selection:
-            newobj=selobj.Document.addObject("Part::FeaturePython",'refine')
-            OpenSCADFeatures.RefineShape(newobj,selobj.Object)
-            OpenSCADFeatures.ViewProviderTree(newobj.ViewObject)
-            newobj.Label='refine_%s' % selobj.Object.Label
-            selobj.Object.ViewObject.hide()
+        doc = FreeCAD.ActiveDocument
+        doc.openTransaction(QtCore.QT_TRANSLATE_NOOP('Command', 'Refine Shape Feature'))
+        try:
+            for selobj in selection:
+                newobj=selobj.Document.addObject("Part::FeaturePython",'refine')
+                OpenSCADFeatures.RefineShape(newobj,selobj.Object)
+                OpenSCADFeatures.ViewProviderTree(newobj.ViewObject)
+                newobj.Label='refine_%s' % selobj.Object.Label
+                selobj.Object.ViewObject.hide()
+        except Exception:
+            doc.abortTransaction()
+            raise
+        doc.commitTransaction()
         FreeCAD.ActiveDocument.recompute()
     def GetResources(self):
         return {'Pixmap'  : 'OpenSCAD_RefineShapeFeature',
@@ -162,23 +183,30 @@ class MirrorMeshFeature:
 
     def Activated(self):
         selection=FreeCADGui.Selection.getSelectionEx()
-        for selobj in selection:
-            newobj=selobj.Document.addObject("Mesh::Feature",'mirror')
-            newobj.Label='mirror_%s' % selobj.Object.Label
-            msh=selobj.Object.Mesh
-            items=["[1;0;0]","[0;1;0]","[0;0;1]","[1;1;0]","[0;1;1]","[1;0;1]","[1;1;1]"]
-            item, ok = QtGui.QInputDialog.getItem(QtGui.QApplication.activeWindow(),'Mirror about which Axis?','Select Axis (or enter custom value):',items,editable=True)
-            if ok:
-                splits = list(item.replace('[','').replace(']','').split(';'))
-                x = float(splits[0])
-                y = float(splits[1])
-                z = float(splits[2])
-                vec = FreeCAD.Base.Vector(x,y,z)
-                newmesh=OpenSCADUtils.mirrormesh(msh, vec)
-                newobj.Mesh=newmesh
-                selobj.Object.ViewObject.hide()
-            else:
-                selobj.Document.removeObject(newobj.Name)
+        doc = FreeCAD.ActiveDocument
+        doc.openTransaction(QtCore.QT_TRANSLATE_NOOP('Command', 'Mirror Mesh Feature'))
+        try:
+            for selobj in selection:
+                newobj=selobj.Document.addObject("Mesh::Feature",'mirror')
+                newobj.Label='mirror_%s' % selobj.Object.Label
+                msh=selobj.Object.Mesh
+                items=["[1;0;0]","[0;1;0]","[0;0;1]","[1;1;0]","[0;1;1]","[1;0;1]","[1;1;1]"]
+                item, ok = QtGui.QInputDialog.getItem(QtGui.QApplication.activeWindow(),'Mirror about which Axis?','Select Axis (or enter custom value):',items,editable=True)
+                if ok:
+                    splits = list(item.replace('[','').replace(']','').split(';'))
+                    x = float(splits[0])
+                    y = float(splits[1])
+                    z = float(splits[2])
+                    vec = FreeCAD.Base.Vector(x,y,z)
+                    newmesh=OpenSCADUtils.mirrormesh(msh, vec)
+                    newobj.Mesh=newmesh
+                    selobj.Object.ViewObject.hide()
+                else:
+                    selobj.Document.removeObject(newobj.Name)
+        except Exception:
+            doc.abortTransaction()
+            raise
+        doc.commitTransaction()
 
         FreeCAD.ActiveDocument.recompute()
     def GetResources(self):
@@ -192,23 +220,30 @@ class ScaleMeshFeature:
 
     def Activated(self):
         selection=FreeCADGui.Selection.getSelectionEx()
-        for selobj in selection:
-            newobj=selobj.Document.addObject("Mesh::Feature",'scale')
-            newobj.Label='scale_%s' % selobj.Object.Label
-            msh=selobj.Object.Mesh
-            items=["[1;1;1]"]
-            item, ok = QtGui.QInputDialog.getItem(QtGui.QApplication.activeWindow(),'Scale about which Axis?','Enter scaling value:',items,editable=True)
-            if ok:
-                splits = list(item.replace('[','').replace(']','').split(';'))
-                x = float(splits[0])
-                y = float(splits[1])
-                z = float(splits[2])
-                vec = FreeCAD.Base.Vector(x,y,z)
-                newmesh=OpenSCADUtils.scalemesh(msh, vec)
-                newobj.Mesh=newmesh
-                selobj.Object.ViewObject.hide()
-            else:
-                selobj.Document.removeObject(newobj.Name)
+        doc = FreeCAD.ActiveDocument
+        doc.openTransaction(QtCore.QT_TRANSLATE_NOOP('Command', 'Scale Mesh Feature'))
+        try:
+            for selobj in selection:
+                newobj=selobj.Document.addObject("Mesh::Feature",'scale')
+                newobj.Label='scale_%s' % selobj.Object.Label
+                msh=selobj.Object.Mesh
+                items=["[1;1;1]"]
+                item, ok = QtGui.QInputDialog.getItem(QtGui.QApplication.activeWindow(),'Scale about which Axis?','Enter scaling value:',items,editable=True)
+                if ok:
+                    splits = list(item.replace('[','').replace(']','').split(';'))
+                    x = float(splits[0])
+                    y = float(splits[1])
+                    z = float(splits[2])
+                    vec = FreeCAD.Base.Vector(x,y,z)
+                    newmesh=OpenSCADUtils.scalemesh(msh, vec)
+                    newobj.Mesh=newmesh
+                    selobj.Object.ViewObject.hide()
+                else:
+                    selobj.Document.removeObject(newobj.Name)
+        except Exception:
+            doc.abortTransaction()
+            raise
+        doc.commitTransaction()
         FreeCAD.ActiveDocument.recompute()
     def GetResources(self):
         return {'Pixmap'  : 'OpenSCAD_ScaleMeshFeature',
@@ -222,23 +257,30 @@ class ResizeMeshFeature:
 
     def Activated(self):
         selection=FreeCADGui.Selection.getSelectionEx()
-        for selobj in selection:
-            newobj=selobj.Document.addObject("Mesh::Feature",'resize')
-            newobj.Label='resize_%s' % selobj.Object.Label
-            msh=selobj.Object.Mesh
-            items=["[1;1;1]"]
-            item, ok = QtGui.QInputDialog.getItem(QtGui.QApplication.activeWindow(),'Resize about which Axis?','Enter resizing value:',items,editable=True)
-            if ok:
-                splits = list(item.replace('[','').replace(']','').split(';'))
-                x = float(splits[0])
-                y = float(splits[1])
-                z = float(splits[2])
-                vec = FreeCAD.Base.Vector(x,y,z)
-                newmesh=OpenSCADUtils.resizemesh(msh, vec)
-                newobj.Mesh=newmesh
-                selobj.Object.ViewObject.hide()
-            else:
-                selobj.Document.removeObject(newobj.Name)
+        doc = FreeCAD.ActiveDocument
+        doc.openTransaction(QtCore.QT_TRANSLATE_NOOP('Command', 'Resize Mesh Feature'))
+        try:
+            for selobj in selection:
+                newobj=selobj.Document.addObject("Mesh::Feature",'resize')
+                newobj.Label='resize_%s' % selobj.Object.Label
+                msh=selobj.Object.Mesh
+                items=["[1;1;1]"]
+                item, ok = QtGui.QInputDialog.getItem(QtGui.QApplication.activeWindow(),'Resize about which Axis?','Enter resizing value:',items,editable=True)
+                if ok:
+                    splits = list(item.replace('[','').replace(']','').split(';'))
+                    x = float(splits[0])
+                    y = float(splits[1])
+                    z = float(splits[2])
+                    vec = FreeCAD.Base.Vector(x,y,z)
+                    newmesh=OpenSCADUtils.resizemesh(msh, vec)
+                    newobj.Mesh=newmesh
+                    selobj.Object.ViewObject.hide()
+                else:
+                    selobj.Document.removeObject(newobj.Name)
+        except Exception:
+            doc.abortTransaction()
+            raise
+        doc.commitTransaction()
         FreeCAD.ActiveDocument.recompute()
     def GetResources(self):
         return {'Pixmap'  : 'OpenSCAD_ResizeMeshFeature',
@@ -254,12 +296,19 @@ class IncreaseToleranceFeature:
         import Part
         import OpenSCADFeatures
         selection=FreeCADGui.Selection.getSelectionEx()
-        for selobj in selection:
-            newobj=selobj.Document.addObject("Part::FeaturePython",'tolerance')
-            OpenSCADFeatures.IncreaseTolerance(newobj,selobj.Object)
-            OpenSCADFeatures.ViewProviderTree(newobj.ViewObject)
-            newobj.Label='tolerance_%s' % selobj.Object.Label
-            selobj.Object.ViewObject.hide()
+        doc = FreeCAD.ActiveDocument
+        doc.openTransaction(QtCore.QT_TRANSLATE_NOOP('Command', 'Increase Tolerance Feature'))
+        try:
+            for selobj in selection:
+                newobj=selobj.Document.addObject("Part::FeaturePython",'tolerance')
+                OpenSCADFeatures.IncreaseTolerance(newobj,selobj.Object)
+                OpenSCADFeatures.ViewProviderTree(newobj.ViewObject)
+                newobj.Label='tolerance_%s' % selobj.Object.Label
+                selobj.Object.ViewObject.hide()
+        except Exception:
+            doc.abortTransaction()
+            raise
+        doc.commitTransaction()
         FreeCAD.ActiveDocument.recompute()
     def GetResources(self):
         return {'Pixmap'  : 'OpenSCAD_IncreaseToleranceFeature',
@@ -275,8 +324,15 @@ class ExpandPlacements:
 
     def Activated(self):
         import expandplacements
-        for selobj in FreeCADGui.Selection.getSelectionEx():
-            expandplacements.expandplacements(selobj.Object,FreeCAD.Placement())
+        doc = FreeCAD.ActiveDocument
+        doc.openTransaction(QtCore.QT_TRANSLATE_NOOP('Command', 'Expand Placements'))
+        try:
+            for selobj in FreeCADGui.Selection.getSelectionEx():
+                expandplacements.expandplacements(selobj.Object,FreeCAD.Placement())
+        except Exception:
+            doc.abortTransaction()
+            raise
+        doc.commitTransaction()
         FreeCAD.ActiveDocument.recompute()
     def GetResources(self):
         return {'Pixmap'  : 'OpenSCAD_ExpandPlacements',
@@ -317,7 +373,14 @@ class RemoveSubtree:
     def Activated(self):
         import OpenSCADUtils
         import FreeCADGui
-        OpenSCADUtils.removesubtree(FreeCADGui.Selection.getSelection())
+        doc = FreeCAD.ActiveDocument
+        doc.openTransaction(QtCore.QT_TRANSLATE_NOOP('Command', 'Remove Objects and Children'))
+        try:
+            OpenSCADUtils.removesubtree(FreeCADGui.Selection.getSelection())
+        except Exception:
+            doc.abortTransaction()
+            raise
+        doc.commitTransaction()
 
     def GetResources(self):
         return {'Pixmap'  : 'OpenSCAD_RemoveSubtree',
@@ -561,11 +624,18 @@ class Hull:
         import OpenSCADFeatures
         import importCSG
         selection=FreeCADGui.Selection.getSelectionEx()
-        objList = []
-        for selobj in selection:
-            objList.append(selobj.Object)
-            selobj.Object.ViewObject.hide()
-        importCSG.process_ObjectsViaOpenSCAD(FreeCAD.activeDocument(),objList,"hull")
+        doc = FreeCAD.ActiveDocument
+        doc.openTransaction(QtCore.QT_TRANSLATE_NOOP('Command', 'Hull'))
+        try:
+            objList = []
+            for selobj in selection:
+                objList.append(selobj.Object)
+                selobj.Object.ViewObject.hide()
+            importCSG.process_ObjectsViaOpenSCAD(FreeCAD.activeDocument(),objList,"hull")
+        except Exception:
+            doc.abortTransaction()
+            raise
+        doc.commitTransaction()
         FreeCAD.ActiveDocument.recompute()
     def GetResources(self):
         return {'Pixmap'  : 'OpenSCAD_Hull',
@@ -581,11 +651,18 @@ class Minkowski:
         import OpenSCADFeatures
         import importCSG
         selection=FreeCADGui.Selection.getSelectionEx()
-        objList = []
-        for selobj in selection:
-            objList.append(selobj.Object)
-            selobj.Object.ViewObject.hide()
-        importCSG.process_ObjectsViaOpenSCAD(FreeCAD.activeDocument(),objList,"minkowski")
+        doc = FreeCAD.ActiveDocument
+        doc.openTransaction(QtCore.QT_TRANSLATE_NOOP('Command', 'Minkowski Sum'))
+        try:
+            objList = []
+            for selobj in selection:
+                objList.append(selobj.Object)
+                selobj.Object.ViewObject.hide()
+            importCSG.process_ObjectsViaOpenSCAD(FreeCAD.activeDocument(),objList,"minkowski")
+        except Exception:
+            doc.abortTransaction()
+            raise
+        doc.commitTransaction()
         FreeCAD.ActiveDocument.recompute()
     def GetResources(self):
         return {'Pixmap'  : 'OpenSCAD_Minkowski',
