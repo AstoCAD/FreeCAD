@@ -265,9 +265,10 @@ def getDXFlibs():
 
 
 def deformat(text):
-    """Remove weird formats in texts and wipes UTF characters.
+    """Remove weird formats in texts and replace special character codes.
 
-    It removes `{}`, html codes, \\(U...) characters,
+    It removes `{}` and html codes, and replaces `\\U+XXXX` codes
+    and `%%d`, `%%c` codes by their characters.
 
     Parameters
     ----------
@@ -284,9 +285,23 @@ def deformat(text):
     # print("input text: ",text)
     t = text.strip("{}")
     t = re.sub(r"\\\\.*?;", "", t)
-    # replace UTF codes by utf chars
-    sts = re.split("\\\\(U\\+....)", t)
-    t = "".join(sts)
+    # replace UTF codes by utf chars; a character outside the BMP is
+    # written as a UTF-16 surrogate pair of two codes
+    t = re.sub(
+        r"\\U\+([Dd][89ABab][0-9A-Fa-f]{2})\\U\+([Dd][C-Fc-f][0-9A-Fa-f]{2})",
+        lambda m: chr(
+            0x10000 + ((int(m.group(1), 16) - 0xD800) << 10) + (int(m.group(2), 16) - 0xDC00)
+        ),
+        t,
+    )
+    # an unpaired surrogate code is no character, it is left as it is
+    t = re.sub(
+        r"\\U\+([0-9A-Fa-f]{4})",
+        lambda m: (
+            m.group(0) if 0xD800 <= int(m.group(1), 16) <= 0xDFFF else chr(int(m.group(1), 16))
+        ),
+        t,
+    )
     # replace degrees, diameters chars
     t = re.sub(r"%%d", "°", t)
     t = re.sub(r"%%c", "Ø", t)
