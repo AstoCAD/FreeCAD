@@ -27,6 +27,7 @@
 
 #include <Mod/TechDraw/App/LineGenerator.h>
 #include <Mod/TechDraw/App/LineGroup.h>
+#include <Mod/TechDraw/App/Preferences.h>
 
 #include "ui_TaskSelectLineAttributes.h"
 #include "TaskSelectLineAttributes.h"
@@ -61,13 +62,18 @@ enum class EdgeColor {
 
 dimAttributes::dimAttributes()
 {
-    cascadeSpacing = 7.0;
     lineStretch = 2.0;
 }
 
 void dimAttributes::setCascadeSpacing(double spacing)
 {
     cascadeSpacing = spacing;
+}
+
+double dimAttributes::getCascadeSpacing() const
+{
+    // read on use, so a changed preference applies without a restart
+    return cascadeSpacing.value_or(Preferences::cascadeSpacing());
 }
 
 void dimAttributes::setLineStretch(double stretch)
@@ -142,6 +148,8 @@ void TaskSelectLineAttributes::setUiEdit()
 
     double cascadeSpacing = activeDimAttributes.getCascadeSpacing();
     ui->sbSpacing->setValue(cascadeSpacing);
+    // as the spin box holds it, after its own rounding
+    m_loadedCascadeSpacing = ui->sbSpacing->value();
     double lineStretching = activeDimAttributes.getLineStretch();
     ui->sbStretch->setValue(lineStretching);
 
@@ -167,8 +175,11 @@ bool TaskSelectLineAttributes::accept()
 
     LineFormat::getCurrentLineFormat().setQColor(ui->cbColor->color());
 
+    // An unchanged spacing must not override the preference for the rest of the session.
     double cascadeSpacing = ui->sbSpacing->value();
-    activeDimAttributes.setCascadeSpacing(cascadeSpacing);
+    if (cascadeSpacing != m_loadedCascadeSpacing) {
+        activeDimAttributes.setCascadeSpacing(cascadeSpacing);
+    }
     double lineStretching = ui->sbStretch->value();
     activeDimAttributes.setLineStretch(lineStretching);
 
