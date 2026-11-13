@@ -97,7 +97,7 @@ public:
     }
     double getFloat() const
     {
-        return getValue().toFloat();
+        return getValue().toDouble();
     }
     const Base::Quantity& getQuantity() const;
     QString getURL() const
@@ -129,6 +129,8 @@ public:
     void setInt(int value);
     void setInt(const QString& value);
     void setFloat(double value);
+    // A value from a float, e.g. of App::Material, stored as the decimal value it stands for
+    void setFloat(float value);
     void setFloat(const QString& value);
     void setQuantity(const Base::Quantity& value);
     void setQuantity(double value, const QString& units);
