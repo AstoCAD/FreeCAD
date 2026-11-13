@@ -44,7 +44,6 @@ from .brep import (
     dissolved_control_faces,
     materialize_tmesh,
     seed_tmesh_vertices,
-    validate_dissolved_edges,
 )
 from .tmesh import HierarchicalTMesh
 from .symmetry import (
@@ -55,6 +54,7 @@ from .symmetry import (
     vertex_map,
 )
 from .topology import (
+    cage_edges,
     flatten_points,
     straighten_points,
 )
@@ -727,14 +727,34 @@ def dissolve_edges(obj, edges):
         except (TypeError, ValueError):
             raise ValueError("A dissolved edge record is invalid")
     dissolved.update(selected)
-    validate_dissolved_edges(cage.faces, dissolved)
+    logical_faces, _groups = dissolved_control_faces(cage.faces, dissolved)
+    # A merged face hides every seam inside it, not only the selected ones
+    # (a 2x2 block with three of its four seams dissolved hides the fourth).
+    # A crease left on a hidden seam would still shape the surface while no
+    # longer being an editable edge.
+    hidden = set(cage.edge_counts()).difference(cage_edges(logical_faces))
+    # The same holds for a control inside a merged face, such as the middle
+    # vertex of a 2x2 block: it is on no logical face, so its crease is hidden.
+    visible_vertices = {vertex for face in logical_faces for vertex in face}
+    hidden_vertices = {
+        vertex for face in cage.faces for vertex in face
+    }.difference(visible_vertices)
     obj.CageMode = "Editable"
     obj.DissolvedEdges = [f"{edge[0]} {edge[1]}" for edge in sorted(dissolved)]
     obj.EdgeSharpness = [
         encoded
         for encoded in obj.EdgeSharpness
-        if tuple(sorted(int(value) for value in str(encoded).split()[:2])) not in dissolved
+        if tuple(sorted(int(value) for value in str(encoded).split()[:2])) not in hidden
     ]
+    vertex_sharpness = list(getattr(obj, "VertexSharpness", ()))
+    if any(
+        vertex < len(vertex_sharpness) and float(vertex_sharpness[vertex]) > 0.0
+        for vertex in hidden_vertices
+    ):
+        obj.VertexSharpness = [
+            0.0 if index in hidden_vertices else float(value)
+            for index, value in enumerate(vertex_sharpness)
+        ]
     obj.touch()
     return obj
 
