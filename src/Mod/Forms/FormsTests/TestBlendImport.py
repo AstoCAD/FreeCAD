@@ -179,6 +179,25 @@ class BlendImportTest(unittest.TestCase):
 
         self.assertIn("ReadOnly", obj.getEditorMode("CageMode"))
 
+    def test_generic_form_cage_mode_refuses_parametric_from_scripts(self):
+        document = App.newDocument("FormsTestBlendGenericModeScript")
+        obj = create_form(document)
+
+        self.assertEqual(obj.getEnumerationsOfProperty("CageMode"), ["Editable"])
+        with self.assertRaises(ValueError):
+            obj.CageMode = "Parametric"
+        self.assertEqual(obj.CageMode, "Editable")
+
+        # A Form saved by an older build has both values; restore removes
+        # "Parametric" again.
+        obj.CageMode = ["Parametric", "Editable"]
+        obj.CageMode = "Parametric"
+        obj.Proxy.onDocumentRestored(obj)
+
+        self.assertEqual(obj.getEnumerationsOfProperty("CageMode"), ["Editable"])
+        self.assertEqual(obj.CageMode, "Editable")
+        self.assertIn("ReadOnly", obj.getEditorMode("CageMode"))
+
     def test_nan_creases_are_rejected_instead_of_read_as_smooth(self):
         document = App.newDocument("FormsTestBlendNaNCrease")
         data = _box_data()

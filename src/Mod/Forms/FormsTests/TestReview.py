@@ -81,6 +81,17 @@ def _reference_tool_session(obj, active_tool):
     return session
 
 
+class _NeedsSourceCorner:
+    """A feature that keeps the shape below it, and fails when that has lost a side edge of
+    the box the Form is combined with, as on the bare tool shown in edit mode."""
+
+    def execute(self, obj):
+        shape = obj.BaseFeature.Shape
+        if shape.distToShape(Part.Vertex(0, 0, 5))[0] > 1e-6:
+            raise ValueError("the side edge is gone")
+        obj.Shape = shape
+
+
 class ReviewTest(unittest.TestCase):
     def setUp(self):
         self.doc = App.newDocument("FormsReviewRegression")
@@ -709,6 +720,99 @@ class ReviewTest(unittest.TestCase):
         self.assertEqual(form.CombinationStatus, "Valid fused additive form")
         self.assertAlmostEqual(form.Shape.Volume, combined_volume, places=6)
         self.assertFalse(getattr(face.Proxy, "_show_edit_shape", False))
+
+    def test_undo_after_editing_keeps_the_combined_partdesign_form(self):
+        self.doc.UndoMode = 1
+        for operation, create in (
+            ("Additive", Forms.create_additive_form),
+            ("Subtractive", Forms.create_subtractive_form),
+        ):
+            with self.subTest(operation=operation):
+                body = self.doc.addObject("PartDesign::Body", "Body")
+                source = body.newObject("PartDesign::Feature", "Source")
+                source.Shape = Part.makeBox(20, 20, 10)
+                form = create(
+                    body,
+                    source,
+                    "Box",
+                    placement=App.Placement(App.Vector(15, 10, 5), App.Rotation()),
+                )
+                form.Length = form.Width = form.Height = 12
+                self.doc.recompute()
+                form.CageMode = "Editable"
+                # A later feature that fails on the bare tool shown in edit mode
+                later = body.newObject("PartDesign::FeaturePython", "Later")
+                later.Proxy = _NeedsSourceCorner()
+                self.doc.recompute()
+                self.assertEqual(len(form.Shape.Solids), 1, form.CombinationStatus)
+                self.assertTrue(later.isValid())
+                before = form.Shape.Volume
+                body_before = body.Shape.Volume
+                points = list(form.ControlPoints)
+
+                # What the view provider and the edit session do
+                form.EditingForm = True
+                self.doc.recompute()
+                self.doc.openTransaction("Move control points")
+                form.ControlPoints = [point * 1.2 for point in points]
+                self.doc.recompute()
+                self.doc.commitTransaction()
+                form.EditingForm = False
+                self.doc.recompute()
+                after = form.Shape.Volume
+                body_after = body.Shape.Volume
+                self.assertNotAlmostEqual(after, before, places=3)
+                self.assertNotAlmostEqual(body_after, body_before, places=3)
+
+                self.doc.undo()
+                self.assertEqual(list(form.ControlPoints), points)
+                self.assertAlmostEqual(form.Shape.Volume, before, places=6)
+                self.assertAlmostEqual(body.Shape.Volume, body_before, places=6)
+                self.assertEqual(self.doc.RedoCount, 1)
+                self.doc.redo()
+                self.assertAlmostEqual(form.Shape.Volume, after, places=6)
+                self.assertAlmostEqual(body.Shape.Volume, body_after, places=6)
+                self.doc.undo()
+                self.assertAlmostEqual(body.Shape.Volume, body_before, places=6)
+
+    def test_undo_while_editing_keeps_the_partdesign_form_tool(self):
+        self.doc.UndoMode = 1
+        body = self.doc.addObject("PartDesign::Body", "Body")
+        source = body.newObject("PartDesign::Feature", "Source")
+        source.Shape = Part.makeBox(20, 20, 10)
+        form = Forms.create_additive_form(body, source, "Box")
+        form.CageMode = "Editable"
+        form.EditingForm = True
+        self.doc.recompute()
+        tool_volume = form.Shape.Volume
+        self.doc.openTransaction("Move control points")
+        form.ControlPoints = [point * 1.2 for point in form.ControlPoints]
+        self.doc.recompute()
+        self.doc.commitTransaction()
+
+        self.doc.undo()
+
+        self.assertTrue(form.EditingForm)
+        self.assertAlmostEqual(form.Shape.Volume, tool_volume, places=6)
+
+    def test_undo_after_editing_restores_the_exact_profile_face(self):
+        self.doc.UndoMode = 1
+        profile = Part.Face(Part.Wire([Part.makeCircle(10)]))
+        face = Forms.create_face(self.doc, profile=profile)
+        self.doc.recompute()
+        self.assertEqual(len(face.Shape.Faces), 1)
+
+        face.Proxy.show_edit_shape(face, True)
+        self.doc.openTransaction("Move control points")
+        face.ControlPoints = [point * 1.2 for point in face.ControlPoints]
+        self.doc.recompute()
+        self.doc.commitTransaction()
+        face.Proxy.show_edit_shape(face, False)
+
+        self.doc.undo()
+
+        self.assertEqual(len(face.Shape.Faces), 1)
+        self.assertAlmostEqual(face.Shape.Area, profile.Area, places=7)
 
     def test_cage_overlay_drops_the_controls_of_a_smaller_cage(self):
         from pivy import coin

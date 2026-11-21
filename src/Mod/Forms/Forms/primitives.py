@@ -175,6 +175,9 @@ class FormFaceProxy(FormFeatureProxy):
         obj.touch()
         obj.Document.recompute()
 
+    def needs_recompute_after_history(self, obj):
+        return not getattr(self, "_show_edit_shape", False) and "Touched" in obj.State
+
     def onDocumentRestored(self, obj):
         self._show_edit_shape = False
         super().onDocumentRestored(obj)

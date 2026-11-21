@@ -44,6 +44,23 @@ def reset_cage(obj, vertices, faces):
     obj.DissolvedEdges = []
 
 
+class _HistoryObserver:
+    """Recompute the Forms that an undo or redo changes while they are not edited.
+
+    The steps made in edit mode record the shape shown there, and undo and redo
+    restore it without a recompute, also when edit mode is over."""
+
+    def slotUndoDocument(self, document):
+        if any(
+            isinstance(getattr(obj, "Proxy", None), FormFeatureProxy)
+            and obj.Proxy.needs_recompute_after_history(obj)
+            for obj in document.Objects
+        ):
+            document.recompute()
+
+    slotRedoDocument = slotUndoDocument
+
+
 class FormFeatureProxy:
     """Shared persistence and recompute lifecycle for every Forms primitive."""
 
@@ -320,6 +337,10 @@ class FormFeatureProxy:
             reset_cage(obj, vertices, faces)
         update_object_shape(obj)
 
+    def needs_recompute_after_history(self, obj):
+        """Whether an undo or redo can have left *obj* with its edit mode shape."""
+        return False
+
     def onChanged(self, obj, prop):
         if prop == "CageMode":
             read_only = 0 if obj.CageMode == "Parametric" else 1
@@ -336,3 +357,4 @@ class FormFeatureProxy:
         self.onChanged(obj, "CageMode")
 
 
+App.addDocumentObserver(_HistoryObserver())
