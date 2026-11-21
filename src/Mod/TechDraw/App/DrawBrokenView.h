@@ -75,6 +75,7 @@ public:
     //! breaks come from the legacy break objects, whose mapping is not combined
     //! with view breaks
     bool supportsViewBreaks() const override { return false; }
+    bool supportsBrokenOutSections() const override { return false; }
     PyObject *getPyObject() override;
     const char* getViewProviderName() const override
     {

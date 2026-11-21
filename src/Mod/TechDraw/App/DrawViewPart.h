@@ -163,6 +163,8 @@ public:
 
     //! true if execute() applies the Breaks to the projected geometry
     virtual bool supportsViewBreaks() const { return true; }
+    //! true if execute() applies the BrokenOutSections to the projected geometry
+    virtual bool supportsBrokenOutSections() const { return true; }
     std::size_t getBreakCount() const;
     DrawViewBreak* getBreakObject(std::size_t index) const;
     DrawViewBreak* addBreak(const Base::Vector3d& firstPoint,
@@ -331,6 +333,7 @@ protected:
                                                             const gp_Ax2& viewAxis);
     virtual TechDraw::GeometryObjectPtr makeGeometryForShape(const TopoDS_Shape& shape);//const??
     void partExec(TopoDS_Shape& shape);
+    void rescaleExec();
     virtual void addPoints(void);
 
     void extractFaces();

@@ -68,6 +68,7 @@ public:
     App::DocumentObjectExecReturn *execute() override;
     void onChanged(const App::Property* prop) override;
     bool supportsViewBreaks() const override { return false; }
+    bool supportsBrokenOutSections() const override { return false; }
     //@}
 
     /// returns the type name of the ViewProvider

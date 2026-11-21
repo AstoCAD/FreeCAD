@@ -69,6 +69,7 @@ from TDTest.DrawComplexSectionAlignedHeadlessTest import DrawComplexSectionAlign
 from TDTest.DrawComplexSectionSingleArcTest import DrawComplexSectionSingleArcTest  # noqa: F401
 from TDTest.DrawViewSectionDisplayPropertyTest import DrawViewSectionDisplayPropertyTest  # noqa: F401
 from TDTest.DrawBrokenOutSectionDepthTest import DrawBrokenOutSectionDepthTest  # noqa: F401
+from TDTest.DrawBrokenOutSectionTest import DrawBrokenOutSectionTest  # noqa: F401
 from TDTest.DrawLeaderParentLoopTest import DrawLeaderParentLoopTest  # noqa: F401
 from TDTest.DrawViewDetailConsoleTest import DrawViewDetailConsoleTest  # noqa: F401
 from TDTest.DrawDxfLinearDimBlockTest import DrawDxfLinearDimBlockTest  # noqa: F401
