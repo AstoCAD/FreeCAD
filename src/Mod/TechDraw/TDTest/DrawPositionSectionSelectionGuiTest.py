@@ -10,7 +10,7 @@ import FreeCAD as App
 import FreeCADGui as Gui
 import Part  # noqa: F401
 import TechDraw  # noqa: F401
-from PySide import QtCore, QtWidgets
+from PySide import QtCore, QtGui, QtWidgets
 
 
 class TestPositionSectionSelectionGui(unittest.TestCase):
@@ -248,3 +248,85 @@ class TestPositionSectionSelectionGui(unittest.TestCase):
         self.assertEqual(self._positions()[self.base.Name], before_positions[self.base.Name])
         self.assertEqual(self._positions()[self.other.Name], before_positions[self.other.Name])
         self.assertEqual(self._geometry(), geometry)
+
+    def _group(self):
+        group = self.doc.addObject("TechDraw::DrawProjGroup", "ProjGroup")
+        self.page.addView(group)
+        group.Source = [self.source]
+        group.ScaleType = "Custom"
+        group.Scale = 1
+        group.X, group.Y = 90, 180
+        front = group.addProjection("Front")
+        group.Anchor = front
+        right = group.addProjection("Right")
+        self.doc.recompute()
+        self.assertTrue(
+            self._wait(
+                lambda: all(
+                    view.getVisibleEdges() and "Up-to-date" in view.State
+                    for view in (front, right)
+                )
+            ),
+            "The projection group was not projected",
+        )
+        return group, front, right
+
+    @staticmethod
+    def _mouse(widget, event_type, position, button, buttons):
+        viewport = widget.viewport()
+        event = QtGui.QMouseEvent(
+            event_type,
+            QtCore.QPointF(position),
+            QtCore.QPointF(viewport.mapToGlobal(position)),
+            button,
+            buttons,
+            QtCore.Qt.NoModifier,
+        )
+        QtWidgets.QApplication.sendEvent(viewport, event)
+
+    def _press_on_view(self, widget, view):
+        """Press where the view itself, not one of its faces or edges, takes the mouse."""
+        left, none = QtCore.Qt.LeftButton, QtCore.Qt.NoButton
+        item = next(
+            item
+            for item in widget.scene().items()
+            if item.data(0) == "QGIV" and item.data(1) == view.Name
+        )
+        area = widget.mapFromScene(item.sceneBoundingRect()).boundingRect()
+        for x in range(area.left(), area.right() + 1, 2):
+            for y in range(area.top(), area.bottom() + 1, 2):
+                position = QtCore.QPoint(x, y)
+                if not widget.viewport().rect().contains(position):
+                    continue
+                self._mouse(widget, QtCore.QEvent.MouseButtonPress, position, left, left)
+                grabber = widget.scene().mouseGrabberItem()
+                if grabber is not None and grabber.data(1) == view.Name:
+                    return position
+                self._mouse(widget, QtCore.QEvent.MouseButtonRelease, position, left, none)
+        self.fail("No point of the view can be dragged")
+
+    def test_dragged_group_stores_position_of_locked_section(self):
+        group, front, _right = self._group()
+        self.section.BaseView = front
+        self.section.LockRelativePositionToSource = True
+        self.doc.recompute()
+        self._pump(300)
+        self.doc.clearUndos()
+        before = App.Vector(group.X.Value, group.Y.Value, 0)
+        section = App.Vector(self.section.X.Value, self.section.Y.Value, 0)
+
+        widget = Gui.getMainWindow().findChild(QtWidgets.QGraphicsView, self.page.Name + "View")
+        left, none = QtCore.Qt.LeftButton, QtCore.Qt.NoButton
+        position = self._press_on_view(widget, front)
+        for _step in range(6):
+            position = position + QtCore.QPoint(6, 4)
+            self._mouse(widget, QtCore.QEvent.MouseMove, position, none, left)
+            self._pump()
+        self._mouse(widget, QtCore.QEvent.MouseButtonRelease, position, left, none)
+        self._pump(300)
+
+        movement = App.Vector(group.X.Value, group.Y.Value, 0) - before
+        self.assertGreater(movement.Length, 1, "The drag must move the group")
+        self.assertAlmostEqual(self.section.X.Value, section.x + movement.x, places=2)
+        self.assertAlmostEqual(self.section.Y.Value, section.y + movement.y, places=2)
+        self.assertEqual(self.doc.UndoCount, 1, "The drag must be one undo step")

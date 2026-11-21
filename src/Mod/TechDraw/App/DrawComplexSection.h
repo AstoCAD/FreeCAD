@@ -175,6 +175,7 @@ private:
     TopoDS_Wire closeProfile(const TopoDS_Wire& profileWire,
                              double dMax) const;
     TopoDS_Shape profileToSolid(const TopoDS_Wire& closedProfileWire, double dMax) const;
+    double getToolReach(const TopoDS_Wire& profileWire, double position, double dMax) const;
 
 
     Base::Vector3d getReferenceAxis() const;

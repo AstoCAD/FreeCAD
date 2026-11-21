@@ -48,6 +48,17 @@ QGIProjGroup::QGIProjGroup()
     setFlag(ItemIsSelectable, false);
     setFlag(ItemIsMovable, true);
     setFiltersChildEvents(true);
+
+    // The views of the group move with it: whatever follows one of them has to store its new
+    // position too, in the transaction of the group's move.
+    connect(this, &QGIView::positionChangeFinished, this, [this]() {
+        const QList<QGraphicsItem*> children = childItems();
+        for (QGraphicsItem* child : children) {
+            if (auto* view = dynamic_cast<QGIView*>(child)) {
+                Q_EMIT view->positionChangeFinished();
+            }
+        }
+    });
 }
 
 TechDraw::DrawProjGroup * QGIProjGroup::getPGroupFeature() const

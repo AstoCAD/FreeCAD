@@ -3855,9 +3855,9 @@ TechDraw::DrawViewSection* TaskSectionView::createSectionView(void)
         std::string temp = Base::Tools::escapeEncodeString(qTemp.toStdString());
         std::string sectionLabel = Base::Tools::escapeEncodeString(makeSectionLabel());
         const std::string rawSectionCaption =
-            m_captionForConversion.empty()
-            ? makeSectionCaption().toStdString()
-            : m_captionForConversion;
+            m_captionForConversion
+            ? *m_captionForConversion
+            : makeSectionCaption().toStdString();
         const std::string sectionCaption =
             Base::Tools::escapeEncodeString(rawSectionCaption);
         Command::doCommand(Command::Doc, "App.ActiveDocument.%s.SectionSymbol = '%s'",
@@ -3865,7 +3865,7 @@ TechDraw::DrawViewSection* TaskSectionView::createSectionView(void)
         Command::doCommand(Command::Doc,
                            "App.ActiveDocument.%s.Caption = '%s'",
                            m_sectionName.c_str(), sectionCaption.c_str());
-        m_captionForConversion.clear();
+        m_captionForConversion.reset();
 
         Command::doCommand(Command::Doc, "App.ActiveDocument.%s.Label = '%s'",
                            m_sectionName.c_str(),
@@ -4721,8 +4721,8 @@ void TaskSectionView::updateSectionView()
             m_section->SectionSymbol.getValue());
         const QString oldCaption = QString::fromUtf8(
             m_section->Caption.getValue());
-        const bool updateDefaultCaption = oldCaption.isEmpty()
-            || oldCaption == makeSectionCaption()
+        // An empty caption was cleared by the user or predates captions: keep it.
+        const bool updateDefaultCaption = oldCaption == makeSectionCaption()
             || oldCaption == tr("Section %1 - %1").arg(oldSymbol);
         std::string temp = Base::Tools::escapeEncodeString(qTemp.toStdString());
         std::string sectionLabel = Base::Tools::escapeEncodeString(makeSectionLabel());
@@ -4776,11 +4776,15 @@ void TaskSectionView::updateSectionView()
 
 std::string TaskSectionView::makeSectionLabel()
 {
-    const std::string objectName(
-        hasComplexPath() ? "ComplexSection" : "SectionView");
-    std::string uniqueSuffix{m_sectionName.substr(objectName.length(), std::string::npos)};
-    std::string uniqueLabel = "Section" + uniqueSuffix;
-    return ( uniqueLabel );
+    // The label is "Section" plus the number that makes the object name unique. Only the
+    // trailing digits are taken: a section that was not made by this task (a script, a
+    // macro) can have any name, also one shorter than the names the task gives.
+    const auto isDigit = [](char c) {
+        return c >= '0' && c <= '9';
+    };
+    const auto suffixStart =
+        std::find_if_not(m_sectionName.rbegin(), m_sectionName.rend(), isDigit).base();
+    return "Section" + std::string(suffixStart, m_sectionName.end());
 }
 
 QString TaskSectionView::makeSectionCaption() const
@@ -4794,7 +4798,19 @@ void TaskSectionView::failNoObject(void)
     QString qbaseName = QString::fromStdString(m_baseName);
     QString msg = tr("Can not continue. Object * %1 or %2 not found.").arg(qsectionName, qbaseName);
     QMessageBox::critical(Gui::getMainWindow(), QObject::tr("Operation Failed"), msg);
-    Gui::Control().closeDialog();
+    // Drop the pointers to removed objects, and cancel once the caller is done with this task.
+    if (!isSectionValid()) {
+        m_section = nullptr;
+    }
+    if (!isBaseValid()) {
+        m_base = nullptr;
+        m_baseItem = nullptr;
+    }
+    QTimer::singleShot(0, Gui::getMainWindow(), [task = QPointer<TaskSectionView>(this)]() {
+        if (task) {
+            Gui::Control().reject();
+        }
+    });
 }
 
 bool TaskSectionView::isBaseValid()
@@ -5250,9 +5266,7 @@ public:
         if (event->button() == Qt::RightButton) {
             if (m_mode == Mode::SeekCenter) {
                 event->accept();
-                QTimer::singleShot(
-                    0, Gui::getMainWindow(),
-                    []() { Gui::Control().closeDialog(); });
+                QTimer::singleShot(0, Gui::getMainWindow(), []() { Gui::Control().reject(); });
                 return;
             }
 

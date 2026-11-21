@@ -257,22 +257,22 @@ DrawViewSection::DrawViewSection()
     ADD_PROPERTY_TYPE(SectionCutOnly,
                       (false),
                       sgroup,
-                      App::Prop_None,
+                      App::Prop_Output,
                       "Show only the geometry intersected by the section plane");
     ADD_PROPERTY_TYPE(ShowOutsidePartialBoundaries,
                       (true),
                       sgroup,
-                      App::Prop_None,
+                      App::Prop_Output,
                       "Show projected geometry outside partial section boundaries");
     ADD_PROPERTY_TYPE(ConnectionLine,
                       (false),
                       sgroup,
-                      App::Prop_None,
+                      App::Prop_Output,
                       "Show a line connecting the section line to the section view");
     ADD_PROPERTY_TYPE(LockRelativePositionToSource,
                       (false),
                       sgroup,
-                      App::Prop_None,
+                      App::Prop_Output,
                       "Move this section view with its source view after snapping");
 
     // properties related to the display of the cut surface
@@ -401,7 +401,11 @@ void DrawViewSection::onChanged(const App::Property* prop)
         || prop == &ShowOutsidePartialBoundaries
         || prop == &ConnectionLine
         || prop == &LockRelativePositionToSource) {
+        // Display only: as output properties they do not touch the section for a
+        // recompute, but the base class still notifies the view provider and the
+        // document of the change.
         requestPaint();
+        DrawView::onChanged(prop);      //NOLINT
         return;
     }
 
@@ -525,6 +529,11 @@ App::DocumentObjectExecReturn* DrawViewSection::execute()
 
     // save important info for later use
     m_shapeSize = sqrt(centerBox.SquareExtent());
+    if (!centerBox.IsVoid()) {
+        m_shapeCenter = (Base::convertTo<Base::Vector3d>(centerBox.CornerMin())
+                         + Base::convertTo<Base::Vector3d>(centerBox.CornerMax()))
+            / 2.0;
+    }
     m_saveShape = baseShape;
 
     bool haveX = checkXDirection();
@@ -702,6 +711,11 @@ TopoDS_Shape DrawViewSection::makeCuttingTool(double shapeSize)
     // Make the extrusion face
     gp_Pln pln = getSectionPlane();
     gp_Dir gpNormal = pln.Axis().Direction();
+    // SectionOrigin sets the position of the plane, but may lie far to the side of the source.
+    // The tool is finite, so centre it on the source.
+    const gp_Vec normal(gpNormal);
+    const gp_Vec toCenter(pln.Location(), Base::convertTo<gp_Pnt>(m_shapeCenter));
+    pln.Translate(toCenter - normal * toCenter.Dot(normal));
     BRepBuilderAPI_MakeFace mkFace(pln, -shapeSize, shapeSize, -shapeSize, shapeSize);
     if (mkFace.Face().IsNull()) {
         return {};

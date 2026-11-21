@@ -7,6 +7,9 @@ own preview replaces them. "Reset section line" dropped the base view item
 without showing them again, so Cancel left the section invisible on the page.
 Without the page view, Reset and the position modes cleared the base view with
 no way to pick a new line.
+
+Leaving a task from the page, with a right click or Esc, closed it without
+cancelling: the changes and the open transaction stayed.
 """
 
 from pathlib import Path
@@ -17,7 +20,7 @@ import FreeCAD as App
 
 if App.GuiUp:
     import FreeCADGui as Gui
-    from PySide import QtCore, QtWidgets
+    from PySide import QtCore, QtGui, QtWidgets
 
 
 TEMPLATE = Path(__file__).with_name("TestTemplate.svg")
@@ -145,6 +148,42 @@ class DrawSectionResetCancelGuiTest(unittest.TestCase):
         self.assertIsNotNone(modes, "No position mode buttons")
         self.assertTrue(reset.isHidden(), "Reset section line needs the page view")
         self.assertTrue(modes.isHidden(), "The position modes need the page view")
+
+    def _edit(self, obj):
+        Gui.ActiveDocument.setEdit(obj.Name, 0)
+        self.assertTrue(self._wait(Gui.Control.activeDialog), "The edit task did not open")
+        self._pump(300)
+
+    def _assert_cancelled(self):
+        self.assertTrue(
+            self._wait(lambda: not Gui.Control.activeDialog()), "The task did not close"
+        )
+        self._pump(300)
+        self.assertFalse(self.doc.HasPendingTransaction, "The transaction must be closed")
+
+    def test_right_click_after_reset_cancels(self):
+        symbol = self.section.SectionSymbol
+        self._edit(self.section)
+        self.section.SectionSymbol = symbol + "X"
+        self.assertTrue(self.doc.HasPendingTransaction)
+        Gui.getMainWindow().findChild(QtWidgets.QPushButton, "pbResetSectionLine").click()
+        self._pump(300)
+
+        view = Gui.getMainWindow().findChild(QtWidgets.QGraphicsView, self.page.Name + "View")
+        viewport = view.viewport()
+        position = QtCore.QPoint(3, 3)
+        event = QtGui.QMouseEvent(
+            QtCore.QEvent.MouseButtonRelease,
+            QtCore.QPointF(position),
+            QtCore.QPointF(viewport.mapToGlobal(position)),
+            QtCore.Qt.RightButton,
+            QtCore.Qt.NoButton,
+            QtCore.Qt.NoModifier,
+        )
+        QtWidgets.QApplication.sendEvent(viewport, event)
+
+        self._assert_cancelled()
+        self.assertEqual(self.section.SectionSymbol, symbol)
 
 
 if __name__ == "__main__":

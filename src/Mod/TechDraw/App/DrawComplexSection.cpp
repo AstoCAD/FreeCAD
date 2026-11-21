@@ -437,9 +437,13 @@ TopoDS_Shape DrawComplexSection::makeCuttingTool(double dMax)
 
     // save the tool face for shading/hatching of cut surface
     auto extrudeDir = Base::convertTo<gp_Dir>(getReferenceAxis());
-    gp_Vec extrudeVec = 2 * dMax * extrudeDir;
+    const double reach = getToolReach(profileWire, m_shapeCenter.Dot(getReferenceAxis()), dMax);
+    gp_Vec extrudeVec = 2 * reach * extrudeDir;
     m_toolFaceShape = BRepPrimAPI_MakePrism(profileWire, extrudeVec).Shape();
-    m_toolFaceShape = ShapeUtils::moveShape(m_toolFaceShape, Base::convertTo<Base::Vector3d>(extrudeDir) * -dMax);
+    m_toolFaceShape = ShapeUtils::moveShape(
+        m_toolFaceShape,
+        Base::convertTo<Base::Vector3d>(extrudeDir) * -reach
+    );
     if (debugSection()) {
         BRepTools::Write(m_toolFaceShape, "DCSmakeCuttingTool_m_toolFaceShape.brep");   //debug
     }
@@ -829,10 +833,17 @@ void DrawComplexSection::makeAlignedPieces(const TopoDS_Shape& rawShape)
     //space the pieces "horizontally" or "vertically" in OXYZ
     double movementReverser = isProfileVertical ? verticalReverser : horizReverser;
     auto movementAxis = gp_Vec(gp::OX().Direction());
-    auto alignmentAxis = gp_Vec(gp::OY().Direction().Reversed());
+    auto alignmentAxis = gp_Vec(gp::OY().Direction());
+    gp_Dir pageAlignmentDir = getProjectionCS().YDirection();
     if (isProfileVertical) {
         movementAxis = gp_Vec(gp::OY().Direction());
         alignmentAxis = gp_Vec(gp::OX().Direction());
+        pageAlignmentDir = getProjectionCS().XDirection();
+    }
+    // Pieces are displaced against alignmentAxis by their height along the reference axis.
+    // Depending on the section normal, that axis runs one way or the other across the page.
+    if (Base::convertTo<gp_Vec>(uRotateAxis).Dot(gp_Vec(pageAlignmentDir)) > 0.0) {
+        alignmentAxis.Reverse();
     }
     gp_Vec gMovementVector = movementAxis * movementReverser;
 
@@ -1955,7 +1966,20 @@ DrawComplexSection::getSegmentViewDirections(const TopoDS_Wire& profileWire,
     }
 
 
-    TopoDS_Shape profileSolidTool = cuttingToolFromProfile(profileWire, m_shapeSize);
+    // The directions follow from the profile alone; the size of the tool does not change
+    // them. The size of the source shape is only known once the section has been computed,
+    // and the base view asks for the arrow directions of its section line before that. A
+    // tool cannot be built with a size of zero, so a size that surely exceeds the profile
+    // takes its place.
+    double toolSize = m_shapeSize;
+    if (toolSize <= Precision::Confusion()) {
+        Bnd_Box profileBox;
+        BRepBndLib::AddOptimal(profileWire, profileBox);
+        profileBox.SetGap(0.0);
+        toolSize = 2.0 * std::sqrt(profileBox.SquareExtent());
+    }
+
+    TopoDS_Shape profileSolidTool = cuttingToolFromProfile(profileWire, toolSize);
     // this should be the flattened profile?  should not matter with disttoshape version of isonface.
     std::vector<TopoDS_Edge> relocatedEdgesAll = getUniqueEdges(profileWire);
 
@@ -2270,12 +2294,32 @@ TopoDS_Shape DrawComplexSection::cuttingToolFromProfile(const TopoDS_Wire& inPro
         BRepTools::Write(profileWireClosed, "DCSprofileWireClosed.brep");     //debug
     }
 
-    TopoDS_Shape solid = profileToSolid(profileWireClosed, dMax);
+    // the closed profile lies in the base view's projection plane through the origin
+    const double reach = getToolReach(inProfileWire, 0.0, dMax);
+    TopoDS_Shape solid = profileToSolid(profileWireClosed, reach);
     if (solid.IsNull()) {
         return {};
     }
-    solid = ShapeUtils::moveShape(solid, getReferenceAxis() * -dMax);
+    solid = ShapeUtils::moveShape(solid, getReferenceAxis() * -reach);
     return solid;
+}
+
+//! how far a tool has to extend to both sides of a position on the reference axis to pass through
+//! the source shape and to contain the profile. The profile may lie far from the source along
+//! that axis, and both may lie far from the origin.
+double DrawComplexSection::getToolReach(const TopoDS_Wire& profileWire,
+                                        double position,
+                                        double dMax) const
+{
+    const Base::Vector3d axis = getReferenceAxis();
+    double distance = std::fabs(m_shapeCenter.Dot(axis) - position);
+    for (TopExp_Explorer expl(profileWire, TopAbs_VERTEX); expl.More(); expl.Next()) {
+        const auto point = Base::convertTo<Base::Vector3d>(
+            BRep_Tool::Pnt(TopoDS::Vertex(expl.Current()))
+        );
+        distance = std::max(distance, std::fabs(point.Dot(axis) - position));
+    }
+    return dMax + distance;
 }
 
 TopoDS_Wire DrawComplexSection::closeProfileForCut(const TopoDS_Wire& profileWire,
@@ -2400,6 +2444,7 @@ TopoDS_Wire DrawComplexSection::closeSingleEdgeProfile(const TopoDS_Edge& single
         }
     }
 
+    const std::pair<Base::Vector3d, Base::Vector3d> profileEnds = edgeEnds;
     Base::Vector3d profileDirection = edgeEnds.second - edgeEnds.first;
     profileDirection.Normalize();
     if (!keepFirstEndpoint) {
@@ -2408,9 +2453,25 @@ TopoDS_Wire DrawComplexSection::closeSingleEdgeProfile(const TopoDS_Edge& single
     if (!keepSecondEndpoint) {
         edgeEnds.second += profileDirection * dMax;
     }
-    const TopoDS_Edge nearEdge = BRepBuilderAPI_MakeEdge(
-        Base::convertTo<gp_Pnt>(edgeEnds.first),
-        Base::convertTo<gp_Pnt>(edgeEnds.second));
+
+    BRepBuilderAPI_MakeWire mkWire;
+    if (BRepAdaptor_Curve(singleEdge).GetType() == GeomAbs_Line) {
+        mkWire.Add(BRepBuilderAPI_MakeEdge(Base::convertTo<gp_Pnt>(edgeEnds.first),
+                                           Base::convertTo<gp_Pnt>(edgeEnds.second)).Edge());
+    }
+    else {
+        // The cut follows a curved profile, not its chord. Only the extensions
+        // beyond its end points are straight.
+        if (!keepFirstEndpoint) {
+            mkWire.Add(BRepBuilderAPI_MakeEdge(Base::convertTo<gp_Pnt>(edgeEnds.first),
+                                               Base::convertTo<gp_Pnt>(profileEnds.first)).Edge());
+        }
+        mkWire.Add(singleEdge);
+        if (!keepSecondEndpoint) {
+            mkWire.Add(BRepBuilderAPI_MakeEdge(Base::convertTo<gp_Pnt>(profileEnds.second),
+                                               Base::convertTo<gp_Pnt>(edgeEnds.second)).Edge());
+        }
+    }
 
     Base::Vector3d awayDirection = SectionNormal.getValue();
     awayDirection.Normalize();
@@ -2424,8 +2485,6 @@ TopoDS_Wire DrawComplexSection::closeSingleEdgeProfile(const TopoDS_Edge& single
     TopoDS_Edge farToNearEdge = BRepBuilderAPI_MakeEdge(Base::convertTo<gp_Pnt>(far0),
                                                         Base::convertTo<gp_Pnt>(edgeEnds.first));
 
-    BRepBuilderAPI_MakeWire mkWire;
-    mkWire.Add(nearEdge);
     mkWire.Add(nearToFarEdge);
     mkWire.Add(farEdge);
     mkWire.Add(farToNearEdge);

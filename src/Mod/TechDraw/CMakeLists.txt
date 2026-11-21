@@ -198,7 +198,10 @@ SET(TDTest_SRCS
     TDTest/DrawMakeCanonicalPointTest.py
     TDTest/DrawClosedDocumentViewTest.py
     TDTest/DrawViewSectionCycleTest.py
+    TDTest/DrawViewSectionOriginTest.py
     TDTest/DrawComplexSectionAlignedHeadlessTest.py
+    TDTest/DrawComplexSectionSingleArcTest.py
+    TDTest/DrawViewSectionDisplayPropertyTest.py
     TDTest/DrawBrokenOutSectionDepthTest.py
     TDTest/DrawLeaderParentLoopTest.py
     TDTest/SketchAnnotationsTest.py

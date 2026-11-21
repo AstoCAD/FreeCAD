@@ -224,6 +224,7 @@ protected:
     bool m_waitingForCut;
     TopoDS_Shape m_cuttingTool;
     double m_shapeSize;
+    Base::Vector3d m_shapeCenter;  // centre of the bounding box of the shape to cut
 
     static App::PropertyFloatConstraint::Constraints stretchRange;
 
