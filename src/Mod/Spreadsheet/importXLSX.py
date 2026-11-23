@@ -981,7 +981,13 @@ def _excelFormula(sheet, expression, aliases):
         text = match.group(0)
         if text.isspace():
             continue
-        if match.group("ref") or match.group("num"):
+        if match.group("ref"):
+            if not isSheetCell(text.replace("$", "")):
+                # Not a cell for FreeCAD (column after ZZ, row 0 or after the last
+                # row) but an alias, like "DIA1", that Excel would read as a cell
+                return None
+            out.append(text)
+        elif match.group("num"):
             out.append(text)
         elif match.group("name"):
             following = next((t.group(0) for t in tokens[index + 1 :] if not t.group(0).isspace()), "")
@@ -995,36 +1001,39 @@ def _excelFormula(sheet, expression, aliases):
             out.append("," if text == ";" else text)
     formula = "".join(out)
 
-    # Every referenced cell must hold a plain number (or be empty)
-    for cells in _rangesOf(formula, aliases):
+    # Every referenced cell must hold a plain number. Cells of a range may also
+    # be empty (no value): FreeCAD skips them there, but a single reference to
+    # an empty cell, or a text in a range, is an error in FreeCAD where Excel
+    # reads 0 or skips the text.
+    for isRange, cells in _rangesOf(formula, aliases):
         if cells is None:
             return None
         for address in cells:
             value = _cellValue(sheet, address)
-            if value is None or _isPlainNumber(value):
-                continue
-            if isinstance(value, str) and value == "":
+            if _isPlainNumber(value) or (isRange and value is None):
                 continue
             return None
     return formula
 
 
 def _rangesOf(formula, aliases):
-    """The cells referenced by an exported formula, as lists of addresses."""
+    """The cells referenced by an exported formula, as (isRange, addresses):
+    isRange is True for a range (A1:B3), False for a single cell or alias."""
     names = "|".join(re.escape(name) for name in aliases)
     refPattern = r"\$?[A-Z]{1,3}\$?[0-9]+"
     if names:
         refPattern = r"(?:%s|(?<![A-Za-z0-9_])(?:%s)(?![A-Za-z0-9_(]))" % (refPattern, names)
     pattern = re.compile(r"(%s)(?::(%s))?" % (refPattern, refPattern))
     for match in pattern.finditer(formula):
+        isRange = match.group(2) is not None
         first = aliases.get(match.group(1), match.group(1))
-        last = aliases.get(match.group(2), match.group(2)) if match.group(2) else first
+        last = aliases.get(match.group(2), match.group(2)) if isRange else first
         col1, row1 = _cellNumbers(first)
         col2, row2 = _cellNumbers(last)
         if (abs(col2 - col1) + 1) * (abs(row2 - row1) + 1) > 100000:
-            yield None  # too large to check
+            yield isRange, None  # too large to check
             continue
-        yield [
+        yield isRange, [
             columnName(c) + str(r)
             for r in range(min(row1, row2), max(row1, row2) + 1)
             for c in range(min(col1, col2), max(col1, col2) + 1)

@@ -3211,6 +3211,65 @@ class SpreadsheetCases(unittest.TestCase):
         finally:
             FreeCAD.closeDocument(doc.Name)
 
+    def testExportXLSXAliasLikeCellReference(self):
+        """A formula using an alias that Excel reads as a cell reference (not
+        exported as a name) is exported as its value, not as a formula reading
+        another cell"""
+        import zipfile
+        import importXLSX
+
+        sheet = self.doc.addObject("Spreadsheet::Sheet", "LikeCells")
+        sheet.set("A1", "5")
+        sheet.setAlias("A1", "DIA1")
+        sheet.set("B1", "=DIA1*2")
+        sheet.set("A2", "7")
+        sheet.setAlias("A2", "A0")
+        sheet.set("B2", "=A0 + 1")
+        sheet.set("C1", "=A1*3")
+        self.doc.recompute()
+
+        filename = os.path.join(self.TempPath, "SpreadsheetAliasLikeCell.xlsx")
+        importXLSX.export([sheet], filename)
+        with zipfile.ZipFile(filename) as z:
+            worksheet = z.read("xl/worksheets/sheet1.xml").decode("utf-8")
+        self.assertIn('<c r="B1"><v>10.0</v></c>', worksheet)
+        self.assertIn('<c r="B2"><v>8.0</v></c>', worksheet)
+        # Cell references are still exported as formulas
+        self.assertIn('<c r="C1"><f>A1*3</f><v>15.0</v></c>', worksheet)
+
+        doc = FreeCAD.newDocument("ExportXLSXAliasLikeCell")
+        try:
+            importXLSX.insert(filename, doc.Name)
+            back = doc.getObject("LikeCells")
+            self.assertEqual(back.B1, 10)
+            self.assertEqual(back.B2, 8)
+        finally:
+            FreeCAD.closeDocument(doc.Name)
+
+    def testExportXLSXReferenceToEmptyCell(self):
+        """A single reference to an empty cell is an error in FreeCAD, while Excel
+        reads 0: such a formula is exported as its value. Empty cells of a range
+        are skipped by both, so the formula is kept"""
+        import zipfile
+        import importXLSX
+
+        sheet = self.doc.addObject("Spreadsheet::Sheet", "EmptyRefs")
+        sheet.set("B1", "=A1+1")
+        sheet.set("A2", "2")
+        sheet.set("B2", "=sum(A2:A3)+1")
+        sheet.set("B3", "=sum(C3;2)")
+        self.doc.recompute()
+
+        filename = os.path.join(self.TempPath, "SpreadsheetEmptyRefs.xlsx")
+        importXLSX.export([sheet], filename)
+        with zipfile.ZipFile(filename) as z:
+            worksheet = z.read("xl/worksheets/sheet1.xml").decode("utf-8")
+        self.assertNotIn("<f>A1+1</f>", worksheet)
+        self.assertIn('<c r="B1" t="inlineStr">', worksheet)
+        self.assertNotIn("<f>SUM(C3,2)</f>", worksheet)
+        self.assertIn('<c r="B3" t="inlineStr">', worksheet)
+        self.assertIn("<f>SUM(A2:A3)+1</f>", worksheet)
+
     def testImportXLSXDefinedNamesOtherThanCells(self):
         """Defined names that are not one cell (print area, filter, ranges,
         rows, constants, other workbooks) or not valid aliases are skipped,
