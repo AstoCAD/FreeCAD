@@ -170,5 +170,6 @@ FreeCAD.__unit_test__ += [
     "TestCameraSettingsNestingGui",
     "TestNewPartNameGui",
     "TestRecomputeAllGui",
+    "TestAddonManagerProxyGui",
     "TestPropertyGroupIndicatorGui",
 ]
