@@ -207,6 +207,11 @@ class TestSketchLayers(unittest.TestCase):
             s.addExternal(other.Name, "Edge1")
         self.assertEqual(len(s.ExternalGeometry), 1)
         self.assertEqual(len(s.ExternalGeo), 8)
+        # so is intersecting the existing projected reference
+        with self.assertRaises(ValueError):
+            s.addExternal(source.Name, "Face1", False, True)
+        self.assertEqual(list(s.ExternalTypes), [0])
+        self.assertEqual(len(s.ExternalGeo), 8)
 
     def testSplitPreservesLayer(self):
         s = self.sketch

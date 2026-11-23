@@ -357,9 +357,13 @@ void PropertyLayerGeometryList::validateValue(const std::vector<Part::Geometry*>
     existing.reserve(getValues().size());
     // References that already have outputs; a new reference is still refused on a locked layer.
     std::unordered_set<std::string> rebuiltRefs;
+    // The axes made by initExternalGeo have no ExternalGeometryExtension, so no reference
+    const auto hasRef = [](const Part::Geometry* geo) {
+        return geo->hasExtension(ExternalGeometryExtension::getClassTypeId());
+    };
     for (const auto* old : getValues()) {
         existing.insert(GeometryFacade::getId(old));
-        if (rebuildsLinks) {
+        if (rebuildsLinks && hasRef(old)) {
             std::string ref = ExternalGeometryFacade::getFacade(old)->getRef();
             if (!ref.empty()) {
                 rebuiltRefs.insert(std::move(ref));
@@ -370,7 +374,7 @@ void PropertyLayerGeometryList::validateValue(const std::vector<Part::Geometry*>
         const auto facade = GeometryFacade::getFacade(geo);
         if (!existing.contains(facade->getId())
             && sketch->isLayerLocked(facade->getGeometryLayerId())) {
-            if (rebuildsLinks
+            if (rebuildsLinks && hasRef(geo)
                 && rebuiltRefs.contains(ExternalGeometryFacade::getFacade(geo)->getRef())) {
                 continue;
             }
