@@ -27,6 +27,7 @@
 #include <QListWidget>
 #include <QListWidgetItem>
 #include <QIcon>
+#include <QSignalBlocker>
 
 #include <unordered_set>
 
@@ -158,17 +159,13 @@ void TaskTransformedParameters::onSelectionChanged(const Gui::SelectionChanges& 
 
 void TaskTransformedParameters::populateFeatureList()
 {
-    blockUpdate = true;  // Prevent itemChanged signals during population
+    // Prevent itemChanged signals during population. Do not use blockUpdate: the derived panels
+    // own it for "Recompute on change".
+    QSignalBlocker blocker(ui->listWidgetFeatures);
     ui->listWidgetFeatures->clear();
 
     auto pcTransformed = getObject<PartDesign::Transformed>();
     if (!pcTransformed) {
-        blockUpdate = false;
-        return;
-    }
-    auto body = pcTransformed->getFeatureBody();
-    if (!body) {
-        blockUpdate = false;
         return;
     }
 
@@ -180,40 +177,50 @@ void TaskTransformedParameters::populateFeatureList()
         }
     }
 
-    for (App::DocumentObject* obj : body->Group.getValues()) {
-        if (!obj) {
-            continue;
-        }
-        if (obj == pcTransformed) {
-            break;  // Stop at self
+    auto addItem = [this](App::DocumentObject* obj, bool isChecked) {
+        auto item = new QListWidgetItem();
+        item->setText(QString::fromUtf8(obj->Label.getValue()));
+        item->setData(Qt::UserRole, QString::fromUtf8(obj->getNameInDocument()));
+        item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
+
+        Gui::ViewProvider* vp = Application::Instance->getViewProvider(obj);
+        if (vp) {
+            QIcon icon = vp->getIcon();  // Get the icon from the ViewProvider
+            if (!icon.isNull()) {
+                item->setIcon(icon);  // Set the icon on the list item
+            }
         }
 
-        auto addSubFeat = freecad_cast<PartDesign::FeatureAddSub*>(obj);
-        if (addSubFeat) {
-            auto item = new QListWidgetItem();
-            item->setText(QString::fromUtf8(obj->Label.getValue()));
-            item->setData(Qt::UserRole, QString::fromUtf8(obj->getNameInDocument()));
-            item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
+        item->setCheckState(isChecked ? Qt::Checked : Qt::Unchecked);
+        ui->listWidgetFeatures->addItem(item);
+    };
 
-            Gui::ViewProvider* vp = Application::Instance->getViewProvider(obj);
-            if (vp) {
-                QIcon icon = vp->getIcon();  // Get the icon from the ViewProvider
-                if (!icon.isNull()) {
-                    item->setIcon(icon);  // Set the icon on the list item
-                }
+    if (auto body = pcTransformed->getFeatureBody()) {
+        for (App::DocumentObject* obj : body->Group.getValues()) {
+            if (!obj) {
+                continue;
+            }
+            if (obj == pcTransformed) {
+                break;  // Stop at self
             }
 
-            bool isChecked = currentOriginalsNames.count(obj->getNameInDocument()) > 0;
-            item->setCheckState(isChecked ? Qt::Checked : Qt::Unchecked);
-            ui->listWidgetFeatures->addItem(item);
+            if (freecad_cast<PartDesign::FeatureAddSub*>(obj)) {
+                addItem(obj, currentOriginalsNames.erase(obj->getNameInDocument()) > 0);
+            }
         }
     }
-    blockUpdate = false;  // Re-enable itemChanged signals
+
+    // Also list the originals that are not offered above, so that they can be unchecked
+    for (App::DocumentObject* obj : currentOriginalsVec) {
+        if (obj && currentOriginalsNames.erase(obj->getNameInDocument()) > 0) {
+            addItem(obj, true);
+        }
+    }
 }
 
 void TaskTransformedParameters::onFeatureItemChanged(QListWidgetItem* item)
 {
-    if (blockUpdate || !item) {
+    if (!item) {
         return;
     }
     auto pcTransformed = getObject<PartDesign::Transformed>();
@@ -225,7 +232,7 @@ void TaskTransformedParameters::onFeatureItemChanged(QListWidgetItem* item)
         return;
     }
     App::DocumentObject* changedObj = pcTransformed->getDocument()->getObject(
-        name.toLatin1().constData()
+        name.toUtf8().constData()
     );
     if (!changedObj) {
         return;
@@ -310,9 +317,10 @@ void TaskTransformedParameters::onGroupFeaturesToggled(bool checked)
         }
     }
     else {  // Switched TO WholeShape mode
-        blockUpdate = true;
-        ui->listWidgetFeatures->clear();  // Clear visual list
-        blockUpdate = false;
+        {
+            QSignalBlocker blocker(ui->listWidgetFeatures);
+            ui->listWidgetFeatures->clear();  // Clear visual list
+        }
 
         // Keep the Originals property: it is ignored in WholeShape mode, and keeping it lets the
         // user switch back to Features mode without losing the selected features.
