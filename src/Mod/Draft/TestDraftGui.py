@@ -105,8 +105,8 @@ from drafttests.test_manual_input_gui import DraftGuiManualInput as DraftTestGui
 from drafttests.test_lines_gui import DraftGuiLines as DraftTestGui06
 from drafttests.test_trimex_gui import DraftTrimexGui as DraftTestGui07
 from drafttests.test_hyperlink_gui import DraftGuiHyperlink as DraftTestGui08
-from drafttests.test_dxf_gui import DraftGuiDXF as DraftTestGui10
 from drafttests.test_selection_tools_gui import DraftGuiSelectionTools as DraftTestGui09
+from drafttests.test_dxf_gui import DraftGuiDXF as DraftTestGui10
 from drafttests.test_tray_gui import DraftGuiTray as DraftTestGui11
 from drafttests.test_mouse_delay_gui import DraftGuiMouseDelay as DraftTestGui12
 from drafttests.test_layers_gui import DraftGuiLayersManager as DraftTestGui13
@@ -120,10 +120,10 @@ True if DraftTestGui04 else False
 True if DraftTestGui05 else False
 True if DraftTestGui06 else False
 True if DraftTestGui07 else False
+True if DraftTestGui08 else False
 True if DraftTestGui09 else False
+True if DraftTestGui10 else False
 True if DraftTestGui11 else False
 True if DraftTestGui12 else False
 True if DraftTestGui13 else False
 True if DraftTestGui14 else False
-True if DraftTestGui08 else False
-True if DraftTestGui10 else False
