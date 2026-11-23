@@ -114,6 +114,15 @@ GCODE_RETURN_INITIAL = ["G98"]  # Return to initial Z level
 GCODE_RETURN_R = ["G99"]  # Return to R level
 GCODE_RETURN_MODE = GCODE_RETURN_INITIAL + GCODE_RETURN_R
 
+# Non-modal G-codes (modal group 0): they act only on the line they are on,
+# so their word has to be on every line that uses them
+GCODE_NON_MODAL = (
+    GCODE_DWELL
+    + ["G10", "G28", "G30", "G52", "G53"]
+    + GCODE_OFFSET
+    + ["G92.1", "G92.2", "G92.3"]
+)
+
 # =============================================================================
 # Work Coordinate Systems (Fixtures)
 # =============================================================================
@@ -235,6 +244,11 @@ PARAMETER_MODAL = AXIS_MODAL + list("F")  # full candidate list
 NOT_PARAMETER_MODAL = {
     # canned drill doesn't allow any axis modal
     **{g: PARAMETER_MODAL for g in (GCODE_DRILL_EXTENDED + GCODE_MOVE_DRILL)},
+    # nor do the non-modal commands that take axis words (G10, G28, G30, G52,
+    # G53, G92...): their words are offsets, intermediate points or machine
+    # coordinates, not the current position, and they change what the current
+    # position is. A dwell has no axis word and leaves the position alone.
+    **{g: PARAMETER_MODAL for g in GCODE_NON_MODAL if g not in GCODE_DWELL},
 }
 
 # =============================================================================

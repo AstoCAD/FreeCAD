@@ -122,6 +122,44 @@ class TestModalAxis(unittest.TestCase):
             _pathcommand_eq(new_commands, expected), f"\nExpected\n{expected}\nSaw:\n{new_commands}"
         )
 
+    def test_non_modal_keeps_its_axis_words(self):
+        """G92, G28... keep their axis words, which are not a position, and are barriers"""
+        commands = [
+            Path.Command("G1 X0 Y0 Z0"),
+            Path.Command("G92 X0 Y0"),  # an offset, not a move to the current point
+            Path.Command("G1 X0 Y0 Z0"),  # the work position changed
+            Path.Command("G28 Z0"),  # an intermediate point, not a move to the current point
+            Path.Command("G1 X0 Y0 Z0"),  # the machine went home
+        ]
+        _, new_commands = self._list_modal_axis(commands)
+        expected = [
+            Path.Command("G1 X0 Y0 Z0"),
+            Path.Command("G92 X0 Y0"),
+            Path.Command("G1 X0 Y0 Z0"),
+            Path.Command("G28 Z0"),
+            Path.Command("G1 X0 Y0 Z0"),
+        ]
+        self.assertTrue(
+            _pathcommand_eq(new_commands, expected), f"\nExpected\n{expected}\nSaw:\n{new_commands}"
+        )
+
+    def test_dwell_keeps_the_modal_state(self):
+        """A dwell does not move, so the axis words after it are still deduplicated"""
+        commands = [
+            Path.Command("G1 X0 Y0 Z0"),
+            Path.Command("G4 P1"),
+            Path.Command("G1 X0 Y5 Z0"),
+        ]
+        _, new_commands = self._list_modal_axis(commands)
+        expected = [
+            Path.Command("G1 X0 Y0 Z0"),
+            Path.Command("G4 P1"),
+            Path.Command("G1 Y5"),
+        ]
+        self.assertTrue(
+            _pathcommand_eq(new_commands, expected), f"\nExpected\n{expected}\nSaw:\n{new_commands}"
+        )
+
     def test_suppress_redundant_feed_rates(self):
         """Test suppressing redundant feed rate values."""
         commands = [
@@ -697,6 +735,25 @@ class TestModalGCode(unittest.TestCase):
             Path.Command(
                 "G80"
             )  # First one kept, second removed (no params to output)  # First one kept, second removed (no params to output)
+        ]
+        self.assertTrue(
+            _pathcommand_eq(new_commands, expected), f"\nExpected\n{expected}\nSaw:\n{new_commands}"
+        )
+
+    def test_modal_non_modal_commands(self):
+        """Test that non-modal commands (modal group 0) keep their command word."""
+        commands = [
+            Path.Command("G4 P1"),
+            Path.Command("G4 P2"),
+            Path.Command("G92 X0"),
+            Path.Command("G92 Y0"),
+        ]
+        _, new_commands = _modal_gcode_list(commands, None)
+        expected = [
+            Path.Command("G4 P1"),
+            Path.Command("G4 P2"),  # not "P2": that is no dwell
+            Path.Command("G92 X0"),
+            Path.Command("G92 Y0"),  # not "Y0": that would be a move
         ]
         self.assertTrue(
             _pathcommand_eq(new_commands, expected), f"\nExpected\n{expected}\nSaw:\n{new_commands}"
