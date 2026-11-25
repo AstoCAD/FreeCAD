@@ -226,3 +226,13 @@ jobs:
             export WINDOWS_SIGNING_REQUIRED=0
           fi
           bash package/libpack-windows/create_bundle.sh
+
+      # The bundle script runs in the workspace root and leaves its artifacts there.
+      - name: Upload binaries to AstoCAD server
+        uses: ./.github/workflows/actions/uploadToAstocadServer
+        with:
+          directory: .
+          checksums_artifact: sha256-win-${{ inputs.arch }}-experimental
+          ftp_host: ${{ secrets.FTP_HOST }}
+          ftp_user: ${{ secrets.FTP_USER }}
+          ftp_password: ${{ secrets.FTP_PASSWORD }}
