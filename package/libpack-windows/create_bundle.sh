@@ -40,7 +40,7 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd "${script_dir}/../.." && pwd)"
 nsi_dir="${repo_root}/package/WindowsInstaller"
 
-version_name="FreeCAD_${BUILD_TAG}-Windows-${TARGET_ARCH}-experimental"
+version_name="AstoCAD_${BUILD_TAG}-Windows-${TARGET_ARCH}-experimental"
 copy_dir="${version_name}"
 
 echo "################"

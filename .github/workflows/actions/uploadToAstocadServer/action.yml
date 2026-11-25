@@ -1,0 +1,139 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
+
+# Uploads the images that a release job built to the AstoCAD server, and hands their SHA256
+# checksums over to the upload_checksums job of build_release.yml, which joins the checksums of
+# every job into the single checksum file of the build.
+
+name: uploadToAstocadServer
+description: "Uploads the images of a release job to the AstoCAD server and passes their checksums on"
+
+inputs:
+  directory:
+    description: "Directory that holds the images, relative to the workspace"
+    required: true
+  checksums_artifact:
+    description: "Artifact that carries the checksums: starts with sha256- and is unique in the workflow run"
+    required: true
+  # Secrets are not available to a composite action, the calling job passes them.
+  ftp_host:
+    description: "FTP host of the AstoCAD server"
+    required: true
+  ftp_user:
+    description: "FTP user"
+    required: true
+  ftp_password:
+    description: "FTP password"
+    required: true
+
+runs:
+  using: "composite"
+  steps:
+    - name: Upload binaries to AstoCAD server
+      shell: bash
+      env:
+        IMAGE_DIRECTORY: ${{ inputs.directory }}
+        FTP_HOST: ${{ inputs.ftp_host }}
+        FTP_USER: ${{ inputs.ftp_user }}
+        FTP_PASSWORD: ${{ inputs.ftp_password }}
+      run: |
+        # The bundle scripts no longer write checksum files (GitHub shows them for release
+        # assets). The AstoCAD server has no such display, so the checksums are taken here.
+        checksums="$PWD/checksums.txt"
+        : > "$checksums"
+        write_sha256() {
+          local file hash
+          for file in "$@"; do
+            [[ -e "$file" ]] || continue
+            if command -v sha256sum >/dev/null; then
+              hash=$(sha256sum "$file")
+            else
+              hash=$(shasum -a 256 "$file")
+            fi
+            # Only the hash is kept from the tool's output: the separator that follows it
+            # differs between platforms.
+            printf '%s  %s\n' "${hash%% *}" "$file" >> "$checksums"
+          done
+        }
+
+        cd "$IMAGE_DIRECTORY"
+
+        if [[ "$RUNNER_OS" == "Linux" ]]; then
+          echo "Installing LFTP for Linux..."
+          sudo apt-get update -qq && sudo apt-get install -y lftp
+
+          write_sha256 AstoCAD_*.AppImage AstoCAD_*.flatpak
+
+          lftp -e "
+          set ssl:verify-certificate no;
+          open $FTP_HOST;
+          user $FTP_USER $FTP_PASSWORD;
+          cd /www/builds/;
+          mput AstoCAD_*.AppImage AstoCAD_*.flatpak;
+          bye
+          "
+
+        elif [[ "$RUNNER_OS" == "macOS" ]]; then
+          echo "Installing LFTP for macOS..."
+          brew install lftp
+
+          write_sha256 AstoCAD_*.dmg
+
+          lftp -e "
+          set ssl:verify-certificate no;
+          open $FTP_HOST;
+          user $FTP_USER $FTP_PASSWORD;
+          cd /www/builds/;
+          mput AstoCAD_*.dmg;
+          bye
+          "
+
+        elif [[ "$RUNNER_OS" == "Windows" ]]; then
+          echo "Uploading via PowerShell for Windows..."
+
+          write_sha256 AstoCAD_*.7z AstoCAD_*.exe
+
+          # PowerShell runs with escaped variables (\$)
+          pwsh -Command "
+          \$files = Get-ChildItem -Path . -Include 'AstoCAD_*.7z', 'AstoCAD_*.exe' -Recurse -Depth 0
+
+          if (\$files.Count -eq 0) {
+              Write-Error 'No files found to upload in $IMAGE_DIRECTORY'
+              exit 1
+          }
+
+          foreach (\$file in \$files) {
+            \$filename = \$file.Name
+            Write-Host \"Uploading \$filename...\"
+            try {
+              # Use env vars defined in the step (FTP_HOST, FTP_USER, etc.)
+              \$ftpUri = \"ftp://\" + \$env:FTP_HOST + \"/www/builds/\" + \$filename
+
+              \$ftpRequest = [System.Net.FtpWebRequest]::Create(\$ftpUri)
+              \$ftpRequest.Credentials = New-Object System.Net.NetworkCredential(\$env:FTP_USER, \$env:FTP_PASSWORD)
+              \$ftpRequest.Method = [System.Net.WebRequestMethods+Ftp]::UploadFile
+              \$ftpRequest.UseBinary = \$true
+              \$ftpRequest.KeepAlive = \$false
+
+              \$content = [System.IO.File]::ReadAllBytes(\$file.FullName)
+              \$ftpStream = \$ftpRequest.GetRequestStream()
+              \$ftpStream.Write(\$content, 0, \$content.Length)
+              \$ftpStream.Close()
+              \$ftpRequest.GetResponse().Close()
+              Write-Host \"Successfully uploaded \$filename\"
+            } catch {
+              Write-Error \"Failed to upload \$filename : \$_\"
+              exit 1
+            }
+          }
+          "
+        fi
+
+    # Runs only after the upload above succeeded, so the checksum file of the build lists
+    # the images that are on the server.
+    - name: Hand the checksums over to the upload_checksums job
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ inputs.checksums_artifact }}
+        path: checksums.txt
+        if-no-files-found: error
+        overwrite: true
