@@ -187,20 +187,6 @@ protected:
         return _pclMesh->CountFacets();
     }
 
-    void Pos(
-        const Base::Vector3f& rclPoint,
-        unsigned long& rulX,
-        unsigned long& rulY,
-        unsigned long& rulZ
-    ) const
-    {
-        rulX = (unsigned long)((rclPoint.x - _fMinX) / _fGridLenX);
-        rulY = (unsigned long)((rclPoint.y - _fMinY) / _fGridLenY);
-        rulZ = (unsigned long)((rclPoint.z - _fMinZ) / _fGridLenZ);
-
-        assert((rulX < _ulCtGridsX) && (rulY < _ulCtGridsY) && (rulZ < _ulCtGridsZ));
-    }
-
     void AddFacet(const MeshCore::MeshGeomFacet& rclFacet, unsigned long ulFacetIndex)
     {
         unsigned long ulX1;
@@ -215,8 +201,10 @@ protected:
         clBB.Add(rclFacet._aclPoints[1]);
         clBB.Add(rclFacet._aclPoints[2]);
 
-        Pos(Base::Vector3f(clBB.MinX, clBB.MinY, clBB.MinZ), ulX1, ulY1, ulZ1);
-        Pos(Base::Vector3f(clBB.MaxX, clBB.MaxY, clBB.MaxZ), ulX2, ulY2, ulZ2);
+        // With huge coordinates the float rounding can give the cell count as index:
+        // Position() clamps the index to the grid
+        Position(Base::Vector3f(clBB.MinX, clBB.MinY, clBB.MinZ), ulX1, ulY1, ulZ1);
+        Position(Base::Vector3f(clBB.MaxX, clBB.MaxY, clBB.MaxZ), ulX2, ulY2, ulZ2);
 
 
         if ((ulX1 < ulX2) || (ulY1 < ulY2) || (ulZ1 < ulZ2)) {
