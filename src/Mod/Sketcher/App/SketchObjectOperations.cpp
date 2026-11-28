@@ -22,6 +22,7 @@
 #include <algorithm>
 #include <cmath>
 #include <tuple>
+#include <utility>
 
 #include <App/Expression.h>
 #include <App/ObjectIdentifier.h>
@@ -1707,30 +1708,64 @@ int SketchObject::join(
     auto otherPosId2 = (Sketcher::PointPos::start == posId2) ? Sketcher::PointPos::end
                                                              : Sketcher::PointPos::start;
 
-    // A B-spline joined at its start point was reversed above: its poles and knots come in the
-    // opposite order in the new spline. Its exposed control points and knots stay where they
-    // are, so align each of them to the same pole or knot of the new spline.
-    if (Sketcher::PointPos::start == posId1 && geo1->is<Part::GeomBSplineCurve>()) {
+    // The exposed control points and knots of a B-spline geoId1 stay where they are, so align
+    // each of them to the same pole or knot of the new spline. A B-spline joined at its start
+    // point was reversed above: its poles and knots come in the opposite order in the new
+    // spline. Every knot of geoId1 is a knot of the new spline, but raising its degree moves all
+    // of its poles except the end ones, and C1 continuity removes its pole at the joint: the
+    // control points of those poles are deleted, and exposeInternalGeometry() below adds the
+    // control points of the new poles.
+    std::vector<int> obsoleteConstraints;
+    std::vector<int> obsoleteInternalGeoIds;
+    if (geo1->is<Part::GeomBSplineCurve>()) {
         const auto* bspline1 = static_cast<const Part::GeomBSplineCurve*>(geo1);
+        const bool reversed = Sketcher::PointPos::start == posId1;
+        const bool degreeRaised = bsp1->getDegree() > bspline1->getDegree();
         const int lastPole = bspline1->countPoles() - 1;
         const int lastKnot = bspline1->countKnots() - 1;
+        const int jointPoleInNew = bsp1->countPoles() - 1;
+        auto poleIndexInNew = [&](int index) {
+            const int pole = reversed ? lastPole - index : index;
+            if (pole == 0) {
+                return 0;
+            }
+            if (pole == lastPole) {
+                return makeC1Continuous ? -1 : jointPoleInNew;
+            }
+            return degreeRaised ? -1 : pole;
+        };
         const std::vector<Constraint*>& vals = Constraints.getValues();
-        std::vector<Constraint*> newVals(vals);
-        bool changed = false;
-        for (std::size_t i = 0; i < vals.size(); ++i) {
+        std::vector<std::pair<int, int>> realignedConstraints;  // constraint, new index
+        for (int i = 0; i < static_cast<int>(vals.size()); ++i) {
             const Constraint* constr = vals[i];
             if (constr->Type != InternalAlignment || constr->Second != geoId1
                 || (constr->AlignmentType != BSplineControlPoint
                     && constr->AlignmentType != BSplineKnotPoint)) {
                 continue;
             }
-            const int last = constr->AlignmentType == BSplineControlPoint ? lastPole : lastKnot;
-            Constraint* reversed = constr->clone();
-            reversed->InternalAlignmentIndex = last - constr->InternalAlignmentIndex;
-            newVals[i] = reversed;
-            changed = true;
+            const int oldIndex = constr->InternalAlignmentIndex;
+            const int newIndex = constr->AlignmentType == BSplineControlPoint
+                ? poleIndexInNew(oldIndex)
+                : (reversed ? lastKnot - oldIndex : oldIndex);
+            if (newIndex < 0) {
+                obsoleteConstraints.push_back(i);
+                obsoleteInternalGeoIds.push_back(constr->First);
+            }
+            else if (newIndex != oldIndex) {
+                realignedConstraints.emplace_back(i, newIndex);
+            }
         }
-        if (changed) {
+        // Refuse the join before changing anything if a control point to delete is locked.
+        for (int geoId : obsoleteInternalGeoIds) {
+            checkGeometryUnlocked(geoId);
+        }
+        if (!realignedConstraints.empty()) {
+            std::vector<Constraint*> newVals(vals);
+            for (const auto& [i, newIndex] : realignedConstraints) {
+                Constraint* aligned = vals[i]->clone();
+                aligned->InternalAlignmentIndex = newIndex;
+                newVals[i] = aligned;
+            }
             Constraints.setValues(std::move(newVals));
         }
     }
@@ -1741,7 +1776,6 @@ int SketchObject::join(
     // except point-on-object and block, which still hold on the spline. The constraints of
     // geoId2 are deleted with it.
     const auto& allConstraints = Constraints.getValues();
-    std::vector<int> obsoleteConstraints;
     for (int i = 0; i < static_cast<int>(allConstraints.size()); ++i) {
         const Constraint* constr = allConstraints[i];
         if (isGroupConstraint(constr)) {
@@ -1776,7 +1810,14 @@ int SketchObject::join(
 
     // int newGeoId = addGeometry(newSpline);
     std::vector<Part::Geometry*> newGeos {newSpline};
-    replaceGeometries({geoId1, geoId2}, newGeos);
+    // geoId2 and the control points of geoId1 without a pole in the spline are deleted
+    std::vector<int> replacedGeoIds {geoId1, geoId2};
+    replacedGeoIds.insert(
+        replacedGeoIds.end(),
+        obsoleteInternalGeoIds.begin(),
+        obsoleteInternalGeoIds.end()
+    );
+    replaceGeometries(std::move(replacedGeoIds), newGeos);
 
     // Deleting geoId2 (and its internal geometry) renumbers the geometry after it, so geoId1 is
     // no longer the spline when geoId2 came first: find the spline by its id.
