@@ -66,6 +66,7 @@ from TDTest.DrawMakeCanonicalPointTest import DrawMakeCanonicalPointTest  # noqa
 from TDTest.DrawClosedDocumentViewTest import DrawClosedDocumentViewTest  # noqa: F401
 from TDTest.DrawViewSectionCycleTest import DrawViewSectionCycleTest  # noqa: F401
 from TDTest.DrawComplexSectionAlignedHeadlessTest import DrawComplexSectionAlignedHeadlessTest  # noqa: F401
+from TDTest.DrawComplexSectionSingleArcTest import DrawComplexSectionSingleArcTest  # noqa: F401
 from TDTest.DrawViewSectionDisplayPropertyTest import DrawViewSectionDisplayPropertyTest  # noqa: F401
 from TDTest.DrawBrokenOutSectionDepthTest import DrawBrokenOutSectionDepthTest  # noqa: F401
 from TDTest.DrawBrokenOutSectionTest import DrawBrokenOutSectionTest  # noqa: F401

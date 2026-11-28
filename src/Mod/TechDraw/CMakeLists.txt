@@ -200,6 +200,7 @@ SET(TDTest_SRCS
     TDTest/DrawClosedDocumentViewTest.py
     TDTest/DrawViewSectionCycleTest.py
     TDTest/DrawComplexSectionAlignedHeadlessTest.py
+    TDTest/DrawComplexSectionSingleArcTest.py
     TDTest/DrawViewSectionDisplayPropertyTest.py
     TDTest/DrawBrokenOutSectionDepthTest.py
     TDTest/DrawBrokenOutSectionTest.py
