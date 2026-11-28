@@ -925,20 +925,16 @@ App::DocumentObject* FemVTKTools::readResult(const char* filename, App::Document
         Base::Console().message("No active document is found thus created\n");
         pcDoc = App::GetApplication().newDocument();
     }
-    App::DocumentObject* obj = pcDoc->getActiveObject();
 
     vtkSmartPointer<vtkDataSet> dataset = ds;
     App::DocumentObject* result = nullptr;
 
     if (res) {
-        Base::Console().message("FemResultObject pointer is NULL, trying to get the active object\n");
-        if (obj->getTypeId() == Base::Type::fromName("Fem::FemResultObjectPython")) {
-            result = obj;
-        }
-        else {
-            Base::Console().message("the active object is not the correct type, do nothing\n");
+        if (!res->isDerivedFrom<FemResultObject>()) {
+            Base::Console().error("Object is not a FEM result object, nothing read\n");
             return nullptr;
         }
+        result = res;
     }
 
     auto* mesh = pcDoc->addObject<Fem::FemMeshObject>("ResultMesh");
