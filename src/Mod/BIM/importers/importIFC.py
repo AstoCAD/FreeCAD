@@ -452,6 +452,13 @@ def insert(srcfile, docname, skip=[], only=[], root=None, preferences=None):
                 settings.set(settings.INCLUDE_CURVES, True)
             else:
                 settings.set(settings.INCLUDE_CURVES, False)
+        else:
+            # IfcOpenShell 0.8 replaced INCLUDE_CURVES by the dimensionality setting
+            wrapper = ifcopenshell.ifcopenshell_wrapper
+            if structobj:
+                settings.set("dimensionality", wrapper.CURVES_SURFACES_AND_SOLIDS)
+            else:
+                settings.set("dimensionality", wrapper.SURFACES_AND_SOLIDS)
         try:
             cr = geom.create_shape(settings, product)
             brep = cr.geometry.brep_data

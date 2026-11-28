@@ -811,6 +811,44 @@ class TestArchIfc(TestArchBase.TestArchBase):
         importIFC.insert(model, self.document.Name, preferences=prefs)
         self._check_imported_wall()
 
+    def test_legacy_import_structural_curve_member(self):
+        """The single-core legacy importer asks IfcOpenShell for the curve geometry of
+        structural members; with IfcOpenShell 0.8 (no INCLUDE_CURVES setting) the edge
+        of an IfcStructuralCurveMember was not imported."""
+        from importers import importIFC, importIFCHelper
+
+        model, _ = _make_wall_file()
+        context = model.by_type("IfcGeometricRepresentationContext")[0]
+        edge = model.createIfcEdge(
+            model.createIfcVertexPoint(model.createIfcCartesianPoint((0.0, 0.0, 0.0))),
+            model.createIfcVertexPoint(model.createIfcCartesianPoint((5000.0, 0.0, 0.0))),
+        )
+        member = ifcopenshell.api.run(
+            "root.create_entity", model, ifc_class="IfcStructuralCurveMember", name="Member"
+        )
+        member.PredefinedType = "RIGID_JOINED_MEMBER"
+        member.Axis = model.createIfcDirection((0.0, 0.0, 1.0))
+        member.ObjectPlacement = model.createIfcLocalPlacement(
+            None, model.createIfcAxis2Placement3D(model.createIfcCartesianPoint((0.0, 0.0, 0.0)))
+        )
+        member.Representation = model.createIfcProductDefinitionShape(
+            None,
+            None,
+            [model.createIfcTopologyRepresentation(context, "Reference", "Edge", [edge])],
+        )
+        prefs = importIFCHelper.getPreferences()
+        prefs["MULTICORE"] = 0
+        prefs["MERGE_MODE_STRUCT"] = 2  # structural shapes joined in one Part::Feature
+        importIFC.insert(model, self.document.Name, preferences=prefs)
+
+        edges = [
+            e
+            for o in self.document.Objects
+            if o.TypeId == "Part::Feature" and o.Name.startswith("UnclaimedStruct")
+            for e in o.Shape.Edges
+        ]
+        self.assertEqual(len(edges), 1)
+
     def test_lock_document_keeps_empty_building_parts(self):
         """Converting to strict IFC mode keeps an empty building and its levels
         when there is no site.
