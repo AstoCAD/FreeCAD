@@ -3102,12 +3102,19 @@ int Document::recompute(const std::vector<DocumentObject*>& objs,
 
     tracker.checkpoint("Recompute");
 
+    // The documents owning the objects of topoSortedObjects: this one and the
+    // documents of externally linked objects.
+    std::vector<std::pair<Document*, DocumentP*>> listDocuments {{this, d}};
     for (auto obj : topoSortedObjects) {
         if (!obj->isAttachedToDocument()) {
             continue;
         }
         obj->setStatus(ObjectStatus::PendingRecompute, false);
         obj->setStatus(ObjectStatus::Recompute2, false);
+        Document* doc = obj->getDocument();
+        if (std::ranges::none_of(listDocuments, [doc](const auto& v) { return v.first == doc; })) {
+            listDocuments.emplace_back(doc, doc->d);
+        }
     }
 
     // Keep the document marked as Recomputing while signalRecomputed() runs.
@@ -3118,25 +3125,39 @@ int Document::recompute(const std::vector<DocumentObject*>& objs,
 
     // Observers of signalRecomputed() and signalBecameStable() may delete
     // objects of topoSortedObjects, which is still passed to the remaining
-    // observers and read below. Keep such objects alive until then.
+    // observers and read below. Keep such objects alive until then, in every
+    // document that owns one of them.
     struct DeferDestroy
     {
-        DocumentP* d;
-        explicit DeferDestroy(DocumentP* d)
-            : d(d)
+        std::vector<std::pair<Document*, DocumentP*>> docs;
+        explicit DeferDestroy(std::vector<std::pair<Document*, DocumentP*>> documents)
+            : docs(std::move(documents))
         {
-            ++d->deferDestroy;
+            for (auto& entry : docs) {
+                ++entry.second->deferDestroy;
+            }
         }
         ~DeferDestroy()
         {
-            if (--d->deferDestroy == 0) {
-                auto objects = std::move(d->pendingDestroy);
-                d->pendingDestroy.clear();
+            // An observer may have closed one of the other documents, which
+            // destroyed its pending objects together with it.
+            const auto openDocuments = GetApplication().getDocuments();
+            std::vector<std::unique_ptr<DocumentObject>> objects;
+            for (auto& [doc, docP] : docs) {
+                if (std::ranges::find(openDocuments, doc) == openDocuments.end()) {
+                    continue;
+                }
+                if (--docP->deferDestroy == 0) {
+                    for (auto& obj : docP->pendingDestroy) {
+                        objects.push_back(std::move(obj));
+                    }
+                    docP->pendingDestroy.clear();
+                }
             }
         }
     };
     std::optional<DeferDestroy> deferDestroy;
-    deferDestroy.emplace(d);
+    deferDestroy.emplace(std::move(listDocuments));
 
     signalRecomputed(*this, topoSortedObjects);
     recomputingStatus.reset();
