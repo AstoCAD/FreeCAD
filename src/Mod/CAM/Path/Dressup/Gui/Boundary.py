@@ -275,10 +275,10 @@ class CommandPathDressupPathBoundary:
         op = PathDressup.selection()
         if not op:
             return False
-        baseOp = PathDressup.baseOp(op)
-        if not hasattr(baseOp, "ClearanceHeight"):
+        # the heights the dressup retracts to, found as execute finds them
+        if PathDressupPathBoundary.opHeight(op, "ClearanceHeight") is None:
             return False
-        if not hasattr(baseOp, "SafeHeight"):
+        if PathDressupPathBoundary.opHeight(op, "SafeHeight") is None:
             return False
 
         return True
