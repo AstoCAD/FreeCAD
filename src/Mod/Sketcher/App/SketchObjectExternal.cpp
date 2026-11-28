@@ -955,6 +955,11 @@ int SketchObject::addExternal(App::DocumentObject* Obj, const char* SubName, boo
             return -1;
         }
         // Case where projections are already there when adding intersections.
+        // The rebuild accepts new outputs of an existing link on a locked layer, so refuse here.
+        if (isLayerLocked(ActiveLayer.getValue())) {
+            Base::Console().error("Cannot add geometry to a locked layer\n");
+            return -1;
+        }
         add = false;
         Types[i] = static_cast<int>(ExtType::Both);
     }
@@ -1022,6 +1027,11 @@ int SketchObject::addExternals(App::DocumentObject* Obj,
             }
             alreadyLinked = true;
             if (types[index] == static_cast<long>(ExtType::Intersection)) {
+                // The rebuild accepts new outputs of an existing link on a locked layer
+                if (isLayerLocked(ActiveLayer.getValue())) {
+                    Base::Console().error("Cannot add geometry to a locked layer\n");
+                    return -1;
+                }
                 types[index] = static_cast<long>(ExtType::Both);
                 ++changed;
             }
@@ -3723,6 +3733,11 @@ int SketchObject::addExternalInContext(
             return -1;
         }
         // Case where projections are already there when adding intersections.
+        // The rebuild accepts new outputs of an existing link on a locked layer, so refuse here.
+        if (isLayerLocked(ActiveLayer.getValue())) {
+            Base::Console().error("Cannot add geometry to a locked layer\n");
+            return -1;
+        }
         add = false;
         found->second = static_cast<long>(ExtType::Both);
     }
