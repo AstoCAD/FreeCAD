@@ -20,6 +20,7 @@
  ******************************************************************************/
 
 #include <cmath>
+#include <set>
 #include <vector>
 
 #include <App/Application.h>
@@ -196,8 +197,22 @@ void BomObject::addObjectChildrenToBom(
 
     size_t sub_i = 1;
 
+    // The Base of an array (Draft array) stays in the group, hidden. The array lists it
+    // with its count, so it is not a component of its own.
+    std::set<App::DocumentObject*> arrayBases;
+    for (auto* obj : objs) {
+        if (!obj) {
+            continue;
+        }
+        auto* baseProp = obj->getPropertyByName<App::PropertyLink>("Base");
+        if (baseProp && baseProp->getValue()
+            && obj->getPropertyByName<App::PropertyInteger>("Count")) {
+            arrayBases.insert(baseProp->getValue());
+        }
+    }
+
     for (auto* child : objs) {
-        if (!child) {
+        if (!child || arrayBases.count(child) > 0) {
             continue;
         }
 
@@ -279,10 +294,17 @@ void BomObject::addObjectChildrenToBom(
         if (isDraftArray) {
             App::DocumentObject* baseObj = baseProp->getValue();
             int arrayCount = countProp->getValue();
+            const bool baseMirrored = isObjMirrored(baseObj);
+            // List the part that a link Base stands for, as for the components above.
+            if (baseObj->isDerivedFrom<App::Link>()) {
+                if (auto* linked = baseObj->getLinkedObject()) {
+                    baseObj = linked;
+                }
+            }
 
             // Add the Base Object as a sub-component
             // We use sub_index + ".1" to represent it is inside the array
-            addObjectToBom(baseObj, row, sub_index + ".1", isObjMirrored(baseObj), arrayCount);
+            addObjectToBom(baseObj, row, sub_index + ".1", baseMirrored, arrayCount);
             row++;
         }
         else if ((child->isDerivedFrom<AssemblyObject>() && detailSubAssemblies.getValue())
