@@ -1396,8 +1396,10 @@ void SketchObject::alignExternalTypes()
 
     const auto& objs = ExternalGeometry.getValues();
     const auto& subs = ExternalGeometry.getSubValues();
-    if (objs.size() == previous.objs.size() || previous.objs.size() != previous.subs.size()) {
-        // Same count: the links keep their positions, e.g. an element renamed by its object
+    if (objs.size() >= previous.objs.size() || previous.objs.size() != previous.subs.size()) {
+        // Only removed links move the others. Same count: the links keep their positions, e.g.
+        // an element renamed by its object. More links: they are appended, and reading the types
+        // by position already gives the existing links their types.
         return;
     }
 
