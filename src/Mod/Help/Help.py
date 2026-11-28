@@ -55,6 +55,7 @@ Defaults are to open the wiki in the desktop browser
 
 import os
 import re
+import http.client
 import urllib.request
 import urllib.error
 import FreeCAD
@@ -180,7 +181,9 @@ def location_url(url_localized: str, url_english: str) -> tuple:
                 return (url_localized, pagename_match.group(1))
             else:
                 return (url_localized, "")
-    except (urllib.error.URLError, TimeoutError):
+    except (OSError, http.client.HTTPException):
+        # OSError covers URLError, TimeoutError and ConnectionError; urllib does not wrap
+        # the errors of reading the response, such as RemoteDisconnected or BadStatusLine
         return (url_english, "")
 
 
