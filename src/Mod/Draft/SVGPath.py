@@ -663,8 +663,11 @@ class SvgPathParser:
         _arg = "(" + _num + _exp + ")"
         self.commands = pathcommandsre.findall(" ".join(data["d"]))
         self.argsre = re.compile(_arg, re.DOTALL)
-        # Arc flags are a single "0" or "1" that needs no separator.
-        self.arcflagre = re.compile("[\\s,]*([01])(?![.eE])")
+        # Arc flags are a single "0" or "1" that needs no separator. A
+        # non-standard flag written as "1.0" is read whole, but only when
+        # no digit, dot or exponent follows its zeros: in "1.5" the flag
+        # is "1", followed by the number ".5".
+        self.arcflagre = re.compile("[\\s,]*([01])(?:\\.0*(?![0-9.eE]))?(?![eE])")
         self.data = data
         self.paths = []
         self.shapes = []
@@ -718,8 +721,9 @@ class SvgPathParser:
         The large-arc and sweep flags of each arc (its 4th and 5th
         argument) are read as a single character, as the SVG path grammar
         defines them, so that compact data like "5 5 0 0110 0" is split
-        into 5, 5, 0, 0, 1, 10, 0. A flag written as a number ("1.0")
-        is still read as that number.
+        into 5, 5, 0, 0, 1, 10, 0, and ".5.5 0 01.5.5" into .5, .5, 0,
+        0, 1, .5, .5. A flag written as a number ("1.0") is still read
+        as that number.
         """
         args = []
         pos = 0

@@ -217,6 +217,22 @@ class DraftSVGImportRegression(test_base.DraftTestCaseDoc):
                 arcs = [args for cmd, args in parser.commands if cmd in "Aa"]
                 self.assertEqual(parser.arc_args(arcs[0]), expected[name])
 
+    def test_read_svg_path_arc_flag_before_dot_number(self):
+        """A flag followed by a number with a leading dot ("01.5") is one flag."""
+        import SVGPath
+
+        parser = SVGPath.SvgPathParser({"d": ["M0 0a.5.5 0 01.5.5"]}, "dot")
+        arcs = [args for cmd, args in parser.commands if cmd in "Aa"]
+        self.assertEqual(parser.arc_args(arcs[0]), [0.5, 0.5, 0, 0, 1, 0.5, 0.5])
+
+        parser = SVGPath.SvgPathParser({"d": ["M0 0a.25.25 0 01.5 0"]}, "half")
+        arcs = [args for cmd, args in parser.commands if cmd in "Aa"]
+        self.assertEqual(parser.arc_args(arcs[0]), [0.25, 0.25, 0, 0, 1, 0.5, 0])
+        parser.parse()
+        edges = [e for edges in parser.shapes for e in edges]
+        self.assertEqual(len(edges), 1)
+        self.assertAlmostEqual(edges[0].Length, 0.25 * math.pi, places=6)
+
     def test_read_svg_transform_compact_numbers(self):
         """Transform arguments without separators ("translate(20-30)") are parsed."""
         results = {}
