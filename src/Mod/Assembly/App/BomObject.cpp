@@ -35,6 +35,7 @@
 #include <Base/Placement.h>
 #include <Base/Rotation.h>
 #include <Base/Tools.h>
+#include <Base/Vector3D.h>
 #include <Base/Interpreter.h>
 #include <QObject>
 
@@ -50,6 +51,23 @@
 
 
 using namespace Assembly;
+
+namespace
+{
+
+// The orientation of a link scale: -1 if it mirrors, 1 if not, 0 if it is degenerate.
+// Compose signs rather than magnitudes so extreme scales cannot overflow or underflow
+// the mirror test.
+int scaleOrientation(const Base::Vector3d& scale)
+{
+    if (scale.x == 0.0 || scale.y == 0.0 || scale.z == 0.0 || std::isnan(scale.x)
+        || std::isnan(scale.y) || std::isnan(scale.z)) {
+        return 0;
+    }
+    return ((scale.x < 0.0) ^ (scale.y < 0.0) ^ (scale.z < 0.0)) ? -1 : 1;
+}
+
+}  // namespace
 
 // ================================ Assembly Object ============================
 
@@ -211,6 +229,16 @@ void BomObject::addObjectChildrenToBom(
         }
     }
 
+    // The objects to list, with their mirror state and quantity. A link array whose
+    // elements are mirrored one by one gives one occurrence per mirror state.
+    struct BomOccurrence
+    {
+        App::DocumentObject* object;
+        bool isMirrored;
+        int quantity;
+    };
+    std::vector<BomOccurrence> occurrences;
+
     for (auto* child : objs) {
         if (!child || arrayBases.count(child) > 0) {
             continue;
@@ -218,6 +246,7 @@ void BomObject::addObjectChildrenToBom(
 
         bool isMirrored = isObjMirrored(child);
         int quantity = 1;
+        int mirroredQuantity = 0;
 
         if (auto* asmLink = freecad_cast<AssemblyLink*>(child)) {
             child = asmLink->getLinkedAssembly();
@@ -231,15 +260,37 @@ void BomObject::addObjectChildrenToBom(
             // occurrences of the linked object. Suppressed elements are not counted.
             // getLinkedObject() returns the array itself, so ask for the true linked object.
             if (link->ElementCount.getValue() > 0) {
-                quantity = link->ElementCount.getValue();
-                for (auto* element : link->ElementList.getValues()) {
-                    if (isSuppressedLinkElement(element)) {
-                        --quantity;
+                // Each element is mirrored by its own scale composed with the array's: the
+                // element's ScaleVector when the elements are shown, else its ScaleList entry.
+                const auto& elements = link->ElementList.getValues();
+                const auto& scales = link->ScaleList.getValues();
+                const int arrayOrientation = scaleOrientation(link->getScaleVector());
+                quantity = 0;
+                for (int i = 0; i < link->ElementCount.getValue(); ++i) {
+                    bool elementMirrored = false;
+                    if (static_cast<size_t>(i) < elements.size()) {
+                        if (isSuppressedLinkElement(elements[i])) {
+                            continue;
+                        }
+                        elementMirrored = isObjMirrored(elements[i]);
+                    }
+                    else {
+                        const Base::Vector3d scale = static_cast<size_t>(i) < scales.size()
+                            ? scales[i]
+                            : Base::Vector3d(1.0, 1.0, 1.0);
+                        elementMirrored = scaleOrientation(scale) * arrayOrientation < 0;
+                    }
+                    if (elementMirrored) {
+                        ++mirroredQuantity;
+                    }
+                    else {
+                        ++quantity;
                     }
                 }
-                if (quantity <= 0) {
+                if (quantity <= 0 && mirroredQuantity <= 0) {
                     continue;
                 }
+                isMirrored = false;
                 child = link->getTrueLinkedObject(true);
             }
             else {
@@ -250,6 +301,15 @@ void BomObject::addObjectChildrenToBom(
             }
         }
 
+        if (quantity > 0) {
+            occurrences.push_back({child, isMirrored, quantity});
+        }
+        if (mirroredQuantity > 0) {
+            occurrences.push_back({child, true, mirroredQuantity});
+        }
+    }
+
+    for (const auto& [child, isMirrored, quantity] : occurrences) {
         // Draft Array Detection
         auto* baseProp = child->getPropertyByName<App::PropertyLink>("Base");
         auto* countProp = child->getPropertyByName<App::PropertyInteger>("Count");
@@ -319,15 +379,9 @@ void BomObject::addObjectChildrenToBom(
 
 bool BomObject::isObjMirrored(App::DocumentObject* obj)
 {
-    // Use the same scale vector as the link transform. Compose signs rather than
-    // magnitudes so extreme scales cannot overflow or underflow the mirror test.
+    // Use the same scale vector as the link transform.
     const auto orientation = [](const App::LinkBaseExtension& link) {
-        const auto scale = link.getScaleVector();
-        if (scale.x == 0.0 || scale.y == 0.0 || scale.z == 0.0
-            || std::isnan(scale.x) || std::isnan(scale.y) || std::isnan(scale.z)) {
-            return 0;
-        }
-        return ((scale.x < 0.0) ^ (scale.y < 0.0) ^ (scale.z < 0.0)) ? -1 : 1;
+        return scaleOrientation(link.getScaleVector());
     };
 
     int accumulatedOrientation = 1;
