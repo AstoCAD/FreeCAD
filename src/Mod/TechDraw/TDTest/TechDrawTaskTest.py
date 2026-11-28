@@ -116,6 +116,43 @@ class TechDrawTaskTest(unittest.TestCase):
                 FreeCADGui.runCommand(command)
                 self.assertFalse(view.LockPosition)
 
+    def testLockSkipsLeadersAndDimensions(self):
+        """The view lock command leaves the hidden lock of leaders and dimensions alone."""
+        FreeCADGui.activateWorkbench("TechDrawWorkbench")
+        self.doc.UndoMode = 1
+        page = createPageWithSVGTemplate(self.doc)
+        part_view = self.doc.addObject("TechDraw::DrawViewPart", "PartView")
+        page.addView(part_view)
+        leader = self.doc.addObject("TechDraw::DrawLeaderLine", "Leader")
+        page.addView(leader)
+        dimension = self.doc.addObject("TechDraw::DrawViewDimension", "Dimension")
+        command = "TechDraw_ExtensionLockUnlockView"
+        self.addCleanup(FreeCADGui.Selection.clearSelection)
+        self.assertTrue(leader.LockPosition)
+        self.assertFalse(dimension.LockPosition)
+
+        # Mixed selection: only the part view is toggled.
+        FreeCADGui.Selection.clearSelection()
+        for obj in (part_view, leader, dimension):
+            FreeCADGui.Selection.addSelection(self.doc.Name, obj.Name)
+        part_view.LockPosition = False
+        self.doc.clearUndos()
+        FreeCADGui.runCommand(command)
+        self.assertTrue(part_view.LockPosition)
+        self.assertTrue(leader.LockPosition)
+        self.assertFalse(dimension.LockPosition)
+
+        # Only leaders and dimensions: nothing changes and no transaction is booked.
+        FreeCADGui.Selection.clearSelection()
+        for obj in (leader, dimension):
+            FreeCADGui.Selection.addSelection(self.doc.Name, obj.Name)
+        self.doc.clearUndos()
+        FreeCADGui.runCommand(command)
+        self.assertTrue(leader.LockPosition)
+        self.assertFalse(dimension.LockPosition)
+        self.assertEqual(self.doc.UndoNames, [])
+        self.assertFalse(self.doc.HasPendingTransaction)
+
     def testTemplateFieldMouseButtons(self):
         """Navigation buttons do not open the template field editor."""
         import TechDrawGui
