@@ -398,6 +398,9 @@ void AssemblyLink::synchronizeComponents()
 
     float currentScale = Scale.getValue();
     bool shouldScale = std::abs(currentScale - 1.0f) > Precision::Confusion();
+    // The link arrays whose elements stand for elements of the linked assembly. The
+    // elements carry the scale, see "Propagate Scale to children" below.
+    std::set<App::DocumentObject*> arraysWithScaledElements;
 
     // Filter out child objects from Part-workbench features to get only top-level components.
     // An object is considered a child if it's referenced by another object's 'Base', 'Tool',
@@ -482,6 +485,7 @@ void AssemblyLink::synchronizeComponents()
                                 continue;
                             }
                             objLinkMap[srcElements[i]] = newElements[i];
+                            arraysWithScaledElements.insert(link2);
                         }
                         break;
                     }
@@ -557,6 +561,7 @@ void AssemblyLink::synchronizeComponents()
                         }
                     }
                     objLinkMap[srcObj] = newObj;
+                    arraysWithScaledElements.insert(newLink);
                 }
 
                 link = newLink;
@@ -625,9 +630,13 @@ void AssemblyLink::synchronizeComponents()
 
         if (auto propScaleLink = dynamic_cast<App::PropertyFloat*>(linkObj->getPropertyByName("Scale"))) {
             float linkScale = propScaleLink->getValue();
+            // App::Link applies the scale of a link array on top of the placement and scale
+            // of each element. The elements are scaled (and their positions too), so the
+            // array keeps scale 1, or its elements would be scaled twice.
+            float targetScale = arraysWithScaledElements.count(linkObj) ? 1.0f : currentScale;
 
-            if (currentScale != linkScale) {
-                propScaleLink->setValue(currentScale);
+            if (targetScale != linkScale) {
+                propScaleLink->setValue(targetScale);
             }
         }
     }

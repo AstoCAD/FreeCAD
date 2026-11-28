@@ -1017,6 +1017,36 @@ class TestCore(AssemblyTestBase):
         self.doc.recompute()
         self.assertFalse(local_array.ElementList[1].Suppressed)
 
+    def test_mirrored_assembly_link_mirrors_link_array_elements(self):
+        """In an assembly link with Scale -1, the elements of a link array were mirrored
+        twice (by their own scale and by the scale of the array): they kept their handedness
+        and their original positions while plain links were mirrored."""
+        source = self.doc.addObject("Part::Box", "ArraySource")
+        array = self.assembly.newObject("App::Link", "Array")
+        array.LinkedObject = source
+        array.ElementCount = 2
+        array.ElementList[1].Placement = App.Placement(App.Vector(30, 0, 0), App.Rotation())
+        single = self.assembly.newObject("App::Link", "Single")
+        single.LinkedObject = source
+        single.Placement = App.Placement(App.Vector(30, 0, 0), App.Rotation())
+        parent = self.doc.addObject("Assembly::AssemblyObject", "ParentAssembly")
+        instance = parent.newObject("Assembly::AssemblyLink", "Instance")
+        instance.LinkedObject = self.assembly
+        self.doc.recompute()
+        instance.Scale = -1
+        self.doc.recompute()
+
+        links = [obj for obj in instance.Group if obj.TypeId == "App::Link"]
+        local_array = next(obj for obj in links if obj.ElementCount == 2)
+        local_single = next(obj for obj in links if obj.ElementCount == 0)
+        element = Part.getShape(instance, local_array.Name + ".1.").BoundBox
+        plain = Part.getShape(instance, local_single.Name + ".").BoundBox
+        # the box (0..10) at x = 30, mirrored through the origin of the assembly link
+        self.assertAlmostEqual(plain.XMin, -40, delta=1e-6)
+        self.assertAlmostEqual(plain.ZMax, 0, delta=1e-6)
+        for attr in ("XMin", "XMax", "YMin", "YMax", "ZMin", "ZMax"):
+            self.assertAlmostEqual(getattr(element, attr), getattr(plain, attr), delta=1e-6, msg=attr)
+
     def test_flexible_assembly_link_places_new_component(self):
         """A placed part moved into a sub-assembly that is used as a flexible sub-assembly
         starts at its position in the sub-assembly, not at the origin. (The link is created
