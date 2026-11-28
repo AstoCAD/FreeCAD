@@ -1821,7 +1821,8 @@ PyObject* TopoShapePy::makeParallelProjection(PyObject* args) const
     try {
         const TopoDS_Shape& shape = this->getTopoShapePtr()->getShape();
         const TopoDS_Shape& wire = static_cast<TopoShapePy*>(pShape)->getTopoShapePtr()->getShape();
-        Base::Vector3d vec = Py::Vector(pDir, false).toVector();
+        Base::Vector3d vec
+            = checkFinite(Py::Vector(pDir, false).toVector(), "Projection direction");
         BRepProj_Projection proj(wire, shape, gp_Dir(vec.x, vec.y, vec.z));
         TopoDS_Shape projected = proj.Shape();
         return new TopoShapePy(new TopoShape(projected));
