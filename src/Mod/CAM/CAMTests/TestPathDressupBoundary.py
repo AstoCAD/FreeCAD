@@ -74,6 +74,20 @@ class TestDressupBoundaryArray(PathTestUtils.PathTestBase):
         self.assertRoughly(pb.safeHeight, self.profile2.SafeHeight.Value)
         self.assertRoughly(pb.clearanceHeight, self.profile2.ClearanceHeight.Value)
 
+    def test01_array_heights(self):
+        """The heights the Boundary command checks are found for an Array (#11180)."""
+        array = self._array([self.profile, self.profile2])
+        for prop in ("SafeHeight", "ClearanceHeight"):
+            self.assertRoughly(
+                PathDressupBoundary.opHeight(array, prop), getattr(self.profile, prop).Value
+            )
+            self.assertRoughly(
+                PathDressupBoundary.opHeight(self.profile, prop), getattr(self.profile, prop).Value
+            )
+        # an Array without bases has none
+        empty = self._array([])
+        self.assertIsNone(PathDressupBoundary.opHeight(empty, "SafeHeight"))
+
 
 class TestDressupBoundaryDrill(PathTestUtils.PathTestBase):
     """The Boundary dressup keeps the drill cycles whose holes it contains."""
