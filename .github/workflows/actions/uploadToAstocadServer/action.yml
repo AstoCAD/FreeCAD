@@ -63,12 +63,20 @@ runs:
 
           write_sha256 AstoCAD_*.AppImage AstoCAD_*.flatpak
 
+          # The Flatpak step may fail without holding back the AppImage: its pattern is
+          # passed to mput only when it matches, as mput fails on a pattern without a file.
+          # A missing AppImage still fails the upload.
+          images="AstoCAD_*.AppImage"
+          if compgen -G "AstoCAD_*.flatpak" > /dev/null; then
+            images+=" AstoCAD_*.flatpak"
+          fi
+
           lftp -e "
           set ssl:verify-certificate no;
           open $FTP_HOST;
           user $FTP_USER $FTP_PASSWORD;
           cd /www/builds/;
-          mput AstoCAD_*.AppImage AstoCAD_*.flatpak;
+          mput $images;
           bye
           "
 
