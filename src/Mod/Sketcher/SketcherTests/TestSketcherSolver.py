@@ -2012,6 +2012,44 @@ class TestSketcherSolver(unittest.TestCase):
         # the remaining link is still an intersection after the rebuild
         self.assertEqual(len(sketch.ExternalGeo), 3)
 
+    def testRemovedLinkedObjectKeepsLinkTypes(self):
+        """ExternalTypes follows ExternalGeometry when a linked object is deleted"""
+        box1 = self.Doc.addObject("Part::Box", "BoxRemovedTypes1")
+        box1.Placement.Base = FreeCAD.Vector(0, 0, -5)
+        box2 = self.Doc.addObject("Part::Box", "BoxRemovedTypes2")
+        box2.Placement.Base = FreeCAD.Vector(20, 0, -5)
+        sketch = self.Doc.addObject("Sketcher::SketchObject", "SketchRemovedTypes")
+        self.Doc.recompute()
+        sketch.addExternal(box1.Name, "Edge2", False, False)  # projection
+        sketch.addExternal(box2.Name, "Face1", False, True)  # intersection
+        self.Doc.recompute()
+        self.assertEqual(list(sketch.ExternalTypes), [0, 1])
+        self.Doc.removeObject(box1.Name)
+        links = [(obj.Name, sub) for obj, subs in sketch.ExternalGeometry for sub in subs]
+        self.assertEqual(links, [("BoxRemovedTypes2", "Face1")])
+        self.assertEqual(list(sketch.ExternalTypes), [1])
+        self.Doc.recompute()
+        self.assertEqual(list(sketch.ExternalTypes), [1])
+
+    def testDroppedLinkKeepsLinkTypes(self):
+        """ExternalTypes follows ExternalGeometry when the rebuild drops a link"""
+        box1 = self.Doc.addObject("Part::Box", "BoxDroppedTypes1")
+        box1.Placement.Base = FreeCAD.Vector(0, 0, -5)
+        box2 = self.Doc.addObject("Part::Box", "BoxDroppedTypes2")
+        box2.Placement.Base = FreeCAD.Vector(20, 0, -5)
+        sketch = self.Doc.addObject("Sketcher::SketchObject", "SketchDroppedTypes")
+        self.Doc.recompute()
+        sketch.addExternal(box1.Name, "Face1", False, True)  # intersection
+        sketch.addExternal(box2.Name, "Edge2", False, False)  # projection
+        self.Doc.recompute()
+        self.assertEqual(list(sketch.ExternalTypes), [1, 0])
+        # the face no longer crosses the sketch plane: its intersection is empty
+        box1.Placement.Base = FreeCAD.Vector(0, 0, 20)
+        self.Doc.recompute()
+        links = [(obj.Name, sub) for obj, subs in sketch.ExternalGeometry for sub in subs]
+        self.assertEqual(links, [("BoxDroppedTypes2", "Edge2")])
+        self.assertEqual(list(sketch.ExternalTypes), [0])
+
     def testSetDatumErrorMessages(self):
         # https://github.com/FreeCAD/FreeCAD/issues/26506
         sketch = self.Doc.addObject("Sketcher::SketchObject", "SetDatumMessages")
