@@ -280,6 +280,16 @@ class RegressionTests(unittest.TestCase):
         self.assertGreater(len(points), 0)
         self.assertGreater(len(facets), 0)
 
+    def test_get_faces_nan_accuracy_raises(self):
+        "ComplexGeoData.getFaces(nan) on a Part shape never returned on curved faces"
+        sphere = Part.makeSphere(1)
+        # the generic ComplexGeoData binding reports any C++ error as RuntimeError
+        with self.assertRaises(RuntimeError):
+            sphere.getFaces(float("nan"))
+        points, facets = sphere.getFaces(0.1)
+        self.assertGreater(len(points), 0)
+        self.assertGreater(len(facets), 0)
+
     def test_perspective_projection_non_finite_centre_raises(self):
         "TopoShape.makePerspectiveProjection() crashed for a NaN or infinite centre"
         box = Part.makeBox(1, 2, 3)
