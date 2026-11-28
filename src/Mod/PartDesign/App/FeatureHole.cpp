@@ -1261,7 +1261,7 @@ double Hole::getThreadProfileAngle()
     return 90 - 1.79;
 }
 
-void Hole::findClosestDesignation()
+void Hole::findClosestDesignation(double threadDiameter)
 {
     int threadType = ThreadType.getValue();
     const int numTypes = static_cast<int>(std::size(threadDescription));
@@ -1270,7 +1270,7 @@ void Hole::findClosestDesignation()
         throw Base::IndexError(QT_TRANSLATE_NOOP("Exception", "Thread type is invalid"));
     }
 
-    double diameter = ThreadDiameter.getValue();
+    double diameter = threadDiameter;
     if (diameter == 0.0) {
         diameter = Diameter.getValue();
     }
@@ -1328,9 +1328,23 @@ void Hole::onChanged(const App::Property* prop)
 
         if (ThreadType.isValid()) {
             type = ThreadType.getValueAsString();
+
+            // Setting the designations of the new type notifies ThreadSize, which writes
+            // the diameter of the entry it then points at into ThreadDiameter. When the new
+            // type does not have the old designation, that entry is the first one of the
+            // list, so the closest designation is searched for the diameter the hole had.
+            // A designation that the new type has too is kept. So is the size of a document
+            // being restored: its ThreadSize is read before ThreadType and is authoritative.
+            const bool hadDesignation = !isRestoring() && ThreadSize.isValid();
+            const std::string previousSize = hadDesignation ? ThreadSize.getValueAsString() : "";
+            const double previousThreadDiameter = ThreadDiameter.getValue();
             ThreadSize.setEnums(getThreadDesignations(ThreadType.getValue()));
             if (type != "None") {
-                findClosestDesignation();
+                const bool sizeLost = hadDesignation
+                    && previousSize != ThreadSize.getValueAsString();
+                findClosestDesignation(
+                    sizeLost ? previousThreadDiameter : ThreadDiameter.getValue()
+                );
             }
         }
 
