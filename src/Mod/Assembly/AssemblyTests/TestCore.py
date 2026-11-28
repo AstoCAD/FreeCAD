@@ -1072,6 +1072,33 @@ class TestCore(AssemblyTestBase):
             local[added].Placement.isSame(added.Placement, 1e-9), str(local[added].Placement)
         )
 
+    def test_flexible_assembly_link_places_new_rigid_sub_assembly(self):
+        """A rigid sub-assembly added to a sub-assembly that is used as a flexible
+        sub-assembly is one component of the parent assembly: it starts at its position in
+        the sub-assembly, not at the origin, like a part does."""
+        self.assembly.newObject("Part::Box", "First")
+        inner = self.doc.addObject("Assembly::AssemblyObject", "Inner")
+        inner.newObject("Part::Box", "InnerBox")
+        parent = self.doc.addObject("Assembly::AssemblyObject", "ParentAssembly")
+        instance = parent.newObject("Assembly::AssemblyLink", "Instance")
+        instance.LinkedObject = self.assembly
+        self.doc.recompute()
+        instance.Rigid = False
+        self.doc.recompute()
+
+        added = self.doc.addObject("Assembly::AssemblyLink", "Added")
+        added.LinkedObject = inner
+        added.Placement = App.Placement(App.Vector(100, 0, 0), App.Rotation(0, 0, 30))
+        self.assembly.addObject(added)
+        self.doc.recompute()
+
+        local = next(
+            obj
+            for obj in instance.Group
+            if obj.TypeId == "Assembly::AssemblyLink" and obj.LinkedObject == added
+        )
+        self.assertTrue(added.Placement.isSame(local.Placement, 1e-9), str(local.Placement))
+
     def test_assembly_link_scale_change_is_notified_and_undone(self):
         """A change of the Scale of an assembly link was not reported to the document
         observers, and undo synchronized the components again while it restored them."""

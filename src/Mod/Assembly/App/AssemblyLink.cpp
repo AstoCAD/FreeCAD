@@ -402,6 +402,22 @@ void AssemblyLink::synchronizeComponents()
     // elements carry the scale, see "Propagate Scale to children" below.
     std::set<App::DocumentObject*> arraysWithScaledElements;
 
+    // A rigid link synchronizes every placement below. A flexible link leaves the placements
+    // of its components to the parent assembly, but a component it gains starts where it is
+    // in the sub-assembly, like the elements of a link array, not at the origin.
+    auto placeNewComponent = [&](App::DocumentObject* source, App::DocumentObject* local) {
+        if (isRigid()) {
+            return;
+        }
+        syncPlacements(source, local);
+        auto* propPlc = local->getPlacementProperty();
+        if (shouldScale && propPlc) {
+            Base::Placement plc = propPlc->getValue();
+            plc.setPosition(plc.getPosition() * currentScale);
+            propPlc->setValue(plc);
+        }
+    };
+
     // Filter out child objects from Part-workbench features to get only top-level components.
     // An object is considered a child if it's referenced by another object's 'Base', 'Tool',
     // or 'Shapes' property within the same group.
@@ -519,6 +535,11 @@ void AssemblyLink::synchronizeComponents()
                 subAsmLink->Label.setValue(obj->Label.getValue());
                 addObject(subAsmLink);
                 link = subAsmLink;
+                // A rigid sub-assembly is one component of the parent assembly. A flexible
+                // one is not: its own components are, and it places them itself.
+                if (asmLink->isRigid()) {
+                    placeNewComponent(obj, subAsmLink);
+                }
             }
             else if (obj->isDerivedFrom<App::Link>() && obj->isLinkGroup()) {
                 auto* srcLink = static_cast<App::Link*>(obj);
@@ -573,21 +594,7 @@ void AssemblyLink::synchronizeComponents()
                 newLink->Label.setValue(obj->Label.getValue());
                 addObject(newLink);
                 link = newLink;
-
-                // A rigid link synchronizes every placement below. A flexible link leaves
-                // the placements of its components to the parent assembly, but a component
-                // it gains starts where it is in the sub-assembly, like the elements of a
-                // link array above, not at the origin.
-                if (!isRigid()) {
-                    syncPlacements(obj, newLink);
-                    auto* propPlc =
-                        static_cast<App::DocumentObject*>(newLink)->getPlacementProperty();
-                    if (shouldScale && propPlc) {
-                        Base::Placement plc = propPlc->getValue();
-                        plc.setPosition(plc.getPosition() * currentScale);
-                        propPlc->setValue(plc);
-                    }
-                }
+                placeNewComponent(obj, newLink);
             }
         }
 
