@@ -3320,6 +3320,30 @@ class SpreadsheetCases(unittest.TestCase):
         finally:
             FreeCAD.closeDocument(doc.Name)
 
+    def testExportXLSXReferenceToEmptyCell(self):
+        """A single reference to an empty cell is an error in FreeCAD, while Excel
+        reads 0: such a formula is exported as its value. Empty cells of a range
+        are skipped by both, so the formula is kept"""
+        import zipfile
+        import importXLSX
+
+        sheet = self.doc.addObject("Spreadsheet::Sheet", "EmptyRefs")
+        sheet.set("B1", "=A1+1")
+        sheet.set("A2", "2")
+        sheet.set("B2", "=sum(A2:A3)+1")
+        sheet.set("B3", "=sum(C3;2)")
+        self.doc.recompute()
+
+        filename = os.path.join(self.TempPath, "SpreadsheetEmptyRefs.xlsx")
+        importXLSX.export([sheet], filename)
+        with zipfile.ZipFile(filename) as z:
+            worksheet = z.read("xl/worksheets/sheet1.xml").decode("utf-8")
+        self.assertNotIn("<f>A1+1</f>", worksheet)
+        self.assertIn('<c r="B1" t="inlineStr">', worksheet)
+        self.assertNotIn("<f>SUM(C3,2)</f>", worksheet)
+        self.assertIn('<c r="B3" t="inlineStr">', worksheet)
+        self.assertIn("<f>SUM(A2:A3)+1</f>", worksheet)
+
     def testImportXLSXDefinedNamesOtherThanCells(self):
         """Defined names that are not one cell (print area, filter, ranges,
         rows, constants, other workbooks) or not valid aliases are skipped,
