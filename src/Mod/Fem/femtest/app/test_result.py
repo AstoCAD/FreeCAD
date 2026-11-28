@@ -481,6 +481,46 @@ class TestResult(unittest.TestCase):
         self.assertIsNone(self.document.getObject("ResultMesh"))
 
     # ********************************************************************************************
+    def test_vtk_result_read_into_named_object(self):
+        # Fem.readResult(file, name) used the active object instead of the named result object:
+        # it read nothing when another object was active and crashed when no object was active
+        if "BUILD_FEM_VTK" not in FreeCAD.__cmake__:
+            self.skipTest("FEM was built without VTK")
+        import Fem
+
+        tmp = testtools.get_fem_test_tmp_dir("result_vtk_named_object")
+        mesh = Fem.FemMesh()
+        for i, p in enumerate([(0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1)], 1):
+            mesh.addNode(*p, i)
+        mesh.addVolume([1, 2, 3, 4], 1)
+        mesh_obj = self.document.addObject("Fem::FemMeshObject", "Mesh")
+        mesh_obj.FemMesh = mesh
+        result = self.document.addObject("Fem::FemResultObject", "Result")
+        result.Mesh = mesh_obj
+        vtu = join(tmp, "result.vtu")
+        Fem.writeResult(vtu, result)
+
+        # another object is active: the named result gets the mesh read
+        other = self.document.addObject("App::FeaturePython", "Other")
+        Fem.readResult(vtu, result.Name)
+        first = self.document.getObject("ResultMesh")
+        self.assertIsNotNone(first)
+        self.assertEqual(result.Mesh.Name, first.Name)
+        self.assertEqual(result.Mesh.FemMesh.NodeCount, 4)
+
+        # no object is active
+        temp = self.document.addObject("App::FeaturePython", "Temp")
+        self.document.removeObject(temp.Name)
+        Fem.readResult(vtu, result.Name)
+        self.assertNotIn(result.Mesh.Name, (mesh_obj.Name, first.Name))
+        self.assertEqual(result.Mesh.FemMesh.NodeCount, 4)
+
+        # an object that is not a result reads nothing
+        count = len(self.document.Objects)
+        Fem.readResult(vtu, other.Name)
+        self.assertEqual(len(self.document.Objects), count)
+
+    # ********************************************************************************************
     def test_result_files_non_ascii_path(self):
         # The frd converter and the pvd reader opened the file with a narrow std::ifstream, which
         # on Windows does not take the UTF-8 path: in a folder with non-ASCII characters the frd
