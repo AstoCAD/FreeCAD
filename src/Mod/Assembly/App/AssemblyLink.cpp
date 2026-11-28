@@ -135,7 +135,11 @@ void AssemblyLink::onChanged(const App::Property* prop)
     }
 
     if (prop == &Scale) {
-        updateContents();
+        // Undo/redo already restores the placements and scales of the components.
+        if (!getDocument()->isPerformingTransaction()) {
+            updateContents();
+        }
+        App::Part::onChanged(prop);
         return;
     }
 

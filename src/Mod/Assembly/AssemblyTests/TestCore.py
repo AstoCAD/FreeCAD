@@ -1042,6 +1042,44 @@ class TestCore(AssemblyTestBase):
             local[added].Placement.isSame(added.Placement, 1e-9), str(local[added].Placement)
         )
 
+    def test_assembly_link_scale_change_is_notified_and_undone(self):
+        """A change of the Scale of an assembly link was not reported to the document
+        observers, and undo synchronized the components again while it restored them."""
+        box = self.assembly.newObject("Part::Box", "Box")
+        box.Placement = App.Placement(App.Vector(30, 0, 0), App.Rotation())
+        parent = self.doc.addObject("Assembly::AssemblyObject", "ParentAssembly")
+        instance = parent.newObject("Assembly::AssemblyLink", "Instance")
+        instance.LinkedObject = self.assembly
+        self.doc.recompute()
+        local = next(obj for obj in instance.Group if obj.TypeId == "App::Link")
+        self.doc.UndoMode = 1
+
+        changes = []
+
+        class Observer:
+            def slotChangedObject(self, obj, prop):
+                changes.append((obj.Name, prop))
+
+        observer = Observer()
+        App.addDocumentObserver(observer)
+        try:
+            self.doc.openTransaction("Mirror")
+            instance.Scale = -1
+            self.doc.commitTransaction()
+        finally:
+            App.removeDocumentObserver(observer)
+        self.doc.recompute()
+
+        self.assertIn((instance.Name, "Scale"), changes)
+        self.assertEqual(local.Scale, -1)
+        self.assertTrue(local.Placement.Base.isEqual(App.Vector(-30, 0, 0), 1e-9))
+
+        self.doc.undo()
+        self.doc.recompute()
+        self.assertEqual(instance.Scale, 1)
+        self.assertEqual(local.Scale, 1)
+        self.assertTrue(local.Placement.isSame(box.Placement, 1e-9), str(local.Placement))
+
     def test_assembly_link_rejects_cyclic_link(self):
         """An assembly link to an object that depends on it (its own parent assembly, or a
         link back to itself) used to crash on recompute or hang forever."""
