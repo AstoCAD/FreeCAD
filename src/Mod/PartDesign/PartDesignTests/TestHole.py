@@ -255,6 +255,53 @@ class TestHole(unittest.TestCase):
         self.Hole.ThreadType = "ISOMetricProfile"
         self.assertEqual(self.Hole.ThreadSize, "M1x0.25")
 
+    def testThreadSizeFollowsDiameterOnThreadTypeChange(self):
+        """Another thread type takes the size closest to the diameter the hole had"""
+        self.Hole.Threaded = True
+        self.Hole.ThreadType = "ISOMetricProfile"
+        self.Hole.ThreadSize = "M20x2.5"
+        self.Hole.ThreadType = "ISOMetricFineProfile"
+        self.assertTrue(self.Hole.ThreadSize.startswith("M20x"), msg=self.Hole.ThreadSize)
+        self.assertAlmostEqual(self.Hole.ThreadDiameter.Value, 20.0)
+
+        self.Hole.ThreadType = "UNC"
+        self.Hole.ThreadSize = "1/4"
+        self.Hole.ThreadType = "ISOMetricProfile"
+        self.assertEqual(self.Hole.ThreadSize, "M6x1.0")
+
+        # a designation that the new type has too is kept
+        self.Hole.ThreadType = "UNC"
+        self.Hole.ThreadSize = "1/4"
+        self.Hole.ThreadType = "UNF"
+        self.assertEqual(self.Hole.ThreadSize, "1/4")
+
+    def testThreadSizeKeptOnReload(self):
+        """The first and a later thread size both survive saving and reopening"""
+        doc = FreeCAD.newDocument("PartDesignTestHoleSize")
+        name = doc.Name
+        try:
+            saved = []
+            for threadType in ("ISOMetricProfile", "ISOMetricFineProfile", "UNC"):
+                for index in (0, 7):
+                    hole = doc.addObject("PartDesign::Hole", "SizeHole")
+                    hole.ThreadType = threadType
+                    hole.ThreadSize = index
+                    saved.append((hole.Name, hole.ThreadSize, hole.ThreadDiameter.Value))
+            with tempfile.TemporaryDirectory() as tmp:
+                path = os.path.join(tmp, "PartDesignTestHoleSize.FCStd")
+                doc.saveAs(path)
+                FreeCAD.closeDocument(name)
+                doc = FreeCAD.openDocument(path)
+                name = doc.Name
+                for holeName, size, diameter in saved:
+                    hole = doc.getObject(holeName)
+                    msg = f"{hole.ThreadType} {size}"
+                    self.assertEqual(hole.ThreadSize, size, msg=msg)
+                    self.assertAlmostEqual(hole.ThreadDiameter.Value, diameter, msg=msg)
+        finally:
+            if name in FreeCAD.listDocuments():
+                FreeCAD.closeDocument(name)
+
     def testMetricThreadDiameterMatchesDesignation(self):
         """Every metric thread size has the major diameter its name states"""
         self.Hole.Threaded = True
