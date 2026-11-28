@@ -68,6 +68,21 @@ class TestInspectionFeature(unittest.TestCase):
         for dist in insp.Distances:
             self.assertAlmostEqual(dist, d, places=3)
 
+    def test_nominal_mesh_with_huge_coordinates(self):
+        """A facet with a huge coordinate used to be written outside the nominal mesh grid."""
+        mesh = self.doc.addObject("Mesh::Feature", "Mesh")
+        # one grid cell along Z: the float rounding gives the cell count as index of 3e31
+        mesh.Mesh = Mesh.Mesh([[(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 0.0, 3.0e31)]])
+        pts = self.doc.addObject("Points::Feature", "Points")
+        pts.Points = Points.Points([App.Vector(0.1, 0, 0.1), App.Vector(0.2, 0, 0.2)])
+        insp = self.doc.addObject("Inspection::Feature", "Inspection")
+        insp.SearchRadius = 1.0
+        insp.Actual = pts
+        insp.Nominals = [mesh]
+        self.doc.recompute()
+        self.assertTrue(insp.isValid())
+        self.assertEqual(len(insp.Distances), 2)
+
     def test_nominal_points_in_neighbour_grid_elements(self):
         """The nearest nominal point used to be searched only in the grid element of the point."""
         nominal = self.doc.addObject("Points::Feature", "Nominal")
