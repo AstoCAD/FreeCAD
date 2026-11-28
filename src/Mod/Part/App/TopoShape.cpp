@@ -3626,6 +3626,10 @@ void TopoShape::
     if (this->_Shape.IsNull()) {
         return;
     }
+    if (std::isnan(accuracy)) {
+        // BRepMesh_IncrementalMesh never returns for a NaN deflection on curved faces
+        throw Base::ValueError("Tolerance must not be NaN");
+    }
 
     // get the meshes of all faces and then merge them
     BRepMesh_IncrementalMesh aMesh(
