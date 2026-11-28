@@ -658,7 +658,6 @@ void StdWorkbench::setupContextMenu(const char* recipient, MenuItem* item) const
 
         *item << "Std_ViewFitAll" << "Std_ViewFitSelection" << "Std_AlignToSelection"
               << "Separator" << StdViews << "Separator" << rendering << "Std_DrawStyle"
-              << "Part_SelectFilter"
               << "Std_ViewDockUndockFullscreen";
 
         if (!sels.empty()) {

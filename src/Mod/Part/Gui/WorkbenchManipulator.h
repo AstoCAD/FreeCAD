@@ -39,6 +39,11 @@ protected:
      */
     void modifyMenuBar(Gui::MenuItem* menuBar) override;
     /*!
+     * \brief modifyContextMenu
+     * Adds the selection filter to the context menu of the 3D view.
+     */
+    void modifyContextMenu(const char* recipient, Gui::MenuItem* menuBar) override;
+    /*!
      * \brief modifyToolBars
      * Method to manipulate the toolbar structure of a workbench
      * The default implementation doesn't change anything.
@@ -52,6 +57,7 @@ protected:
     void modifyDockWindows([[maybe_unused]] Gui::DockWindowItems* dockWindow) override;
 
 private:
+    static void addSelectionFilter(Gui::MenuItem* menuBar);
     static void addSelectionFilter(Gui::ToolBarItem* toolBar);
     static void addDatums(Gui::ToolBarItem* toolBar);
 };

@@ -22,6 +22,8 @@
  **************************************************************************/
 
 
+#include <cstring>
+
 #include "WorkbenchManipulator.h"
 #include <Gui/MenuManager.h>
 #include <Gui/ToolBarManager.h>
@@ -44,6 +46,13 @@ void WorkbenchManipulator::modifyMenuBar(Gui::MenuItem* menuBar)
     }
 }
 
+void WorkbenchManipulator::modifyContextMenu(const char* recipient, Gui::MenuItem* menuBar)
+{
+    if (strcmp(recipient, "View") == 0) {
+        addSelectionFilter(menuBar);
+    }
+}
+
 void WorkbenchManipulator::modifyToolBars(Gui::ToolBarItem* toolBar)
 {
     addSelectionFilter(toolBar);
@@ -52,6 +61,20 @@ void WorkbenchManipulator::modifyToolBars(Gui::ToolBarItem* toolBar)
 
 void WorkbenchManipulator::modifyDockWindows([[maybe_unused]] Gui::DockWindowItems* dockWindow)
 {}
+
+void WorkbenchManipulator::addSelectionFilter(Gui::MenuItem* menuBar)
+{
+    // The 3D view context menu offers the selection filter next to the draw style
+    const char* drawStyle = "Std_DrawStyle";
+    if (auto par = menuBar->findParentOf(drawStyle)) {
+        auto add = new Gui::MenuItem();  // NOLINT
+        add->setCommand("Part_SelectFilter");
+        auto next = par->afterItem(par->findItem(drawStyle));
+        if (!next || !par->insertItem(next, add)) {
+            par->appendItem(add);
+        }
+    }
+}
 
 void WorkbenchManipulator::addSelectionFilter(Gui::ToolBarItem* toolBar)
 {
