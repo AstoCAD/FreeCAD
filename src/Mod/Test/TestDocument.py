@@ -2477,6 +2477,53 @@ class DocumentRecomputeCases(unittest.TestCase):
         with self.assertRaises(ReferenceError):
             victim.TypeId
 
+    def testRemoveExternalObjectInRecomputedObserver(self):
+        # The object list of the recomputed signal also holds the objects of
+        # other documents that the recomputed objects link to. An observer that
+        # deleted such an object destroyed it at once, while the list was still
+        # delivered to the other observers.
+        doc = self.Doc
+        other = FreeCAD.newDocument("RecomputeTestsOther")
+        self.addCleanup(FreeCAD.closeDocument, other.Name)
+        other.UndoMode = 0
+        victim = other.addObject("App::FeatureTest", "Victim")
+        other.saveAs(os.path.join(tempfile.gettempdir(), "RecomputeTestsOther.FCStd"))
+        doc.saveAs(os.path.join(tempfile.gettempdir(), "RecomputeTests.FCStd"))
+        link = doc.addObject("App::Link", "Link")
+        link.LinkedObject = victim
+        doc.recompute()
+        link.touch()
+
+        class Remover:
+            def slotRecomputedDocument(self, d):
+                if d == doc and other.getObject("Victim"):
+                    other.removeObject("Victim")
+
+        class Reader:
+            result = None
+
+            def slotRecomputedDocument(self, d):
+                if d == doc:
+                    try:
+                        self.result = victim.TypeId
+                    except ReferenceError as e:
+                        self.result = str(e)
+
+        remover = Remover()
+        reader = Reader()
+        FreeCAD.addDocumentObserver(remover)
+        FreeCAD.addDocumentObserver(reader)
+        try:
+            doc.recompute()
+        finally:
+            FreeCAD.removeDocumentObserver(remover)
+            FreeCAD.removeDocumentObserver(reader)
+
+        self.assertEqual(reader.result, "App::FeatureTest")
+        self.assertIsNone(other.getObject("Victim"))
+        with self.assertRaises(ReferenceError):
+            victim.TypeId
+
     def testCloseDocumentFromExecuteIsRefused(self):
         # Closing the document from a feature's execute() destroyed it while
         # Document::recompute() was still running on it (access violation).
