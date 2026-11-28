@@ -38,7 +38,15 @@ class FormProxy(FormFeatureProxy):
     def __init__(self, obj):
         self._add_common_properties(obj)
         self._finish_initialization(obj)
-        obj.CageMode = "Editable"
+        self._restrict_cage_mode(obj)
+
+    @staticmethod
+    def _restrict_cage_mode(obj):
+        # Without primitive parameters there is no parametric cage to go back
+        # to. "Editable" is the only value, so the property itself refuses
+        # "Parametric" from scripts, expressions and copied properties.
+        if list(obj.getEnumerationsOfProperty("CageMode") or []) != ["Editable"]:
+            obj.CageMode = ["Editable"]
 
     def _topology(self, _obj):
         raise RuntimeError("An editable Form does not have parametric primitive topology")
@@ -46,14 +54,15 @@ class FormProxy(FormFeatureProxy):
     def onChanged(self, obj, prop):
         super().onChanged(obj, prop)
         if prop == "CageMode":
-            # Without primitive parameters there is no parametric cage to go
-            # back to: "Parametric" would make every recompute fail.
+            # Editable is the only mode; keep the editor from offering a choice.
             obj.setEditorMode("CageMode", 1)
 
     def onDocumentRestored(self, obj):
         # Development builds briefly used this name. Normalize saved objects.
         if getattr(obj, "FormType", "") == "Forms::Imported":
             obj.FormType = self.Type
+        # Saved Forms keep the two-value enumeration of older builds.
+        self._restrict_cage_mode(obj)
         super().onDocumentRestored(obj)
 
 
