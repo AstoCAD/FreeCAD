@@ -1662,15 +1662,25 @@ void CmdTechDrawExtensionLockUnlockView::activated(int iMsg)
         return;
     }
 
-    if (std::none_of(selection.begin(), selection.end(), [](const auto& sel) {
-            return freecad_cast<TechDraw::DrawView*>(sel.getObject()) != nullptr;
+    // A view class that hides LockPosition (leader lines, dimensions) sets the lock itself,
+    // so the user cannot toggle it.
+    auto lockableView = [](App::DocumentObject* object) -> TechDraw::DrawView* {
+        auto* view = freecad_cast<TechDraw::DrawView*>(object);
+        if (view && view->LockPosition.testStatus(App::Property::Hidden)) {
+            return nullptr;
+        }
+        return view;
+    };
+
+    if (std::none_of(selection.begin(), selection.end(), [&lockableView](auto& sel) {
+            return lockableView(sel.getObject()) != nullptr;
         })) {
         return;
     }
 
     openCommand(QT_TRANSLATE_NOOP("Command", "Lock/Unlock View"));
     for (auto& sel : selection) {
-        auto* obj = freecad_cast<TechDraw::DrawView*>(sel.getObject());
+        auto* obj = lockableView(sel.getObject());
 
         if (obj) {
             bool lockPosition = obj->LockPosition.getValue();
