@@ -806,6 +806,11 @@ void TaskDetail::createDetail(const Base::Vector3d& anchor, double radius)
     }
 
     const std::string identifier = ui->leIdentifier->text().toStdString();
+    // Advance before the new detail takes the identifier: once it is on the page, the page
+    // skips it and no longer proposes it.
+    if (identifier == m_page->getNextViewIdentifier(false)) {
+        m_page->getNextViewIdentifier();
+    }
     const std::string escapedIdentifier = Base::Tools::escapeEncodeString(identifier);
     const std::string baseName = m_baseFeat->getNameInDocument();
     const std::string pageName = m_page->getNameInDocument();
@@ -842,9 +847,6 @@ void TaskDetail::createDetail(const Base::Vector3d& anchor, double radius)
     m_detailFeat->ScaleType.setValue(ui->cbScaleType->currentIndex());
     m_detailFeat->Scale.setValue(ui->qsbScale->value());
     m_detailFeat->Caption.setValue(m_detailFeat->makeCaption());
-    if (identifier == m_page->getNextViewIdentifier(false)) {
-        m_page->getNextViewIdentifier();
-    }
     m_created = true;
     m_saveReferenceAngle = referenceAngle();
 
