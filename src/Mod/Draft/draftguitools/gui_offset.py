@@ -126,7 +126,11 @@ class Offset(gui_base_original.Modifier):
                     self.ghost.setStartAngle(math.radians(self.sel.FirstAngle) - 2 * math.pi)
                 self.ghost.setEndAngle(math.radians(self.sel.LastAngle))
             elif utils.getType(self.sel) == "BSpline":
-                self.ghost = trackers.bsplineTracker(points=self.sel.Points)
+                # The tracker is in global coordinates, the Points are not
+                place = self.sel.Placement
+                self.ghost = trackers.bsplineTracker(
+                    points=[place.multVec(p) for p in self.sel.Points]
+                )
                 self.mode = "BSpline"
             elif utils.getType(self.sel) == "BezCurve":
                 _wrn(translate("draft", "Offset of Bézier curves " "is currently not supported"))
@@ -197,13 +201,18 @@ class Offset(gui_base_original.Modifier):
                     d = dist[0].negative()
                     e = self.shape.Edges[0]
                     basetan = geo_edges.getTangent(e, self.point)
+                    # The shape and the picked points are global, the Points
+                    # (and the new Points passed to Draft.offset) are in the
+                    # coordinates of the BSpline.
+                    place = self.sel.Placement
+                    to_local = place.Rotation.inverted()
                     self.npts = []
                     for p in self.sel.Points:
-                        currtan = geo_edges.getTangent(e, p)
+                        currtan = geo_edges.getTangent(e, place.multVec(p))
                         a = -DraftVecUtils.angle(currtan, basetan, self.wp.axis)
                         self.dvec = DraftVecUtils.rotate(d, a, self.wp.axis)
-                        self.npts.append(p.add(self.dvec))
-                    self.ghost.update(self.npts)
+                        self.npts.append(p.add(to_local.multVec(self.dvec)))
+                    self.ghost.update([place.multVec(p) for p in self.npts])
                 elif self.mode == "Circle":
                     self.dvec = self.point.sub(self.center).Length
                     self.ghost.setRadius(self.dvec)
