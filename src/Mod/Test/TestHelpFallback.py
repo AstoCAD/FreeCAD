@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 """Localized help lookup falls back on network errors without hiding other faults."""
 
+import http.client
 import socket
 import ssl
 import threading
@@ -45,6 +46,19 @@ class TestHelpFallback(unittest.TestCase):
     def test_http_error_uses_english_url_control(self):
         error = urllib.error.HTTPError(self.localized, 404, "Not Found", None, None)
         self._assert_fallback(error)
+
+    def test_closed_connection_uses_english_url(self):
+        # urlopen does not wrap the errors of reading the response in URLError
+        self._assert_fallback(http.client.RemoteDisconnected("closed without response"))
+
+    def test_malformed_status_line_uses_english_url(self):
+        self._assert_fallback(http.client.BadStatusLine("garbage"))
+
+    def test_reset_while_reading_uses_english_url(self):
+        response = self._response(b"")
+        response.read.side_effect = ConnectionResetError("connection reset")
+        with patch.object(Help.urllib.request, "urlopen", return_value=response):
+            self.assertEqual(Help.location_url(self.localized, self.english), (self.english, ""))
 
     def test_success_retains_localized_url_and_title_control(self):
         response = self._response(b"<html><title>Localized page - FreeCAD</title></html>")
