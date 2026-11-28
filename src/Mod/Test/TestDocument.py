@@ -3494,6 +3494,29 @@ class DocumentGroupCases(unittest.TestCase):
         self.assertEqual(sorted(o.Name for o in P.Group), ["Base", "User1", "User2"])
         self.Doc.recompute()
 
+    def testAddObjectsRefusedKeepsOriginLinks(self):
+        # App::Part relinked the origin features an object links to before the object
+        # was refused as cyclic, so it stayed in its Part but linked the other Part's origin
+        P1 = self.Doc.addObject("App::Part", "P1")
+        P2 = self.Doc.addObject("App::Part", "P2")
+        obj = self.Doc.addObject("App::FeaturePython", "Obj")
+        obj.addProperty("App::PropertyLink", "Ref")
+        obj.addProperty("App::PropertyLink", "Dep")
+        P1.addObject(obj)
+        xy1 = [f for f in P1.Origin.OriginFeatures if f.Role == "XY_Plane"][0]
+        obj.Ref = xy1
+        obj.Dep = P2
+        self.assertEqual(P2.addObjects([obj]), [])
+        self.assertEqual(obj.getParentGeoFeatureGroup(), P1)
+        self.assertEqual(obj.Ref, xy1)
+
+        # an accepted object is still relinked to the origin of its new Part
+        obj.Dep = None
+        self.assertEqual(P2.addObjects([obj]), [obj])
+        self.assertEqual(obj.getParentGeoFeatureGroup(), P2)
+        self.assertIn(obj.Ref, P2.Origin.OriginFeatures)
+        self.assertEqual(obj.Ref.Role, "XY_Plane")
+
     def testRestoreCyclicGroup(self):
         # an old file with a cyclic group still opens with its Group as saved
         A = self.Doc.addObject("App::DocumentObjectGroup", "A")
