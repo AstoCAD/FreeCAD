@@ -293,6 +293,20 @@ class RegressionTests(unittest.TestCase):
         projected = Part.makeSphere(5).makePerspectiveProjection(circle, Vector(0, 0, 0))
         self.assertEqual(len(projected.Edges), 1)
 
+    def test_parallel_projection_non_finite_direction_raises(self):
+        "TopoShape.makeParallelProjection() built its projection from a NaN or infinite direction"
+        box = Part.makeBox(1, 2, 3)
+        edge = box.Edges[0]
+        for direction in (Vector(float("nan"), 0, 0), Vector(float("inf"), 0, 0)):
+            for target in (box, Part.makeSphere(1)):
+                with self.subTest(direction=str(direction), target=target.ShapeType):
+                    with self.assertRaises(ValueError):
+                        target.makeParallelProjection(edge, direction)
+        circle = Part.makeCircle(1, Vector(0, 0, 10))
+        projected = Part.makeSphere(5).makeParallelProjection(circle, Vector(0, 0, 1))
+        self.assertFalse(projected.isNull())
+        self.assertGreater(len(projected.Edges), 0)
+
     def test_spiral_infinite_rotations(self):
         "Part::Spiral with an infinite or huge number of rotations looped forever"
         spiral = self.Doc.addObject("Part::Spiral", "Spiral")
