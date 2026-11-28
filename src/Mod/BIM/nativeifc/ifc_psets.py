@@ -260,6 +260,10 @@ def edit_pset(obj, prop, value=None, force=False, ifcfile=None, element=None):
         value_exist = False
     elif value_exist in [".T."]:
         value_exist = True
+    elif isinstance(value, list):
+        if value_exist is not None and "::".join(str(v) for v in value) == value_exist:
+            # unchanged: show_psets() split the file value on the :: delimiter
+            return False
     elif isinstance(value, int):
         if value_exist:
             value_exist = int(value_exist.strip("."))

@@ -255,6 +255,42 @@ class TestArchIfc(TestArchBase.TestArchBase):
         self.assertAlmostEqual(value.wrappedValue, 0.012, places=12)
         self.assertEqual([p.Modified for p in projects], [True] * len(projects))
 
+    def test_show_psets_enumerated_value_does_not_rewrite_file(self):
+        """Showing an enumerated property with several selected values (a string list)
+        must leave the file as it is; the list used to be compared with the joined
+        "a::b" file value and written back, flagging the file as modified."""
+        from nativeifc import ifc_psets
+        from nativeifc import ifc_tools
+
+        model, wall = _make_wall_file()
+        pset = ifcopenshell.api.run("pset.add_pset", model, product=wall, name="Pset_Custom")
+        pset.HasProperties = [
+            model.createIfcPropertyEnumeratedValue(
+                "Several", None, (model.createIfcLabel("a"), model.createIfcLabel("b"))
+            )
+        ]
+        path = os.path.join(tempfile.mkdtemp(), "enumerated_property.ifc")
+        model.write(path)
+
+        ifc_tools.create_document(self.document, path, shapemode=1, strategy=2, silent=True)
+        self.document.recompute()
+        obj = [o for o in self.document.Objects if getattr(o, "IfcClass", "") == "IfcWall"][0]
+        projects = [o for o in self.document.Objects if hasattr(o, "IfcFilePath")]
+        element = ifc_tools.get_ifc_element(obj)
+        for project_obj in projects:
+            project_obj.Modified = False
+
+        ifc_psets.show_psets(obj)
+        self.assertEqual(obj.Several, ["a", "b"])
+        self.assertFalse(ifc_psets.edit_pset(obj, "Several"))
+        self.assertEqual([p.Modified for p in projects], [False] * len(projects))
+
+        # a real edit is still written
+        obj.Several = ["a", "c"]
+        prop = ifc_psets.get_pset("Pset_Custom", element).HasProperties[0]
+        self.assertEqual([v.wrappedValue for v in prop.EnumerationValues], ["a", "c"])
+        self.assertEqual([p.Modified for p in projects], [True] * len(projects))
+
     def test_export_app_part_skips_base_objects(self):
         """The base objects of BIM objects inside an App::Part must not be exported.
         https://github.com/FreeCAD/FreeCAD/issues/28368"""
