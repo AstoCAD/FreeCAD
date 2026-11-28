@@ -12,7 +12,6 @@
 #include <Mod/TechDraw/App/DrawBrokenView.h>
 #include <Mod/TechDraw/App/DrawViewBreak.h>
 #include <Mod/TechDraw/App/DrawViewDetail.h>
-#include <Mod/TechDraw/App/DrawViewMulti.h>
 #include <Mod/TechDraw/App/DrawViewSection.h>
 
 class TestDrawViewBreak: public ::testing::Test
@@ -105,8 +104,9 @@ TEST_F(TestDrawViewBreak, partViewTakesBrokenOutSections)
     EXPECT_EQ(view->BrokenOutSections.getSize(), 1);
 }
 
-// Sections, details, multi views and legacy broken views build their geometry
-// without applying broken-out sections, so they must not take any.
+// Sections, details and legacy broken views build their geometry without applying
+// broken-out sections, so they must not take any. (DrawViewMulti does not either, but
+// it is not a registered document object type and cannot be created here.)
 TEST_F(TestDrawViewBreak, viewsWithoutBrokenOutSupportRefuseBrokenOutSections)
 {
     for (TechDraw::DrawViewPart* view :
@@ -114,8 +114,6 @@ TEST_F(TestDrawViewBreak, viewsWithoutBrokenOutSupportRefuseBrokenOutSections)
               document()->addObject<TechDraw::DrawViewSection>("Section")),
           static_cast<TechDraw::DrawViewPart*>(
               document()->addObject<TechDraw::DrawViewDetail>("Detail")),
-          static_cast<TechDraw::DrawViewPart*>(
-              document()->addObject<TechDraw::DrawViewMulti>("Multi")),
           static_cast<TechDraw::DrawViewPart*>(
               document()->addObject<TechDraw::DrawBrokenView>("BrokenView"))}) {
         EXPECT_FALSE(view->supportsBrokenOutSections()) << view->getNameInDocument();
