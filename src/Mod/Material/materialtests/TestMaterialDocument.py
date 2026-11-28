@@ -488,6 +488,29 @@ class MaterialAppearanceDialogTestCases(unittest.TestCase):
         self.assertEqual(vobj.AppearanceOverrides, [])
         self.assertTrue(label.text().startswith("From material"), label.text())
 
+    def testInspectMaterialWithMissingParent(self):
+        # A material kept with the document can inherit from a card that is not installed
+        missing = "5b0f8c7e-1d2a-4c3b-9e4f-6a7b8c9d0eff"
+        material = Materials.Material()
+        material.Name = "Orphan"
+        material.Parent = missing
+        self.box.ShapeMaterial = material
+
+        self.gui.Selection.addSelection(self.doc.Name, self.box.Name)
+        self.gui.runCommand("Materials_InspectMaterial")
+        self.assertIsNotNone(self.gui.Control.activeDialog())
+        model = self.findWidget("QTreeView", "treeMaterials").model()
+
+        def texts(item):
+            result = [item.text()]
+            for row in range(item.rowCount()):
+                result += texts(item.child(row))
+            return result
+
+        shown = texts(model.item(0))
+        self.assertIn("Name: Orphan", shown)
+        self.assertTrue(any(text.endswith(missing) for text in shown), shown)
+
     def testColorPerFaceUsesTheFaceScope(self):
         vobj = self.box.ViewObject
         red = FreeCAD.Material()

@@ -33,6 +33,7 @@
 #include <Gui/ViewProvider.h>
 #include <Gui/ViewProviderDocumentObject.h>
 
+#include <Mod/Material/App/Exceptions.h>
 #include <Mod/Material/App/MaterialLibrary.h>
 #include <Mod/Material/App/PropertyMaterial.h>
 
@@ -339,10 +340,16 @@ void DlgInspectMaterial::addMaterialDetails(QTreeView* tree,
 {
     auto uuid = clipItem(tr("UUID: ") + material.getUUID());
     addExpanded(tree, parent, uuid);
-    auto library =
-        clipItem(tr("Library: ") + material.getLibrary()->getName());
+    // A material built in a script or kept with the document has no library
+    QString libraryName = tr("None");
+    QString libraryDirectory;
+    if (auto materialLibrary = material.getLibrary()) {
+        libraryName = materialLibrary->getName();
+        libraryDirectory = materialLibrary->getDirectoryPath();
+    }
+    auto library = clipItem(tr("Library: ") + libraryName);
     addExpanded(tree, parent, library);
-    auto libraryPath = clipItem(tr("Library directory: ") + material.getLibrary()->getDirectoryPath());
+    auto libraryPath = clipItem(tr("Library directory: ") + libraryDirectory);
     addExpanded(tree, parent, libraryPath);
     auto directory = clipItem(tr("Sub directory: ") + material.getDirectory());
     addExpanded(tree, parent, directory);
@@ -359,8 +366,20 @@ void DlgInspectMaterial::addMaterialDetails(QTreeView* tree,
         addExpanded(tree, inherits, cycle);
     }
     else if (!parentUUID.isEmpty()) {
-        auto parentMaterial = Materials::MaterialManager::getManager().getMaterial(material.getParentUUID());
-        addMaterial(tree, inherits, *parentMaterial);
+        std::shared_ptr<Materials::Material> parentMaterial;
+        try {
+            parentMaterial = Materials::MaterialManager::getManager().getMaterial(parentUUID);
+        }
+        catch (const Materials::MaterialNotFound&) {
+            // A material kept with the document can inherit from a card that is not installed here
+        }
+        if (parentMaterial) {
+            addMaterial(tree, inherits, *parentMaterial);
+        }
+        else {
+            auto missing = clipItem(tr("Not found: ") + parentUUID);
+            addExpanded(tree, inherits, missing);
+        }
     }
     else {
         auto none = clipItem(tr("None"));
