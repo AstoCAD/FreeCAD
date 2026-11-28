@@ -197,7 +197,8 @@ BrokenOutBoundaryMask makeBrokenOutBoundaryMask(const DrawViewPart* view,
                                                  double lineWidth)
 {
     BrokenOutBoundaryMask result;
-    if (!view) {
+    // A view that does not cut its broken-out sections has no boundary to mask.
+    if (!view || !view->supportsBrokenOutSections()) {
         return result;
     }
 
@@ -714,7 +715,7 @@ void QGIViewPart::drawBrokenOutSectionOutlines()
 {
     auto* viewPart = dynamic_cast<TechDraw::DrawViewPart*>(getViewObject());
     auto* viewProvider = getViewProvider<ViewProviderViewPart>(getViewObject());
-    if (!viewPart || !viewProvider) {
+    if (!viewPart || !viewProvider || !viewPart->supportsBrokenOutSections()) {
         return;
     }
 

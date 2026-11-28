@@ -360,6 +360,7 @@ private:
                 auto* object = view
                     ? dynamic_cast<DrawViewPart*>(view->getViewObject()) : nullptr;
                 if (view && view->isVisible() && object
+                    && object->supportsBrokenOutSections()
                     && object->findParentPage() == getPage()) {
                     return view;
                 }

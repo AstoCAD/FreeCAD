@@ -573,7 +573,7 @@ DrawViewBrokenOutSection* DrawViewPart::addBrokenOutSection(
     double depth)
 {
     App::Document* document = getDocument();
-    if (!document || outline.size() < 3) {
+    if (!document || !supportsBrokenOutSections() || outline.size() < 3) {
         return nullptr;
     }
 
