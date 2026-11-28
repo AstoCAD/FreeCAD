@@ -52,6 +52,19 @@ class DrawBoltCircleTest(unittest.TestCase):
         for index in indices:
             Gui.Selection.addSelection(self.doc.Name, self.view.Name, "Edge" + str(index))
 
+    def selectVertices(self, *indices):
+        Gui.Selection.clearSelection()
+        for index in indices:
+            Gui.Selection.addSelection(self.doc.Name, self.view.Name, "Vertex" + str(index))
+
+    def vertexCount(self):
+        for count in range(1000):
+            try:
+                self.view.getVertexByIndex(count)
+            except ValueError:
+                return count
+        self.fail("Unexpected number of projected vertices")
+
     def selectedEdges(self):
         return tuple(name for item in Gui.Selection.getSelectionEx()
                      if item.ObjectName == self.view.Name for name in item.SubElementNames)
@@ -135,3 +148,29 @@ class DrawBoltCircleTest(unittest.TestCase):
         before = self.snapshot()
         self.assertFalse(self.runCommand("TechDraw_ExtensionCircleCenterLines"))
         self.assertEqual(self.snapshot(), before)
+
+    def testCosmeticCircleVertexControl(self):
+        self.setCircleCount(4)
+        points = [self.view.getVertexByIndex(index).Point for index in range(self.vertexCount())]
+        far = next(index for index, point in enumerate(points)
+                   if point.distanceToPoint(points[0]) > 1e-3)
+        self.selectVertices(0, far)
+        self.assertFalse(self.runCommand("TechDraw_ExtensionDrawCosmCircle"))
+        self.assertEqual(len(self.view.CosmeticEdges), 1)
+
+    def testStaleSelectedVertexInCosmeticArcAndCircles(self):
+        for command in ("TechDraw_ExtensionDrawCosmArc", "TechDraw_ExtensionDrawCosmCircle",
+                        "TechDraw_ExtensionDrawCosmCircle3Points"):
+            with self.subTest(command=command):
+                self.setCircleCount(4)
+                count = self.vertexCount()
+                self.assertGreaterEqual(count, 3)
+                self.selectVertices(0, count - 2, count - 1)
+                self.setCircleCount(1)
+                with self.assertRaises(ValueError):
+                    self.view.getVertexByIndex(count - 1)
+                self.assertEqual(self.selectedEdges(),
+                                 ("Vertex0", "Vertex" + str(count - 2), "Vertex" + str(count - 1)))
+                before = self.snapshot()
+                self.assertFalse(self.runCommand(command))
+                self.assertEqual(self.snapshot(), before)
