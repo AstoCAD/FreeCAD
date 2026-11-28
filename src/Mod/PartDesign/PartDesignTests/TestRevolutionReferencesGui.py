@@ -27,7 +27,7 @@ class TestRevolutionReferencesGui(unittest.TestCase):
         QtCore.QTimer.singleShot(120, loop.quit)
         loop.exec_()
 
-    def checkAcceptance(self, name, two_sides=False, angle=False):
+    def checkAcceptance(self, name, two_sides=False, angle=False, lcs=False):
         self.doc = App.newDocument(name)
         self.assertEqual(self.doc.Name, name, "Document name must exercise the requested encoding")
         body = self.doc.addObject("PartDesign::Body", "Body")
@@ -37,8 +37,15 @@ class TestRevolutionReferencesGui(unittest.TestCase):
         base.Length = 1
         base.Width = 10
         base.Height = 10
-        plane = body.newObject("PartDesign::Plane", "Limit")
-        plane.Placement = App.Placement(App.Vector(), App.Rotation(App.Vector(0, 1, 0), 45))
+        limit_placement = App.Placement(App.Vector(), App.Rotation(App.Vector(0, 1, 0), 45))
+        if lcs:
+            # The same limit plane, referenced through its LCS as (LCS, ["XY_Plane"]).
+            plane = body.newObject("App::LocalCoordinateSystem", "LimitLCS")
+            plane_sub = "XY_Plane"
+        else:
+            plane = body.newObject("PartDesign::Plane", "Limit")
+            plane_sub = ""
+        plane.Placement = limit_placement
         plane2 = None
         if two_sides:
             plane2 = body.newObject("PartDesign::Plane", "Limit2")
@@ -54,7 +61,7 @@ class TestRevolutionReferencesGui(unittest.TestCase):
             feature.Type = "Angle"
         else:
             feature.Type = "UpToFace"
-            feature.UpToFace = (plane, [""])
+            feature.UpToFace = (plane, [plane_sub])
         if two_sides:
             feature.SideType = "Two sides"
             feature.Type2 = "UpToFace"
@@ -72,6 +79,8 @@ class TestRevolutionReferencesGui(unittest.TestCase):
             field = Gui.getMainWindow().findChild(QtWidgets.QLineEdit, "lineFaceName")
             self.assertIsNotNone(field)
             self.assertEqual(bytes(field.property("FeatureName")), plane.Name.encode())
+            if lcs:
+                self.assertEqual(bytes(field.property("FaceName")), plane_sub.encode())
             self.assertTrue(field.text())
         if two_sides:
             field = Gui.getMainWindow().findChild(QtWidgets.QLineEdit, "lineFaceName2")
@@ -98,6 +107,9 @@ class TestRevolutionReferencesGui(unittest.TestCase):
 
     def testChineseUpToFaceAccept(self):
         self.checkAcceptance("Revolution\u6f22\u5b57")
+
+    def testLcsPlaneUpToFaceAccept(self):
+        self.checkAcceptance("RevolutionLcsPlane", lcs=True)
 
     def testUnicodeAngleAcceptControl(self):
         self.checkAcceptance("RevolutionAngle\u6f22\u5b57", angle=True)

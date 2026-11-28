@@ -213,36 +213,8 @@ void TaskRevolutionParameters::setupSideDialog(SideController& side)
     side.angleEdit->setMinimum(side.Angle->getMinimum());
     side.angleEdit->bind(*side.Angle);
 
-    App::DocumentObject* obj = side.UpToFace->getValue();
-    std::vector<std::string> subStrings = side.UpToFace->getSubValues();
-    std::string upToFace;
-    int faceId = -1;
-    if (obj && !subStrings.empty()) {
-        upToFace = subStrings.front();
-        if (upToFace.compare(0, 4, "Face") == 0) {
-            faceId = std::atoi(&upToFace[4]);
-        }
-    }
-
-    // Set object labels
-    if (obj && PartDesign::Feature::isDatum(obj)) {
-        side.lineFaceName->setText(QString::fromUtf8(obj->Label.getValue()));
-        side.lineFaceName->setProperty("FeatureName", QByteArray(obj->getNameInDocument()));
-    }
-    else if (obj && faceId >= 0) {
-        side.lineFaceName->setText(QStringLiteral("%1:%2%3").arg(
-            QString::fromUtf8(obj->Label.getValue()),
-            tr("Face"),
-            QString::number(faceId)
-        ));
-        side.lineFaceName->setProperty("FeatureName", QByteArray(obj->getNameInDocument()));
-    }
-    else {
-        side.lineFaceName->clear();
-        side.lineFaceName->setProperty("FeatureName", QVariant());
-    }
-
-    side.lineFaceName->setProperty("FaceName", QByteArray(upToFace.c_str()));
+    // Keep nested datum paths, such as an LCS plane, when reopening the task.
+    updateReferenceName(side.lineFaceName, *side.UpToFace, tr("No face selected"));
     side.lineFaceName->setPlaceholderText(tr("No face selected"));
 
     int index = int(side.Type->getValue());
@@ -525,9 +497,8 @@ void TaskRevolutionParameters::onSelectionChanged(const Gui::SelectionChanges& m
                 QString refText = onAddSelection(msg, *side.UpToFace);
                 if (refText.length() > 0) {
                     QSignalBlocker block(side.lineFaceName);
-                    side.lineFaceName->setText(refText);
-                    side.lineFaceName->setProperty("FeatureName", QByteArray(msg.pObjectName));
-                    side.lineFaceName->setProperty("FaceName", QByteArray(msg.pSubName));
+                    // onAddSelection normalizes an LCS child plane to its LCS owner and path.
+                    updateReferenceName(side.lineFaceName, *side.UpToFace, QString());
                     setSelectionMode(SelectionMode::None);
                 }
                 else {
