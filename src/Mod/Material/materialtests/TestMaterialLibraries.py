@@ -225,6 +225,16 @@ class MaterialLibraryTestCases(unittest.TestCase):
         self.assertFalse(UUIDInvalidCard in materials)
         self.assertFalse(UUIDInvalidCard2 in materials)
 
+    def testInvalidLegacyCardIsSkipped(self):
+        """A legacy (ini style) card with invalid contents is skipped; the other cards still load"""
+        path = os.path.join(os.path.dirname(self.cardPath), "BadUnits.FCMat")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("; BadUnits\n; Author\n\n[Mechanical]\nYoungsModulus = 210 kg\n")
+        self.MaterialManager.refresh()
+        materials = self.MaterialManager.Materials
+        self.assertIn(UUIDCard, materials)
+        self.assertFalse(any(m.Name == "BadUnits" for m in materials.values()))
+
     def testLegacyCardWithoutSpacesAroundEquals(self):
         """Legacy (ini style) cards may omit the spaces around '='"""
         path = os.path.join(os.path.dirname(self.cardPath), "Legacy.FCMat")

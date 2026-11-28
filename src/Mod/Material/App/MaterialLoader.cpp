@@ -599,6 +599,18 @@ void MaterialLoader::loadLibrary(const std::shared_ptr<MaterialLibraryLocal>& li
                 catch (const MaterialReadError&) {
                     // Ignore the file. Error messages should have already been logged
                 }
+                // A legacy card is built here, so a card with invalid contents (e.g. a value
+                // with the wrong units) is skipped here like the cards of the loop below
+                catch (const Base::Exception& e) {
+                    Base::Console().error("Material card ignored: '{}'\n\t'{}'\n",
+                                          pathname.toStdString(),
+                                          e.what());
+                }
+                catch (const std::exception& e) {
+                    Base::Console().error("Material card ignored: '{}'\n\t'{}'\n",
+                                          pathname.toStdString(),
+                                          e.what());
+                }
             }
         }
     }
