@@ -56,8 +56,9 @@ Array3D::Array3D(const QString& propertyName,
         _property = nullptr;
     }
     if (_property) {
-        _value =
-            std::static_pointer_cast<Materials::Array3D>(_property->getMaterialValue());
+        // Edit a private copy, published to the property only when the dialog is accepted
+        _value = std::make_shared<Materials::Array3D>(
+            *std::static_pointer_cast<Materials::Array3D>(_property->getMaterialValue()));
     }
     else {
         _value = nullptr;
@@ -138,6 +139,7 @@ void Array3D::onRowsInserted(const QModelIndex& parent, int first, int last)
     Q_UNUSED(first)
     Q_UNUSED(last)
 
+    _changed = true;
     update2DArray();
 }
 
@@ -147,6 +149,7 @@ void Array3D::onRowsRemoved(const QModelIndex& parent, int first, int last)
     Q_UNUSED(first)
     Q_UNUSED(last)
 
+    _changed = true;
     update2DArray();
 }
 
@@ -158,7 +161,7 @@ void Array3D::onDataChanged(const QModelIndex& topLeft,
     Q_UNUSED(bottomRight)
     Q_UNUSED(roles)
 
-    _material->setEditStateAlter();
+    _changed = true;
 }
 
 void Array3D::setColumnWidths(QTableView* table)
@@ -199,6 +202,8 @@ void Array3D::setupArray()
         table->setEnabled(false);
     }
     connect(model, &QAbstractItemModel::dataChanged, this, &Array3D::onDataChanged);
+    connect(model, &QAbstractItemModel::rowsInserted, this, [this] { _changed = true; });
+    connect(model, &QAbstractItemModel::rowsRemoved, this, [this] { _changed = true; });
 }
 
 void Array3D::onSelectDepth(const QItemSelection& selected, const QItemSelection& deselected)
@@ -365,11 +370,21 @@ void Array3D::delete2DSelected()
     update2DArray();
 }
 
+void Array3D::accept()
+{
+    if (_changed) {
+        _changed = false;
+        _property->setValue(_value);
+        _material->setEditStateAlter();
+    }
+    QDialog::accept();
+}
+
 void Array3D::onOk(bool checked)
 {
     Q_UNUSED(checked)
 
-    QDialog::accept();
+    accept();
 }
 
 void Array3D::onCancel(bool checked)
