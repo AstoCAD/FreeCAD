@@ -323,6 +323,14 @@ void ImportOCAF::createShape(
                 }
             }
 
+            // faces that are in no shell would otherwise be kept only as their edges
+            for (xp.Init(aShape, TopAbs_FACE, TopAbs_SHELL); xp.More(); xp.Next()) {
+                const TopoDS_Shape& sh = xp.Current();
+                if (!sh.IsNull()) {
+                    builder.Add(comp, sh);
+                }
+            }
+
             for (xp.Init(aShape, TopAbs_EDGE); xp.More(); xp.Next(), ctEdges++) {
                 const TopoDS_Shape& sh = xp.Current();
                 if (!sh.IsNull()) {
@@ -362,6 +370,28 @@ void ImportOCAF::createShape(
             }
             for (xp.Init(aShape, TopAbs_SHELL, TopAbs_SOLID); xp.More(); xp.Next(), ctShells++) {
                 createShape(xp.Current(), loc, name, localValue);
+            }
+
+            // Keep what is in no solid and no shell (free faces, free wires and edges, free
+            // vertices) as one more shape instead of dropping it
+            BRep_Builder builder;
+            TopoDS_Compound rest;
+            builder.MakeCompound(rest);
+            bool hasRest = false;
+            for (xp.Init(aShape, TopAbs_FACE, TopAbs_SHELL); xp.More(); xp.Next()) {
+                builder.Add(rest, xp.Current());
+                hasRest = true;
+            }
+            for (xp.Init(aShape, TopAbs_EDGE, TopAbs_FACE); xp.More(); xp.Next()) {
+                builder.Add(rest, xp.Current());
+                hasRest = true;
+            }
+            for (xp.Init(aShape, TopAbs_VERTEX, TopAbs_EDGE); xp.More(); xp.Next()) {
+                builder.Add(rest, xp.Current());
+                hasRest = true;
+            }
+            if (hasRest) {
+                createShape(rest, loc, name, localValue);
             }
         }
 

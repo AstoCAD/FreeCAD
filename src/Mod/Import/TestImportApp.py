@@ -555,6 +555,16 @@ class ImportCompoundWithoutSolidsTest(unittest.TestCase):
         fileName = self._export(wire, "step")
         self.assertEqual(self._import(fileName, False), [(0, 2, 0.0)])
 
+    def testStepSolidWithFreeEdge(self):
+        import Part
+
+        # the free edge next to the solid was dropped when the compound was split
+        box = Part.makeBox(1, 2, 3)
+        edge = Part.makeLine(App.Vector(5, 0, 0), App.Vector(6, 0, 0))
+        fileName = self._export(Part.makeCompound([box, edge]), "step")
+        self.assertEqual(self._import(fileName, False), [(6, 12, 22.0), (0, 1, 0.0)])
+        self.assertEqual(self._import(fileName, True), [(6, 13, 22.0)])
+
 
 class StepMergeLinkGroupTest(unittest.TestCase):
     """Merging an imported link group must not leave dangling objects in the color list."""
