@@ -318,9 +318,11 @@ const std::string& ObjectIdentifier::toString() const
 
     const Component& property = components[result.propertyIndex];
     if (result.propertyIndex == 0 && components.size() > 1 && property.isSimple()
-        && property.name.isRealString()) {
+        && property.name.isRealString() && !result.resolvedProperty) {
         // <<My Object>>.Length with no object of that label (e.g. deleted, or not created
-        // yet): keep the label quoted, or the expression no longer parses
+        // yet): keep the label quoted, or the expression no longer parses. A quoted name of
+        // a property of the owner (<<Length>>.x) is an identifier: write it as one, the
+        // same path as Length.x
         s << property.name.toString();
     }
     else {
@@ -388,7 +390,7 @@ std::string ObjectIdentifier::toPersistentString() const
 
     const Component& property = components[result.propertyIndex];
     if (result.propertyIndex == 0 && components.size() > 1 && property.isSimple()
-        && property.name.isRealString()) {
+        && property.name.isRealString() && !result.resolvedProperty) {
         // See toString()
         s << property.name.toString();
     }

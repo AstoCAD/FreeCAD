@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <iterator>
+#include <memory>
+#include <string>
 
 #include <gtest/gtest.h>
 
@@ -246,4 +248,31 @@ TEST_F(LocalPropertyReferenceTest, CycleThroughTheOtherSpellingIsRejected)
     EXPECT_THROW(bind("Height", ".Width + 1"), Base::RuntimeError);
     EXPECT_THROW(bind(".Height", "Width + 1"), Base::RuntimeError);
     EXPECT_EQ(object->ExpressionEngine.numExpressions(), 1);
+}
+
+// A property name may be quoted ('<<Pos>>.Base.x'). It is still the path 'Pos.Base.x': one
+// binding, written without the quotes, which would read back as a sub-object 'Pos'.
+TEST_F(LocalPropertyReferenceTest, QuotedPropertyNameIsTheSamePath)
+{
+    auto* pos = object->addDynamicProperty("App::PropertyPlacement", "Pos");
+    ASSERT_NE(pos, nullptr);
+    const auto quoted = App::ObjectIdentifier::parse(object, "<<Pos>>.Base.x");
+    const auto plain = App::ObjectIdentifier::parse(object, "Pos.Base.x");
+    EXPECT_EQ(quoted.toString(), plain.toString());
+    EXPECT_EQ(quoted.toPersistentString(), plain.toPersistentString());
+    EXPECT_EQ(quoted, plain);
+
+    bind("<<Pos>>.Base.x", "1 mm");
+    bind("Pos.Base.x", "2 mm");
+    const auto expressions = object->ExpressionEngine.getExpressions();
+    ASSERT_EQ(expressions.size(), 1);
+    const auto& path = expressions.begin()->first;
+    EXPECT_EQ(path.toString(), ".Pos.Base.x");
+    EXPECT_EQ(expressions.begin()->second->toString(), "2 mm");
+    // the saved path reads back as the same property
+    EXPECT_EQ(App::ObjectIdentifier::parse(object, path.toPersistentString()).getProperty(), pos);
+
+    // the same in the text of an expression
+    std::unique_ptr<App::Expression> expression(App::Expression::parse(object, "<<Pos>>.Base.x * 2"));
+    EXPECT_EQ(expression->toString().find("<<"), std::string::npos) << expression->toString();
 }
