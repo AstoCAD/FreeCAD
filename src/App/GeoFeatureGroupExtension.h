@@ -127,6 +127,13 @@ public:
     static void getInvalidLinkObjects(const App::DocumentObject* obj,
                                       std::vector<App::DocumentObject*>& vec);
 
+protected:
+    /// The objects that addObjects() moves into this group for the given object: the object and,
+    /// unless it is a GeoFeatureGroup itself, the objects linked with it in its coordinate
+    /// system (see getCSRelevantLinks()). They move together or not at all: the result is empty
+    /// when the object is not allowed, or when one of them would make the group contain itself.
+    std::vector<DocumentObject*> getObjectsToAdd(DocumentObject* obj);
+
 private:
     Base::Placement recursiveGroupPlacement(GeoFeatureGroupExtension* group,
                                             std::unordered_set<GeoFeatureGroupExtension*>& history);
