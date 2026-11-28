@@ -339,10 +339,16 @@ void DlgInspectMaterial::addMaterialDetails(QTreeView* tree,
 {
     auto uuid = clipItem(tr("UUID: ") + material.getUUID());
     addExpanded(tree, parent, uuid);
-    auto library =
-        clipItem(tr("Library: ") + material.getLibrary()->getName());
+    // A material built in a script or kept with the document has no library
+    QString libraryName = tr("None");
+    QString libraryDirectory;
+    if (auto materialLibrary = material.getLibrary()) {
+        libraryName = materialLibrary->getName();
+        libraryDirectory = materialLibrary->getDirectoryPath();
+    }
+    auto library = clipItem(tr("Library: ") + libraryName);
     addExpanded(tree, parent, library);
-    auto libraryPath = clipItem(tr("Library directory: ") + material.getLibrary()->getDirectoryPath());
+    auto libraryPath = clipItem(tr("Library directory: ") + libraryDirectory);
     addExpanded(tree, parent, libraryPath);
     auto directory = clipItem(tr("Sub directory: ") + material.getDirectory());
     addExpanded(tree, parent, directory);
