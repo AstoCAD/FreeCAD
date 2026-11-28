@@ -202,6 +202,65 @@ class TestSketchJoinCurves(unittest.TestCase):
         # control
         self._joinSplineWithControlPointsAndLine(2)
 
+    def _spline(self, poles, degree):
+        spline = Part.BSplineCurve()
+        spline.buildFromPolesMultsKnots(
+            [V(*p) for p in poles], [degree + 1, degree + 1], [0, 1], False, degree
+        )
+        return spline
+
+    def _assertOneControlPointPerPole(self, splineId):
+        poles = self.sketch.Geometry[splineId].getPoles()
+        matched = []
+        for c in self._constraints("InternalAlignment"):
+            geo = self.sketch.Geometry[c.First]
+            if c.Second != splineId or not isinstance(geo, Part.Circle):
+                continue
+            distances = [(geo.Location - pole).Length for pole in poles]
+            self.assertLess(min(distances), 1e-6, "a control point is not on a pole")
+            matched.append(distances.index(min(distances)))
+        self.assertEqual(sorted(matched), list(range(len(poles))))
+
+    def _joinSplinesWithControlPoints(self, first, second, joinAtStart, continuity):
+        # The first spline has its control points shown. The degree elevation and the C1
+        # joint change its poles: each control point must still be on its pole of the joined
+        # spline (join() does not solve, so they are checked as join() leaves them).
+        self.sketch.addGeometry(first)  # 0
+        self.sketch.exposeInternalGeometry(0)
+        second = self.sketch.addGeometry(second)
+        self.sketch.join(0, 1 if joinAtStart else 2, second, 1, continuity)
+
+        splines = [i for i, g in enumerate(self.sketch.Geometry) if isinstance(g, Part.BSplineCurve)]
+        self.assertEqual(len(splines), 1)
+        self._assertOneControlPointPerPole(splines[0])
+        poles = self.sketch.Geometry[splines[0]].getPoles()
+        self._assertValid()
+        for before, after in zip(poles, self.sketch.Geometry[splines[0]].getPoles()):
+            self.assertLess((after - before).Length, 1e-6, "the curve moved")
+        self._assertOneControlPointPerPole(splines[0])
+
+    def testJoinSplinesWithC1ContinuityRealignsControlPoints(self):
+        # the pole of the first spline at the joint is not a pole of the C1 joined spline
+        first = self._spline([(0, 0, 0), (10, 10, 0), (20, 10, 0), (30, 0, 0)], 3)
+        second = self._spline([(30, 0, 0), (40, -10, 0), (50, -10, 0), (60, 0, 0)], 3)
+        self._joinSplinesWithControlPoints(first, second, False, 1)
+
+    def testJoinReversedSplineWithC1ContinuityRealignsControlPoints(self):
+        first = self._spline([(30, 0, 0), (20, 10, 0), (10, 10, 0), (0, 0, 0)], 3)
+        second = self._spline([(30, 0, 0), (40, -10, 0), (50, -10, 0), (60, 0, 0)], 3)
+        self._joinSplinesWithControlPoints(first, second, True, 1)
+
+    def testJoinSplineOfLowerDegreeRealignsControlPoints(self):
+        # raising the degree of the first spline moves its inner poles
+        first = self._spline([(0, 0, 0), (10, 10, 0), (20, 0, 0)], 2)
+        second = self._spline([(20, 0, 0), (30, -10, 0), (40, -10, 0), (50, 0, 0)], 3)
+        self._joinSplinesWithControlPoints(first, second, False, 0)
+
+    def testJoinReversedSplineOfLowerDegreeRealignsControlPoints(self):
+        first = self._spline([(20, 0, 0), (10, 10, 0), (0, 0, 0)], 2)
+        second = self._spline([(20, 0, 0), (30, -10, 0), (40, -10, 0), (50, 0, 0)], 3)
+        self._joinSplinesWithControlPoints(first, second, True, 0)
+
     def _joinArcAndLine(self, arc, arcFirst, recompute=True):
         # the sketch end point of the arc (geometry 0) is joined to a line going down from it
         self.sketch.addGeometry(arc)  # 0
