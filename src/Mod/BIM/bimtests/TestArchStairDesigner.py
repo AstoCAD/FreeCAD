@@ -427,6 +427,28 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
         self.assertFalse(stair.Proxy.rebuild_pending())
         self.assertAlmostEqual(top(), before, places=6)
 
+    def test_aborted_deferred_changes_leave_no_pending_rebuild(self):
+        # Cancelling the task panel in manual mode aborts its transaction,
+        # which restores the inputs: no rebuild waits for the next session.
+        stair = make_stair(floor_height=600.0, flight_length=800.0, width=700.0, steps=3)
+        self.document.recompute()
+        height = stair.FloorHeight.Value
+        self.document.UndoMode = 1
+        self.document.openTransaction("Edit Stair")
+        stair.Proxy.defer_rebuilds(stair, True)
+        stair.FloorHeight = height + 220.0
+        self.assertTrue(stair.Proxy.rebuild_pending())
+        stair.Proxy.end_deferral(discard=True)
+        self.document.abortTransaction()
+        self.document.recompute()
+        self.assertAlmostEqual(stair.FloorHeight.Value, height, places=6)
+        self.assertFalse(stair.Proxy.rebuild_pending())
+        # Closing without aborting keeps the pending rebuild.
+        stair.Proxy.defer_rebuilds(stair, True)
+        stair.FloorHeight = height + 220.0
+        stair.Proxy.end_deferral()
+        self.assertTrue(stair.Proxy.rebuild_pending())
+
     def test_exit_width_sets_where_a_turned_exit_opens(self):
         # The second flight exits to the right, onto its inner side, x = 110,
         # which ends at y = -1540. The last riser runs along that side from

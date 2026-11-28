@@ -201,15 +201,19 @@ class StairDesignerTaskPanel(
             else translate("BIM", "Rebuilds the stair now")
         )
 
-    def _end_deferral(self):
-        """Leave manual mode as the panel closes, keeping pending changes."""
+    def _end_deferral(self, discard=False):
+        """Leave manual mode as the panel closes.
+
+        Pending changes are kept, unless ``discard`` says the panel's
+        transaction is aborted, which undoes them.
+        """
 
         try:
             proxy = getattr(self.stair, "Proxy", None)
         except ReferenceError:
             return
-        if proxy is not None and hasattr(proxy, "defer_rebuilds"):
-            proxy._deferred = False
+        if proxy is not None and hasattr(proxy, "end_deferral"):
+            proxy.end_deferral(discard)
 
     def _form_destroyed(self, *args):
         self._closed = True
@@ -628,12 +632,11 @@ class StairDesignerTaskPanel(
         self._loading = True
         self._remove_position_dragger()
         self._remove_selection_observer()
-        self._end_deferral()
         doc = self.stair.Document
         gui_doc = FreeCADGui.ActiveDocument
-        if self.is_creating:
-            gui_doc.abortCommand()
-        elif doc.getBookedTransactionID():
+        abort = self.is_creating or bool(doc.getBookedTransactionID())
+        self._end_deferral(discard=abort)
+        if abort:
             gui_doc.abortCommand()
         doc.recompute()
         if not self.is_creating:

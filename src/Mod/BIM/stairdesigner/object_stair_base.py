@@ -1209,6 +1209,19 @@ class StairBaseMixin:
     def rebuild_pending(self):
         return bool(getattr(self, "_rebuild_pending", False))
 
+    def end_deferral(self, discard=False):
+        """End the task panel's manual mode without rebuilding.
+
+        A pending rebuild waits for the next ``regenerate``, unless
+        ``discard`` says the deferred changes are undone, as when the
+        transaction that recorded them is aborted: the abort restores the
+        inputs without passing through ``onChanged``.
+        """
+
+        self._deferred = False
+        if discard:
+            self._rebuild_pending = False
+
     def regenerate(self, obj):
         """Rebuild the stair now, even while rebuilds are deferred."""
 
