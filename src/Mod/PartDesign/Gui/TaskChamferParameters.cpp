@@ -194,6 +194,8 @@ void TaskChamferParameters::onCheckBoxUseAllEdgesToggled(bool checked)
         chamfer->UseAllEdges.setValue(checked);
         chamfer->recomputeFeature();
         hideOnError();
+        // The edge set changed: show, move or hide the gizmo for the new result
+        setGizmoPositions();
     }
 }
 

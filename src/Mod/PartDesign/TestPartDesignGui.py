@@ -473,6 +473,62 @@ class PartDesignGuiTestCases(unittest.TestCase):
             else:
                 preferences.RemBool("EnableGizmos")
 
+    def testDressUpGizmosRecoverWhenUseAllEdgesIsUnticked(self):
+        Gui.activateWorkbench("PartDesignWorkbench")
+        preferences = App.ParamGet("User parameter:BaseApp/Preferences/Gui/Gizmos")
+        had_enabled = "EnableGizmos" in preferences.GetBools()
+        old_enabled = preferences.GetBool("EnableGizmos", True)
+        preferences.SetBool("EnableGizmos", True)
+        try:
+            for feature_type, size_property in (("Fillet", "Radius"), ("Chamfer", "Size")):
+                with self.subTest(feature=feature_type):
+                    body = self.Doc.addObject("PartDesign::Body", "Body")
+                    box = body.newObject("PartDesign::AdditiveBox", "Box")
+                    box.Length = box.Width = box.Height = 1
+                    self.Doc.recompute()
+                    feature = body.newObject("PartDesign::" + feature_type, feature_type)
+                    feature.Base = (box, ["Edge1"])
+                    # Pick a size that is valid for the referenced edge alone but
+                    # too large for all edges of the unit cube.
+                    for size in (0.6, 0.8, 0.9):
+                        setattr(feature, size_property, size)
+                        feature.UseAllEdges = False
+                        self.Doc.recompute()
+                        if not feature.isValid():
+                            continue
+                        feature.UseAllEdges = True
+                        self.Doc.recompute()
+                        if not feature.isValid():
+                            break
+                    self.assertTrue(feature.UseAllEdges)
+                    self.assertFalse(feature.isValid(), "Test requires an invalid all-edges feature")
+                    try:
+                        self.assertTrue(Gui.getDocument(self.Doc.Name).setEdit(feature.Name))
+                        Gui.updateGui()
+                        switches = self.dressUpGizmoSwitches()
+                        self.assertEqual(len(switches), 1)
+                        switch = switches[0]
+                        self.assertFalse(switch.getField("on").getValue())
+                        boxes = [widget for widget in Gui.getMainWindow().findChildren(
+                            QtGui.QCheckBox, "checkBoxUseAllEdges") if widget.isVisible()]
+                        self.assertEqual(len(boxes), 1)
+                        boxes[0].setChecked(False)
+                        Gui.updateGui()
+                        self.assertFalse(feature.UseAllEdges)
+                        self.assertTrue(feature.isValid(), feature.State)
+                        self.assertTrue(switch.getField("on").getValue(),
+                                        "All Edges toggle to valid keeps hidden gizmos")
+                        self.assertTrue(self.dressUpGizmoPositions(switch))
+                    finally:
+                        Gui.getDocument(self.Doc.Name).resetEdit()
+                        if Gui.Control.activeDialog():
+                            Gui.Control.closeDialog()
+        finally:
+            if had_enabled:
+                preferences.SetBool("EnableGizmos", old_enabled)
+            else:
+                preferences.RemBool("EnableGizmos")
+
     def testRefuseToMoveSingleFeature(self):
         FreeCAD.Console.PrintMessage(
             "Testing refuse to move the feature with dependencies from one body to another\n"
