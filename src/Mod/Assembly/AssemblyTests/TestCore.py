@@ -840,6 +840,53 @@ class TestCore(AssemblyTestBase):
         self.doc.recompute()
         self.assertEqual(int(float(bom.get("B2"))), 7)
 
+    def _check_bom_draft_array(self, link_base):
+        import Draft
+
+        if link_base:
+            source = self.doc.addObject("Part::Box", "WidgetSource")
+            source.Label = "Widget"
+            base = self.assembly.newObject("App::Link", "WidgetLink")
+            base.LinkedObject = source
+        else:
+            base = self.assembly.newObject("Part::Box", "Widget")
+            base.Label = "Widget"
+        self.doc.recompute()
+        array = Draft.make_ortho_array(
+            base,
+            v_x=App.Vector(20, 0, 0),
+            v_y=App.Vector(0, 20, 0),
+            v_z=App.Vector(0, 0, 20),
+            n_x=3,
+            n_y=1,
+            n_z=1,
+            use_link=False,
+        )
+        if array not in self.assembly.Group:
+            self.assembly.addObject(array)
+        self.doc.recompute()
+        self.assertIn(base, self.assembly.Group)
+        self.assertEqual(array.Count, 3)
+        bom = self.assembly.newObject("Assembly::BomObject", "BillOfMaterials")
+        bom.columnsNames = ["Index", "Name", "Quantity"]
+        self.doc.recompute()
+        self.assertNotIn("Invalid", bom.State)
+
+        rows = []
+        for row in range(2, 10):
+            if bom.getContents(f"A{row}"):
+                rows.append(
+                    (bom.get(f"A{row}"), bom.get(f"B{row}"), int(float(bom.get(f"C{row}"))))
+                )
+        # The Base is one of the array's copies, not one more component.
+        self.assertEqual(rows, [("1", array.Label, 1), ("1.1", "Widget", 3)])
+
+    def test_bom_lists_draft_array_base_once(self):
+        self._check_bom_draft_array(link_base=False)
+
+    def test_bom_lists_linked_part_of_draft_array_link_base(self):
+        self._check_bom_draft_array(link_base=True)
+
     def test_snapshot_restores_remaining_components_after_deletion(self):
         """Deleting a captured component must not shift the other captured states."""
         import CommandCreateSnapshot
