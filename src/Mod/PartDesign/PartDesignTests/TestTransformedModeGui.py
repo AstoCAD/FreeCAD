@@ -108,3 +108,34 @@ class TestTransformedModeGui(unittest.TestCase):
         items[0].setCheckState(QtCore.Qt.Checked)
         self.pump()
         self.assertEqual(pattern.Originals, [self.box, other])
+
+    def testCheckingFeatureWithoutRecomputeOnChangeAddsIt(self):
+        # "Recompute on change" off must only defer the recompute, not drop the change
+        other = self.body.newObject("PartDesign::AdditiveBox", "OtherBox")
+        pattern = self.body.newObject("PartDesign::LinearPattern", "LinearPattern")
+        pattern.Originals = [self.box]
+        x_axis = [f for f in self.body.Origin.OriginFeatures if f.Role == "X_Axis"][0]
+        pattern.Direction = (x_axis, [""])
+        pattern.Length = 10
+        pattern.Occurrences = 2
+        self.doc.recompute()
+
+        self.gui_doc.setEdit(pattern.Name)
+        self.pump()
+        group = self.featureGroup()
+        update = group.parentWidget().findChild(QtWidgets.QCheckBox, "checkBoxUpdateView")
+        self.assertIsNotNone(update)
+        update.setChecked(False)
+        self.pump()
+
+        widget = group.findChild(QtWidgets.QListWidget, "listWidgetFeatures")
+        items = [
+            widget.item(row)
+            for row in range(widget.count())
+            if widget.item(row).text() == other.Label
+        ]
+        self.assertEqual(len(items), 1)
+
+        items[0].setCheckState(QtCore.Qt.Checked)
+        self.pump()
+        self.assertEqual(pattern.Originals, [self.box, other])

@@ -27,6 +27,7 @@
 #include <QListWidget>
 #include <QListWidgetItem>
 #include <QIcon>
+#include <QSignalBlocker>
 
 #include <unordered_set>
 
@@ -158,17 +159,17 @@ void TaskTransformedParameters::onSelectionChanged(const Gui::SelectionChanges& 
 
 void TaskTransformedParameters::populateFeatureList()
 {
-    blockUpdate = true;  // Prevent itemChanged signals during population
+    // Prevent itemChanged signals during population. Do not use blockUpdate: the derived panels
+    // own it for "Recompute on change".
+    QSignalBlocker blocker(ui->listWidgetFeatures);
     ui->listWidgetFeatures->clear();
 
     auto pcTransformed = getObject<PartDesign::Transformed>();
     if (!pcTransformed) {
-        blockUpdate = false;
         return;
     }
     auto body = pcTransformed->getFeatureBody();
     if (!body) {
-        blockUpdate = false;
         return;
     }
 
@@ -208,12 +209,11 @@ void TaskTransformedParameters::populateFeatureList()
             ui->listWidgetFeatures->addItem(item);
         }
     }
-    blockUpdate = false;  // Re-enable itemChanged signals
 }
 
 void TaskTransformedParameters::onFeatureItemChanged(QListWidgetItem* item)
 {
-    if (blockUpdate || !item) {
+    if (!item) {
         return;
     }
     auto pcTransformed = getObject<PartDesign::Transformed>();
@@ -310,9 +310,10 @@ void TaskTransformedParameters::onGroupFeaturesToggled(bool checked)
         }
     }
     else {  // Switched TO WholeShape mode
-        blockUpdate = true;
-        ui->listWidgetFeatures->clear();  // Clear visual list
-        blockUpdate = false;
+        {
+            QSignalBlocker blocker(ui->listWidgetFeatures);
+            ui->listWidgetFeatures->clear();  // Clear visual list
+        }
 
         // Keep the Originals property: it is ignored in WholeShape mode, and keeping it lets the
         // user switch back to Features mode without losing the selected features.
