@@ -2267,7 +2267,8 @@ bool _checkSel(Gui::Command* cmd, std::vector<Gui::SelectionObject>& selection,
     return true;
 }
 
-//! return the vertices in the selection as [Base::Vector3d]
+//! return the vertices in the selection as [Base::Vector3d], or none if a selected vertex
+//! no longer exists
 std::vector<Base::Vector3d> _getVertexPoints(const std::vector<std::string>& SubNames,
                                              TechDraw::DrawViewPart* objFeat)
 {
@@ -2277,6 +2278,10 @@ std::vector<Base::Vector3d> _getVertexPoints(const std::vector<std::string>& Sub
         if (GeoType == "Vertex") {
             int GeoId = TechDraw::DrawUtil::getIndexFromName(Name);
             TechDraw::VertexPtr vert = objFeat->getProjVertexByIndex(GeoId);
+            if (!vert) {
+                // the selection is stale; the remaining points would be in the wrong order
+                return {};
+            }
             vertexPoints.push_back(vert->point());
         }
     }
