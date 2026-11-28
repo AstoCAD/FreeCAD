@@ -1174,6 +1174,7 @@ protected:
     );
 
     void buildShape();
+    void onBeforeChange(const App::Property* prop) override;
     /// get called by the container when a property has changed
     void onChanged(const App::Property* /*prop*/) override;
 
@@ -1192,6 +1193,8 @@ protected:
     void onConstraintsChanged();
     void onExternalGeoChanged();
     void onExternalGeometryChanged();
+    /// Moves the entries of ExternalTypes with those of ExternalGeometry, see previousExternalLinks
+    void alignExternalTypes();
     void onExternalContextChanged();
     void onPlacementChanged();
     void onExpressionEngineChanged();
@@ -1390,6 +1393,17 @@ private:
     // backup of ExternalGeometry in case of element reference change
     // (ExternalGeometry first, then ExternalContextGeometry)
     std::vector<std::string> externalGeoRef;
+
+    /// ExternalGeometry and ExternalTypes just before ExternalGeometry changes. ExternalTypes is
+    /// parallel to ExternalGeometry, but ExternalGeometry is also written where the sketch does
+    /// not write the types, e.g. when a linked object is deleted.
+    struct ExternalLinks
+    {
+        std::vector<App::DocumentObject*> objs;
+        std::vector<std::string> subs;
+        std::vector<long> types;
+    };
+    std::optional<ExternalLinks> previousExternalLinks;
 
     /// All the external references: ExternalGeometry first, then ExternalContextGeometry
     /// (flattened in the order of its links). Types are padded with projections.

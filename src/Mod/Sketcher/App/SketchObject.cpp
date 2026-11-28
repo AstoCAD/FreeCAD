@@ -1067,8 +1067,28 @@ static inline bool checkMigration(Part::PropertyGeometryList &prop)
     return false;
 }
 
+void SketchObject::onBeforeChange(const App::Property* prop)
+{
+    if (prop == &ExternalGeometry) {
+        previousExternalLinks.reset();
+        auto doc = getDocument();
+        // restore and undo/redo write ExternalTypes themselves
+        if (!isRestoring() && doc && !doc->isPerformingTransaction()) {
+            previousExternalLinks = ExternalLinks {
+                ExternalGeometry.getValues(),
+                ExternalGeometry.getSubValues(),
+                ExternalTypes.getValues()
+            };
+        }
+    }
+    Part::Part2DObject::onBeforeChange(prop);
+}
+
 void SketchObject::onChanged(const App::Property* prop)
 {
+    if (prop == &ExternalGeometry) {
+        alignExternalTypes();
+    }
     if (prop == &LockedLayers || prop == &UnconstrainedLayers) {
         solverNeedsUpdate = true;
         if (!isRestoring() && getDocument() && !getDocument()->isPerformingTransaction()) {
@@ -1363,6 +1383,49 @@ void SketchObject::onExternalGeometryChanged()
         // fully restored
         updateGeometryRefs();
         signalElementsChanged();
+    }
+}
+
+void SketchObject::alignExternalTypes()
+{
+    if (!previousExternalLinks) {
+        return;
+    }
+    const ExternalLinks previous = std::move(*previousExternalLinks);
+    previousExternalLinks.reset();
+
+    const auto& objs = ExternalGeometry.getValues();
+    const auto& subs = ExternalGeometry.getSubValues();
+    if (objs.size() == previous.objs.size() || previous.objs.size() != previous.subs.size()) {
+        // Same count: the links keep their positions, e.g. an element renamed by its object
+        return;
+    }
+
+    // ExternalTypes may be shorter than its links (older files): the missing ones are projections
+    auto previousTypes = previous.types;
+    previousTypes.resize(previous.objs.size(), static_cast<long>(ExtType::Projection));
+
+    // Each remaining link takes the type it had, new links are projections
+    std::vector<bool> used(previous.objs.size(), false);
+    std::vector<long> types;
+    types.reserve(objs.size());
+    for (std::size_t i = 0; i < objs.size() && i < subs.size(); ++i) {
+        long type = static_cast<long>(ExtType::Projection);
+        for (std::size_t j = 0; j < previous.objs.size(); ++j) {
+            if (!used[j] && previous.objs[j] == objs[i] && previous.subs[j] == subs[i]) {
+                used[j] = true;
+                type = previousTypes[j];
+                break;
+            }
+        }
+        types.push_back(type);
+    }
+
+    // Only write where the types would otherwise move to other links
+    auto current = ExternalTypes.getValues();
+    current.resize(types.size(), static_cast<long>(ExtType::Projection));
+    if (types != current) {
+        ExternalTypes.setValues(types);
     }
 }
 
