@@ -840,6 +840,43 @@ class TestCore(AssemblyTestBase):
         self.doc.recompute()
         self.assertEqual(int(float(bom.get("B2"))), 7)
 
+    def _check_bom_link_array_mirrored_element(self, show_element):
+        source = self.doc.addObject("Part::Box", "ArraySource")
+        source.Label = "Rod"
+        group = self.assembly.newObject("App::Link", "LinkGroup")
+        group.LinkedObject = source
+        group.ShowElement = True
+        group.ElementCount = 3
+        self.doc.recompute()
+        group.ElementList[1].ScaleVector = App.Vector(-1, 1, 1)
+        if not show_element:
+            # Collapsing the elements keeps their scales in ScaleList.
+            group.ShowElement = False
+        self.doc.recompute()
+        if not show_element:
+            self.assertEqual(len(group.ElementList), 0)
+            self.assertEqual(tuple(group.ScaleList[1]), (-1.0, 1.0, 1.0))
+        bom = self.assembly.newObject("Assembly::BomObject", "BillOfMaterials")
+        bom.columnsNames = ["Name", "Quantity"]
+        self.doc.recompute()
+        self.assertNotIn("Invalid", bom.State)
+
+        rows = sorted(
+            (bom.get(cell), int(float(bom.get("B" + cell[1:]))))
+            for cell in bom.getNonEmptyCells()
+            if cell.startswith("A") and int(cell[1:]) > 1
+        )
+        suffix = App.ParamGet("User parameter:BaseApp/Preferences/Mod/Assembly").GetString(
+            "BomMirroredSuffix", " (mirrored)"
+        )
+        self.assertEqual(rows, sorted([(source.Label, 2), (source.Label + suffix, 1)]))
+
+    def test_bom_separates_mirrored_element_of_link_array(self):
+        self._check_bom_link_array_mirrored_element(show_element=True)
+
+    def test_bom_separates_mirrored_scale_list_entry_of_link_array(self):
+        self._check_bom_link_array_mirrored_element(show_element=False)
+
     def _check_bom_draft_array(self, link_base):
         import Draft
 
