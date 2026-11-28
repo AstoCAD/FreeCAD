@@ -2371,3 +2371,36 @@ class TestCore(AssemblyTestBase):
             kept.Placement.isSame(solved, 1e-7),
             "'{}' failed - {} not restored to {}".format(operation, kept.Placement, solved),
         )
+
+    def test_undo_solve_ignores_objects_created_after_a_part_was_freed(self):
+        """undoSolve() must not write a freed part's saved placement onto a new object
+        that the allocator placed at the same address."""
+        self.doc.UndoMode = 0  # really free the deleted part
+        grounded = self.assembly.newObject("Part::Box", "Grounded")
+        deleted = self.assembly.newObject("Part::Box", "Deleted")
+        deleted.Placement = App.Placement(App.Vector(7.25, 8.5, 9.75), App.Rotation())
+        self.doc.recompute()
+
+        ground = self.jointgroup.newObject("App::FeaturePython", "GroundedJoint")
+        JointObject.GroundedJoint(ground, grounded)
+        joint = self.jointgroup.newObject("App::FeaturePython", "FixedDeleted")
+        JointObject.Joint(joint, JointObject.JointTypes.index("Fixed"))
+        joint.Proxy.setJointConnectors(
+            joint, [[grounded, ["Face6", "Vertex7"]], [deleted, ["Face6", "Vertex7"]]]
+        )
+        self.doc.recompute()
+        self.assertEqual(self.assembly.solve(True), 0)
+
+        self.doc.removeObject(joint.Name)
+        self.doc.removeObject(deleted.Name)
+        far = App.Placement(App.Vector(1000, 0, 0), App.Rotation())
+        fresh = []
+        for i in range(200):
+            box = self.doc.addObject("Part::Box", "Fresh{}".format(i))
+            box.Placement = far
+            fresh.append(box)
+
+        self.assembly.undoSolve()
+
+        moved = [box.Name for box in fresh if not box.Placement.isSame(far, 1e-9)]
+        self.assertEqual(moved, [])

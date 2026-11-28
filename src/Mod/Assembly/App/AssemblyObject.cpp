@@ -295,6 +295,7 @@ void AssemblyObject::forgetObjects(const std::function<bool(const App::DocumentO
     std::erase_if(objectPartMap, [&](const auto& entry) { return isGone(entry.first); });
     std::erase_if(rigidPlacementCache, [&](const auto& entry) { return isGone(entry.first); });
     std::erase_if(draggedParts, isGone);
+    std::erase_if(previousPositions, [&](const auto& entry) { return isGone(entry.first); });
     contactDragCache.reset();  // Keyed by object: a new object may reuse the address.
 
     // The rigid clusters are rebuilt at the next solve. Until then they must not name a
@@ -939,7 +940,7 @@ void AssemblyObject::savePlacementsForUndo()
             continue;
         }
 
-        previousPositions.emplace_back(App::DocumentObjectWeakPtrT(obj), propPlc->getValue());
+        previousPositions.emplace_back(obj, propPlc->getValue());
     }
 }
 
@@ -950,8 +951,7 @@ void AssemblyObject::undoSolve()
     }
 
     for (auto& pair : previousPositions) {
-        // Null if the object was deleted since the solve.
-        App::DocumentObject* obj = pair.first.get<App::DocumentObject>();
+        App::DocumentObject* obj = pair.first;
         if (!obj) {
             continue;
         }

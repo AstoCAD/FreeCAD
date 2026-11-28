@@ -299,8 +299,9 @@ private:
     // Geometry that resolveContactMove() reuses between the mouse moves of one drag.
     std::shared_ptr<ContactDragCache> contactDragCache;
 
-    // Weak pointers: the parts may be deleted before undoSolve() is called.
-    std::vector<std::pair<App::DocumentObjectWeakPtrT, Base::Placement>> previousPositions;
+    // forgetObjects() drops the parts deleted before undoSolve() is called. A weak pointer
+    // would not do: it revives when a new object reuses the address of a freed one.
+    std::vector<std::pair<App::DocumentObject*, Base::Placement>> previousPositions;
 
     bool bundleFixed;
 
