@@ -140,6 +140,8 @@ void TaskFilletParameters::onCheckBoxUseAllEdgesToggled(bool checked)
         fillet->UseAllEdges.setValue(checked);
         fillet->recomputeFeature();
         hideOnError();
+        // The edge set changed: show, move or hide the gizmo for the new result
+        setGizmoPositions();
     }
 }
 
