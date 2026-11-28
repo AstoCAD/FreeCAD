@@ -47,6 +47,15 @@ class TestCsgPolyhedron(unittest.TestCase):
         shape = self._import("polyhedron(%s, triangles = %s, convexity = 1);" % (POINTS, FACETS))
         self.assertAlmostEqual(shape.Volume, 1000.0 / 6.0, places=6)
 
+    def test_faces_without_arguments(self):
+        """CSG files exported by earlier FreeCAD versions have no convexity."""
+        shape = self._import("polyhedron(%s, faces = %s);" % (POINTS, FACETS))
+        self.assertAlmostEqual(shape.Volume, 1000.0 / 6.0, places=6)
+
+    def test_triangles_without_arguments(self):
+        shape = self._import("polyhedron(%s, triangles = %s);" % (POINTS, FACETS))
+        self.assertAlmostEqual(shape.Volume, 1000.0 / 6.0, places=6)
+
 
 if __name__ == "__main__":
     unittest.main()
