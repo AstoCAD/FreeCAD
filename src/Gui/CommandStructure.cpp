@@ -250,6 +250,14 @@ void StdCmdGroup::activated(int iMsg)
         "selected_objects = [o for o in Gui.Selection.getSelection(App.activeDocument().Name) "
         "if o.Document == App.activeDocument()]"
     );
+    // Of a selected group and its selected content only the group is moved, with its content:
+    // moving the content as well would take it out of its group.
+    doCommand(
+        Doc,
+        "selected_objects = [o for o in selected_objects if not any("
+        "s != o and s.hasExtension('App::GroupExtension') and s.hasObject(o, True) "
+        "for s in selected_objects)]"
+    );
 
     std::string GroupName;
     GroupName = getUniqueObjectName("Group");

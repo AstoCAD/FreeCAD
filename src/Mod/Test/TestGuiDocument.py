@@ -152,6 +152,24 @@ class TestGuiDocument(unittest.TestCase):
         self.assertEqual(group.Group, [outside])
         self.assertEqual(inside.getParentGeoFeatureGroup(), part)
 
+    def testGroupCommandKeepsContentOfSelectedGroup(self):
+        # A group selected together with its content (a box selection in the tree) was
+        # flattened: the content was moved out of it into the new group
+        parent = self.doc.addObject("App::DocumentObjectGroup", "Parent")
+        outer = parent.newObject("App::DocumentObjectGroup", "Outer")
+        inner = outer.newObject("App::DocumentObjectGroup", "Inner")
+        leaf = inner.newObject("App::FeaturePython", "Leaf")
+        child = outer.newObject("App::FeaturePython", "Child")
+        self.doc.recompute()
+
+        group = self._runGroupCommandOn([leaf, outer, child])
+
+        # the new group takes the place of the top-most selected object
+        self.assertEqual(group.getParent(), parent)
+        self.assertEqual(group.Group, [outer])
+        self.assertCountEqual(outer.Group, [inner, child])
+        self.assertEqual(inner.Group, [leaf])
+
     def testGroupCommandSkipsObjectsOfAnotherDocument(self):
         # A child picked under a link to another document resolves to an object of that
         # document: the group must not try to take it, and the local selection is still moved
