@@ -309,6 +309,17 @@ void BomObject::addObjectChildrenToBom(
         }
     }
 
+    // The components of a sub-assembly or part follow its row when its details are asked for:
+    // its group members, not every object it depends on (getOutList() also holds the objects
+    // used by its expressions).
+    auto addDetailsToBom = [this, &row](App::DocumentObject* obj, const std::string& objIndex) {
+        const bool isAssembly = obj->isDerivedFrom<AssemblyObject>();
+        if ((isAssembly && detailSubAssemblies.getValue())
+            || (!isAssembly && obj->isDerivedFrom<App::Part>() && detailParts.getValue())) {
+            addObjectChildrenToBom(static_cast<App::Part*>(obj)->Group.getValues(), row, objIndex);
+        }
+    };
+
     for (const auto& [child, isMirrored, quantity] : occurrences) {
         // Draft Array Detection
         auto* baseProp = child->getPropertyByName<App::PropertyLink>("Base");
@@ -364,15 +375,14 @@ void BomObject::addObjectChildrenToBom(
 
             // Add the Base Object as a sub-component
             // We use sub_index + ".1" to represent it is inside the array
-            addObjectToBom(baseObj, row, sub_index + ".1", baseMirrored, arrayCount);
+            const std::string baseIndex = sub_index + ".1";
+            addObjectToBom(baseObj, row, baseIndex, baseMirrored, arrayCount);
             row++;
+            // The Base has no row of its own among the components, so its details go here
+            addDetailsToBom(baseObj, baseIndex);
         }
-        else if ((child->isDerivedFrom<AssemblyObject>() && detailSubAssemblies.getValue())
-            || (!child->isDerivedFrom<AssemblyObject>() && child->isDerivedFrom<App::Part>()
-                && detailParts.getValue())) {
-            // The components of the sub-assembly or part, not every object it depends on
-            // (getOutList() also holds the objects used by its expressions).
-            addObjectChildrenToBom(static_cast<App::Part*>(child)->Group.getValues(), row, sub_index);
+        else {
+            addDetailsToBom(child, sub_index);
         }
     }
 }

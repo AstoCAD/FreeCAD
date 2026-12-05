@@ -924,6 +924,48 @@ class TestCore(AssemblyTestBase):
     def test_bom_lists_linked_part_of_draft_array_link_base(self):
         self._check_bom_draft_array(link_base=True)
 
+    def test_bom_details_part_that_is_draft_array_base(self):
+        """The Base of a Draft array has no row of its own, so the array's sub-row is where
+        the content of an App::Part Base is listed."""
+        import Draft
+
+        holder = self.assembly.newObject("App::Part", "Holder")
+        holder.Label = "Holder"
+        inner = holder.newObject("Part::Box", "Inner")
+        inner.Label = "Inner"
+        self.doc.recompute()
+        array = Draft.make_ortho_array(
+            holder,
+            v_x=App.Vector(20, 0, 0),
+            v_y=App.Vector(0, 20, 0),
+            v_z=App.Vector(0, 0, 20),
+            n_x=3,
+            n_y=1,
+            n_z=1,
+            use_link=False,
+        )
+        if array not in self.assembly.Group:
+            self.assembly.addObject(array)
+        self.doc.recompute()
+        for detail_parts, expected in (
+            (True, [("1", array.Label, 1), ("1.1", "Holder", 3), ("1.1.1", "Inner", 1)]),
+            (False, [("1", array.Label, 1), ("1.1", "Holder", 3)]),
+        ):
+            with self.subTest(detail_parts=detail_parts):
+                bom = self.assembly.newObject("Assembly::BomObject", "BillOfMaterials")
+                bom.columnsNames = ["Index", "Name", "Quantity"]
+                bom.detailParts = detail_parts
+                self.doc.recompute()
+                self.assertNotIn("Invalid", bom.State)
+                rows = []
+                for row in range(2, 10):
+                    if bom.getContents(f"A{row}"):
+                        rows.append(
+                            (bom.get(f"A{row}"), bom.get(f"B{row}"), int(float(bom.get(f"C{row}"))))
+                        )
+                self.assertEqual(rows, expected)
+                self.doc.removeObject(bom.Name)
+
     def test_snapshot_restores_remaining_components_after_deletion(self):
         """Deleting a captured component must not shift the other captured states."""
         import CommandCreateSnapshot
