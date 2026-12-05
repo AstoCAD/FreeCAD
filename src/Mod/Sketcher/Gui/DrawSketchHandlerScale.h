@@ -133,12 +133,23 @@ public:
 
             commandAddShapeGeometryAndConstraints();
 
+            // Names and labels go to the new constraints by position. That holds only when the
+            // sketch took all of them: it refuses those of a layer that does not use constraints.
+            const int addedConstraintCount = sketchgui->getSketchObject()->Constraints.getSize()
+                - initialConstraintCount;
+            const bool tookAllConstraints = addedConstraintCount
+                == static_cast<int>(ShapeConstraints.size());
+
             if (deleteOriginal) {
-                reassignConstraintNames(initialConstraintCount);
+                if (tookAllConstraints) {
+                    reassignConstraintNames(initialConstraintCount);
+                }
                 reassignFacadeIds();
             }
 
-            scaleLabels(initialConstraintCount);
+            if (tookAllConstraints) {
+                scaleLabels(initialConstraintCount);
+            }
             commitCommand();
         }
         catch (const Base::Exception& e) {
@@ -319,13 +330,10 @@ private:
             return;
         }
 
+        // A failure (the originals are on a locked layer) goes to executeCommands(): the
+        // scaled geometry and its constraints are numbered for a sketch without the originals.
         if (isAllGeoIds) {
-            try {
-                Gui::cmdAppObjectArgs(sketchgui->getObject(), "deleteAllGeometry(True)");
-            }
-            catch (const Base::Exception& e) {
-                Base::Console().error("{}\n", e.what());
-            }
+            Gui::cmdAppObjectArgs(sketchgui->getObject(), "deleteAllGeometry(True)");
         }
         else {
             std::stringstream stream;
@@ -333,16 +341,11 @@ private:
                 stream << listOfGeoIds[j] << ",";
             }
             stream << listOfGeoIds[listOfGeoIds.size() - 1];
-            try {
-                Gui::cmdAppObjectArgs(
-                    sketchgui->getObject(),
-                    "delGeometries([%s], True)",
-                    stream.str().c_str()
-                );
-            }
-            catch (const Base::Exception& e) {
-                Base::Console().error("{}\n", e.what());
-            }
+            Gui::cmdAppObjectArgs(
+                sketchgui->getObject(),
+                "delGeometries([%s], True)",
+                stream.str().c_str()
+            );
         }
     }
     void reassignFacadeIds()

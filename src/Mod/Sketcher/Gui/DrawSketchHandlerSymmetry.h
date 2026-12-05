@@ -237,12 +237,9 @@ public:
             stream << listOfGeoIds[j] << ",";
         }
         stream << listOfGeoIds[listOfGeoIds.size() - 1];
-        try {
-            Gui::cmdAppObjectArgs(sketchgui->getObject(), "delGeometries([%s])", stream.str().c_str());
-        }
-        catch (const Base::Exception& e) {
-            Base::Console().error("{}\n", e.what());
-        }
+        // A failure (the originals are on a locked layer) goes to executeCommands(), which
+        // aborts the command: the result must not stay beside originals that were to go.
+        Gui::cmdAppObjectArgs(sketchgui->getObject(), "delGeometries([%s])", stream.str().c_str());
     }
 
     void createShape(bool onlyeditoutline) override

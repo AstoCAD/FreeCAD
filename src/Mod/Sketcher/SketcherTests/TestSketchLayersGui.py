@@ -1408,3 +1408,67 @@ class TestSketchLayersGui(SketcherGuiTestCase):
         self.assertEqual(self.sketch.Annotations,[])
         self.doc.undo();self.flush_gui(100)
         self.assertEqual(self.sketch.Annotations[0]['Id'],annotation)
+
+    def move_first_edge(self):
+        """Run the Move tool on Edge1, from the origin to (0, 20)."""
+        view = Gui.activeDocument().activeView()
+        navigation = view.getNavigationType()
+        # an error of the tool must not block the test with a dialog
+        closer = QtCore.QTimer(Gui.getMainWindow())
+
+        def close_modal():
+            widget = QtGui.QApplication.activeModalWidget()
+            if widget is not None:
+                widget.reject()
+
+        closer.timeout.connect(close_modal)
+        closer.start(30)
+        try:
+            view.setNavigationType("Gui::CADNavigationStyle")
+            view.setCamera(
+                "#Inventor V2.1 ascii\nOrthographicCamera { position 0 0 100 "
+                "orientation 0 0 1 0 focalDistance 100 height 100 }"
+            )
+            self.flush_gui(150)
+            viewport = view.graphicsView().viewport()
+            Gui.Selection.clearSelection()
+            Gui.Selection.addSelection(self.sketch, "Edge1")
+            Gui.runCommand("Sketcher_Translate")
+            self.flush_gui(150)
+            for x, y in ((0, 0), (0, 20)):
+                point = self.viewport_to_qpoint(
+                    view, viewport, view.getPointOnScreen(App.Vector(x, y, 0))
+                )
+                self.move(viewport, point)
+                self.click(viewport, point)
+            self.flush_gui(150)
+            self.key_click(viewport, QtCore.Qt.Key_Escape)
+            self.flush_gui(50)
+        finally:
+            closer.stop()
+            closer.deleteLater()
+            view.setNavigationType(navigation)
+
+    def testMoveKeepsGeometryOnItsLayer(self):
+        # The tool adds its result as Python text, which carries no layer: the moved
+        # geometry arrived on the active layer.
+        layer = self.sketch.addLayer("Outline")
+        self.sketch.setGeometryLayer([0], layer)
+        self.assertEqual(self.sketch.ActiveLayer, 0)
+        self.doc.recompute()
+        self.move_first_edge()
+        self.assertEqual(self.sketch.GeometryCount, 1)
+        self.assertLess((self.sketch.Geometry[0].StartPoint - App.Vector(0, 20, 0)).Length, 1e-6)
+        self.assertEqual(self.sketch.getGeometryLayer(0), layer)
+
+    def testMoveOfLockedGeometryChangesNothing(self):
+        # The original cannot be deleted: the tool logged that and left the moved copy
+        # beside it.
+        layer = self.sketch.addLayer("Outline")
+        self.sketch.setGeometryLayer([0], layer)
+        self.sketch.LockedLayers = [layer]
+        self.doc.recompute()
+        self.move_first_edge()
+        self.assertEqual(self.sketch.GeometryCount, 1)
+        self.assertLess(self.sketch.Geometry[0].StartPoint.Length, 1e-6)
+        self.assertEqual(self.sketch.getGeometryLayer(0), layer)
