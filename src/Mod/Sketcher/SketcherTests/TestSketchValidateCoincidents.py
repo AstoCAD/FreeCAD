@@ -186,6 +186,36 @@ class TestSketchValidateCoincidents(unittest.TestCase):
         self.assertEqual(sketch.detectMissingPointOnPointConstraints(), 0)
         self.assertEqual(sketch.solve(), 0)
 
+    def testNoMissingCoincidentOnNeighbourEdge(self):
+        """A vertex that is point on object on the edge of its neighbour is held there: a
+        coincidence between the two would make the point on object redundant."""
+        sketch = self.Doc.addObject("Sketcher::SketchObject", "Sketch")
+        geo0 = sketch.addGeometry(Part.LineSegment(Vector(0, 0, 0), Vector(10, 0, 0)))
+        geo1 = sketch.addGeometry(Part.LineSegment(Vector(10, 0, 0), Vector(10, 10, 0)))
+        sketch.addConstraint(Sketcher.Constraint("PointOnObject", geo1, 1, geo0))
+        self.Doc.recompute()
+
+        self.assertEqual(sketch.detectMissingPointOnPointConstraints(), 0)
+        sketch.makeMissingPointOnPointCoincident()
+        self.Doc.recompute()
+        self.assertEqual(sketch.ConstraintCount, 1)
+        self.assertEqual(sketch.solve(), 0)
+
+        # geo2 only happens to start at the same place: it is still checked, and the
+        # coincidence it gets leaves the point on object as it is
+        geo2 = sketch.addGeometry(Part.LineSegment(Vector(10, 0, 0), Vector(20, -5, 0)))
+        self.Doc.recompute()
+        self.assertEqual(sketch.detectMissingPointOnPointConstraints(), 1)
+        missing = sketch.MissingPointOnPointConstraints[0]
+        self.assertEqual(missing[2:4], (geo2, 1))
+        self.assertIn(missing[:2], {(geo0, 2), (geo1, 1)})
+        sketch.makeMissingPointOnPointCoincident()
+        self.Doc.recompute()
+        self.assertEqual(sketch.ConstraintCount, 2)
+        self.assertEqual(sketch.detectMissingPointOnPointConstraints(), 0)
+        self.assertEqual(sketch.solve(), 0)
+        self.assertEqual(sketch.RedundantConstraints, [])
+
     def testDegenratedGeometryCase(self):
         sketch = self.Doc.addObject("Sketcher::SketchObject", "Sketch")
         v0 = Vector(-47.680691, 18.824165000000004, 0.0)

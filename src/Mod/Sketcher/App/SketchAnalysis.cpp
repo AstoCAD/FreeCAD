@@ -289,8 +289,10 @@ struct PointConstraints
         vertexIds.push_back(id);
     }
 
+    /// pointConstraints are the constraints that can hold a vertex at another vertex
+    /// (Coincident, Tangent, Perpendicular) or on an edge (PointOnObject).
     std::list<ConstraintIds> getMissingCoincidences(
-        std::vector<Sketcher::Constraint*>& allcoincid,
+        const std::vector<Sketcher::Constraint*>& pointConstraints,
         double precision
     )
     {
@@ -298,17 +300,19 @@ struct PointConstraints
 
         // Points that existing constraints already make coincident. Only a constraint between
         // two points does that: an endpoint-to-edge tangency, for instance, leaves its endpoint
-        // free to have a missing coincidence with its neighbours.
+        // free to have a missing coincidence with its neighbours. So does a point on object,
+        // except with the ends of its edge, see below.
         CoincidentPointSets coincidentPoints;
-        for (const auto* coincidence : allcoincid) {
-            if (coincidence->FirstPos == Sketcher::PointPos::none
-                || coincidence->SecondPos == Sketcher::PointPos::none) {
-                continue;
+        std::multimap<CoincidentPointSets::PointId, int> edgesHoldingPoint;
+        for (const auto* constraint : pointConstraints) {
+            const CoincidentPointSets::PointId first {constraint->First, constraint->FirstPos};
+            if (constraint->Type == Sketcher::PointOnObject) {
+                edgesHoldingPoint.emplace(first, constraint->Second);
             }
-            coincidentPoints.join(
-                {coincidence->First, coincidence->FirstPos},
-                {coincidence->Second, coincidence->SecondPos}
-            );
+            else if (constraint->FirstPos != Sketcher::PointPos::none
+                     && constraint->SecondPos != Sketcher::PointPos::none) {
+                coincidentPoints.join(first, {constraint->Second, constraint->SecondPos});
+            }
         }
 
         // Sort points in geographic order
@@ -334,6 +338,21 @@ struct PointConstraints
                     }
                     else {
                         break;
+                    }
+                }
+
+                // A vertex that is point on object on the edge of an adjacent vertex is held
+                // there: a coincidence between the two would make the point on object
+                // redundant. (An endpoint-to-edge tangency takes a coincidence beside it.)
+                for (const auto& vertex : vertexGrp) {
+                    const CoincidentPointSets::PointId point {vertex.GeoId, vertex.PosId};
+                    const auto [first, last] = edgesHoldingPoint.equal_range(point);
+                    for (auto held = first; held != last; ++held) {
+                        for (const auto& neighbour : vertexGrp) {
+                            if (neighbour.GeoId == held->second) {
+                                coincidentPoints.join(point, {neighbour.GeoId, neighbour.PosId});
+                            }
+                        }
                     }
                 }
 
@@ -521,17 +540,18 @@ int SketchAnalysis::detectMissingPointOnPointConstraints(double precision, bool 
         // TODO take into account single vertices ?
     }
 
-    // Build a list of all coincidences in the sketch
+    // Build a list of the constraints that hold a vertex at another vertex or on an edge
 
-    // Only constraints that can make two vertices coincide are relevant here. Any other
+    // Only these can make two vertices coincide, or become redundant when they do. Any other
     // constraint referencing a vertex (e.g. a dimension) must not hide a missing coincidence.
-    std::vector<Sketcher::Constraint*> coincidences;
+    std::vector<Sketcher::Constraint*> pointConstraints;
     for (auto& constraint : sketch->Constraints.getValues()) {
         // clang-format off
         if (constraint->Type == Sketcher::Coincident ||
             constraint->Type == Sketcher::Tangent ||
-            constraint->Type == Sketcher::Perpendicular) {
-            coincidences.push_back(constraint);
+            constraint->Type == Sketcher::Perpendicular ||
+            constraint->Type == Sketcher::PointOnObject) {
+            pointConstraints.push_back(constraint);
         }
         // clang-format on
         // TODO optimizing by removing constraints not applying on vertices ?
@@ -539,7 +559,7 @@ int SketchAnalysis::detectMissingPointOnPointConstraints(double precision, bool 
 
     // Holds the list of missing coincidences
     std::list<ConstraintIds> missingCoincidences
-        = pointConstr.getMissingCoincidences(coincidences, precision);
+        = pointConstr.getMissingCoincidences(pointConstraints, precision);
 
     // Update list of missing constraints stored as member variable of sketch
     this->vertexConstraints.clear();
