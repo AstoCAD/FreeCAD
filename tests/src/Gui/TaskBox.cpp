@@ -35,7 +35,11 @@ private Q_SLOTS:
 
         box->showHide();  // fold
         QTRY_VERIFY(box->maximumHeight() < 200);
-        box->showHide();  // unfold
+        // unfold: showHide() does nothing while the fold animation runs, so ask until it does
+        QVERIFY(QTest::qWaitFor([box]() {
+            box->showHide();
+            return box->isGroupVisible();
+        }));
         QTRY_COMPARE(box->maximumHeight(), QWIDGETSIZE_MAX);
 
         // the contents grow, as when the settings of a sketch layer are shown
