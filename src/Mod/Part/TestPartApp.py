@@ -1994,6 +1994,28 @@ class PartExtrusionTests(unittest.TestCase):
         self.assertNotIn("Invalid", extrusion.State)
         self.assertAlmostEqual(extrusion.Shape.Volume, 300 * math.sqrt(0.5), places=6)
 
+    def testExtrudeAlongPlaneOfPlacedWires(self):
+        """The plane of wires taken from a face was read without the location of the shape:
+        a rotated object was refused for a valid direction and accepted along its plane."""
+        top = [face for face in Part.makeBox(10, 10, 10).Faces if face.CenterOfMass.z > 9][0]
+        base_feature = self.Doc.addObject("Part::Feature", "Base")
+        base_feature.Shape = top.OuterWire
+        # the plane of the wire is now normal to Y
+        base_feature.Placement = Base.Placement(
+            Base.Vector(), Base.Rotation(Base.Vector(1, 0, 0), 90)
+        )
+        for direction, valid in ((Base.Vector(0, 1, 0), True), (Base.Vector(0, 0, 1), False)):
+            with self.subTest(direction=direction):
+                extrusion = self.Doc.addObject("Part::Extrusion", "Extrude")
+                extrusion.Base = base_feature
+                extrusion.Dir = direction
+                extrusion.LengthFwd = 5
+                extrusion.Solid = True
+                self.Doc.recompute()
+                self.assertEqual("Invalid" not in extrusion.State, valid)
+                if valid:
+                    self.assertAlmostEqual(extrusion.Shape.Volume, 500, places=6)
+
     def testNonFiniteLengthOrDirectionFails(self):
         # NaN passed the zero length checks and crashed the prism (segmentation fault)
         nan = float("nan")

@@ -117,9 +117,15 @@ void checkDirectionLeavesFacePlanes(const TopoShape& source, const ExtrusionPara
     }
     if (!hasFaces && params.solid) {
         BRepLib_FindSurface planeFinder(source.getShape(), -1, /*OnlyPlane=*/Standard_True);
-        if (planeFinder.Found()
-            && isInPlane(params.dir, GeomAdaptor_Surface(planeFinder.Surface()).Plane())) {
-            throw Base::ValueError("The extrusion direction lies in the plane of the wires to extrude");
+        if (planeFinder.Found()) {
+            // the surface is given in the frame of the wires: bring it where the direction is
+            gp_Pln plane = GeomAdaptor_Surface(planeFinder.Surface()).Plane();
+            plane.Transform(planeFinder.Location().Transformation());
+            if (isInPlane(params.dir, plane)) {
+                throw Base::ValueError(
+                    "The extrusion direction lies in the plane of the wires to extrude"
+                );
+            }
         }
     }
 }
