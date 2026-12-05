@@ -64,6 +64,27 @@ namespace
 {
 // marks an omitted optional lineNumber argument: the line number then follows the Qt style
 constexpr int NoLineNumberArgument{-1};
+// marks an omitted optional style argument: the default edge style then applies
+constexpr int NoStyleArgument{-1};
+
+//! applies the optional style and lineNumber arguments of the cosmetic edge makers. The line
+//! drawn is the line number: the one given, else the one of the given style. With neither, the
+//! edge is a continuous line, whatever the default edge style is.
+void setStyleAndLineNumber(LineFormat& format, int style, int lineNumber)
+{
+    constexpr int continuousLine{1};
+    if (style == NoStyleArgument) {
+        format.setStyle(LineFormat::getDefEdgeStyle());
+        format.setLineNumber(continuousLine);
+    }
+    else {
+        format.setStyle(style);
+        format.setLineNumber(LineGenerator::fromQtStyle(static_cast<Qt::PenStyle>(style)));
+    }
+    if (lineNumber != NoLineNumberArgument) {
+        format.setLineNumber(lineNumber);
+    }
+}
 
 //! returns true if all values are finite numbers, otherwise sets a Python ValueError with message
 bool checkFinite(std::initializer_list<double> values, const char* message)
@@ -465,11 +486,11 @@ PyObject* DrawViewPartPy::makeCosmeticLine(PyObject *args)
     // before building the line
     PyObject* pPnt1 = nullptr;
     PyObject* pPnt2 = nullptr;
-    int style = LineFormat::getDefEdgeStyle();
+    int style{NoStyleArgument};   // the default edge style unless given
     double weight = LineFormat::getDefEdgeWidth();
     Base::Color defCol = LineFormat::getDefEdgeColor();
     PyObject* pColor = nullptr;
-    int lineNumber{NoLineNumberArgument};   // derived from style unless given
+    int lineNumber{NoLineNumberArgument};   // derived from a given style unless given
 
     if (!PyArg_ParseTuple(args, "O!O!|idO!i", &(Base::VectorPy::Type), &pPnt1,
                                         &(Base::VectorPy::Type), &pPnt2,
@@ -494,13 +515,9 @@ PyObject* DrawViewPartPy::makeCosmeticLine(PyObject *args)
     std::string newTag = dvp->addCosmeticEdge(DU::invertY(pnt1), DU::invertY(pnt2));
     TechDraw::CosmeticEdge* ce = dvp->getCosmeticEdge(newTag);
     if (ce) {
-        ce->m_format.setStyle(style);
-        ce->m_format.setLineNumber(LineGenerator::fromQtStyle(static_cast<Qt::PenStyle>(style)));
+        setStyleAndLineNumber(ce->m_format, style, lineNumber);
         ce->m_format.setWidth(weight);
         ce->m_format.setColor(pColor ? DrawUtil::pyTupleToColor(pColor) : defCol);
-        if (lineNumber != NoLineNumberArgument) {
-            ce->m_format.setLineNumber(lineNumber);
-        }
     }
     else {
         PyErr_SetString(PyExc_RuntimeError, "DVPPI:makeCosmeticLine - line creation failed");
@@ -518,11 +535,11 @@ PyObject* DrawViewPartPy::makeCosmeticLine3D(PyObject *args)
     // input points are expected to be conventional 3d points
     PyObject* pPnt1 = nullptr;
     PyObject* pPnt2 = nullptr;
-    int style = LineFormat::getDefEdgeStyle();
+    int style{NoStyleArgument};   // the default edge style unless given
     double weight = LineFormat::getDefEdgeWidth();
     Base::Color defCol = LineFormat::getDefEdgeColor();
     PyObject* pColor = nullptr;
-    int lineNumber{NoLineNumberArgument};   // derived from style unless given
+    int lineNumber{NoLineNumberArgument};   // derived from a given style unless given
 
     if (!PyArg_ParseTuple(args, "O!O!|idO!i", &(Base::VectorPy::Type), &pPnt1,
                                         &(Base::VectorPy::Type), &pPnt2,
@@ -558,13 +575,9 @@ PyObject* DrawViewPartPy::makeCosmeticLine3D(PyObject *args)
     std::string newTag = dvp->addCosmeticEdge(pnt1, pnt2);
     TechDraw::CosmeticEdge* ce = dvp->getCosmeticEdge(newTag);
     if (ce) {
-        ce->m_format.setStyle(style);
-        ce->m_format.setLineNumber(LineGenerator::fromQtStyle(static_cast<Qt::PenStyle>(style)));
+        setStyleAndLineNumber(ce->m_format, style, lineNumber);
         ce->m_format.setWidth(weight);
         ce->m_format.setColor(pColor ? DrawUtil::pyTupleToColor(pColor) : defCol);
-        if (lineNumber != NoLineNumberArgument) {
-            ce->m_format.setLineNumber(lineNumber);
-        }
     }
     else {
         PyErr_SetString(PyExc_RuntimeError, "DVPPI:makeCosmeticLine - line creation failed");
@@ -582,11 +595,11 @@ PyObject* DrawViewPartPy::makeCosmeticCircle(PyObject *args)
     PyObject* pPnt1 = nullptr;
     constexpr double DefaultRadius{5.0};
     double radius = DefaultRadius;
-    int style = LineFormat::getDefEdgeStyle();
+    int style{NoStyleArgument};   // the default edge style unless given
     double weight = LineFormat::getDefEdgeWidth();
     Base::Color defCol = LineFormat::getDefEdgeColor();
     PyObject* pColor = nullptr;
-    int lineNumber{NoLineNumberArgument};   // derived from style unless given
+    int lineNumber{NoLineNumberArgument};   // derived from a given style unless given
 
     if (!PyArg_ParseTuple(args, "O!d|idO!i", &(Base::VectorPy::Type), &pPnt1,
                                         &radius,
@@ -616,13 +629,9 @@ PyObject* DrawViewPartPy::makeCosmeticCircle(PyObject *args)
     TechDraw::CosmeticEdge* ce = dvp->getCosmeticEdge(newTag);
     if (ce) {
         ce->permaRadius = radius;
-        ce->m_format.setStyle(style);
-        ce->m_format.setLineNumber(LineGenerator::fromQtStyle(static_cast<Qt::PenStyle>(style)));
+        setStyleAndLineNumber(ce->m_format, style, lineNumber);
         ce->m_format.setWidth(weight);
         ce->m_format.setColor(pColor ? DrawUtil::pyTupleToColor(pColor) : defCol);
-        if (lineNumber != NoLineNumberArgument) {
-            ce->m_format.setLineNumber(lineNumber);
-        }
     }
     else {
         PyErr_SetString(PyExc_RuntimeError, "DVPPI:makeCosmeticCircle - circle creation failed");
@@ -643,11 +652,11 @@ PyObject* DrawViewPartPy::makeCosmeticCircleArc(PyObject *args)
     double radius = DefaultRadius;
     double angle1 = 0.0;
     double angle2 = DegreesInCircle;
-    int style = LineFormat::getDefEdgeStyle();
+    int style{NoStyleArgument};   // the default edge style unless given
     double weight = LineFormat::getDefEdgeWidth();
     Base::Color defCol = LineFormat::getDefEdgeColor();
     PyObject* pColor = nullptr;
-    int lineNumber{NoLineNumberArgument};   // derived from style unless given
+    int lineNumber{NoLineNumberArgument};   // derived from a given style unless given
 
     if (!PyArg_ParseTuple(args, "O!ddd|idO!i", &(Base::VectorPy::Type), &pPnt1,
                                         &radius, &angle1, &angle2,
@@ -677,17 +686,13 @@ PyObject* DrawViewPartPy::makeCosmeticCircleArc(PyObject *args)
     TechDraw::CosmeticEdge* ce = dvp->getCosmeticEdge(newTag);
     if (ce) {
         ce->permaRadius = radius;
-        ce->m_format.setStyle(style);
-        ce->m_format.setLineNumber(LineGenerator::fromQtStyle(static_cast<Qt::PenStyle>(style)));
+        setStyleAndLineNumber(ce->m_format, style, lineNumber);
         ce->m_format.setWidth(weight);
         if (!pColor){
             ce->m_format.setColor(defCol);
         }
         else {
             ce->m_format.setColor(DrawUtil::pyTupleToColor(pColor));
-        }
-        if (lineNumber != NoLineNumberArgument) {
-            ce->m_format.setLineNumber(lineNumber);
         }
     }
     else {
@@ -707,11 +712,11 @@ PyObject* DrawViewPartPy::makeCosmeticCircle3d(PyObject *args)
     PyObject* pPnt1 = nullptr;
     constexpr double DefaultRadius{5.0};
     double radius = DefaultRadius;
-    int style = LineFormat::getDefEdgeStyle();
+    int style{NoStyleArgument};   // the default edge style unless given
     double weight = LineFormat::getDefEdgeWidth();
     Base::Color defCol = LineFormat::getDefEdgeColor();
     PyObject* pColor = nullptr;
-    int lineNumber{NoLineNumberArgument};   // derived from style unless given
+    int lineNumber{NoLineNumberArgument};   // derived from a given style unless given
 
     if (!PyArg_ParseTuple(args, "O!d|idO!i", &(Base::VectorPy::Type), &pPnt1,
                                         &radius,
@@ -744,13 +749,9 @@ PyObject* DrawViewPartPy::makeCosmeticCircle3d(PyObject *args)
     TechDraw::CosmeticEdge* ce = dvp->getCosmeticEdge(newTag);
     if (ce) {
         ce->permaRadius = radius;
-        ce->m_format.setStyle(style);
-        ce->m_format.setLineNumber(LineGenerator::fromQtStyle(static_cast<Qt::PenStyle>(style)));
+        setStyleAndLineNumber(ce->m_format, style, lineNumber);
         ce->m_format.setWidth(weight);
         ce->m_format.setColor(pColor ? DrawUtil::pyTupleToColor(pColor) : defCol);
-        if (lineNumber != NoLineNumberArgument) {
-            ce->m_format.setLineNumber(lineNumber);
-        }
     }
     else {
         PyErr_SetString(PyExc_RuntimeError, "DVPPI:makeCosmeticCircle - circle creation failed");
@@ -771,11 +772,11 @@ PyObject* DrawViewPartPy::makeCosmeticCircleArc3d(PyObject *args)
     double angle1 = 0.0;
     constexpr double DegreesInCircle{360.0};
     double angle2 = DegreesInCircle;
-    int style = LineFormat::getDefEdgeStyle();
+    int style{NoStyleArgument};   // the default edge style unless given
     double weight = LineFormat::getDefEdgeWidth();
     Base::Color defCol = LineFormat::getDefEdgeColor();
     PyObject* pColor = nullptr;
-    int lineNumber{NoLineNumberArgument};   // derived from style unless given
+    int lineNumber{NoLineNumberArgument};   // derived from a given style unless given
 
     if (!PyArg_ParseTuple(args, "O!ddd|idO!i", &(Base::VectorPy::Type), &pPnt1,
                                         &radius, &angle1, &angle2,
@@ -808,17 +809,13 @@ PyObject* DrawViewPartPy::makeCosmeticCircleArc3d(PyObject *args)
     TechDraw::CosmeticEdge* ce = dvp->getCosmeticEdge(newTag);
     if (ce) {
         ce->permaRadius = radius;
-        ce->m_format.setStyle(style);
-        ce->m_format.setLineNumber(LineGenerator::fromQtStyle(static_cast<Qt::PenStyle>(style)));
+        setStyleAndLineNumber(ce->m_format, style, lineNumber);
         ce->m_format.setWidth(weight);
         if (!pColor) {
             ce->m_format.setColor(defCol);
         }
         else {
             ce->m_format.setColor(DrawUtil::pyTupleToColor(pColor));
-        }
-        if (lineNumber != NoLineNumberArgument) {
-            ce->m_format.setLineNumber(lineNumber);
         }
     }
     else {

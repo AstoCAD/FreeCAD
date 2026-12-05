@@ -63,6 +63,14 @@ class DrawCosmeticEdgeLineNumberTest(unittest.TestCase):
                 tag = maker(*arguments, QT_SOLID_LINE, 0.5, COLOR)
                 self.assertEqual(self._lineNumber(tag), 1)
 
+    def testCreationWithoutStyleIsContinuous(self):
+        """Only a style that is given selects the line number. The default edge style (the
+        centre line preference, dashed) does not: such an edge is a continuous line."""
+        for name, arguments in self._makers().items():
+            with self.subTest(method=name):
+                tag = getattr(self.view, name)(*arguments)
+                self.assertEqual(self._lineNumber(tag), 1)
+
     def testCreationExplicitLineNumberWins(self):
         for name, arguments in self._makers().items():
             with self.subTest(method=name):
