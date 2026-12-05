@@ -1506,7 +1506,9 @@ areaPoint DrawViewDimension::getAreaParameters(ReferenceVector references)
         // these areas are scaled because the source geometry is scaled, but it makes no sense to
         // report a scaled area.
         auto unscale = getViewPart()->getScale() * getViewPart()->getScale();
-        pts.area = face->getArea() / unscale;     // this will be the 2d area as projected onto the page? not really filled area?
+        // the face holds its holes as inner wires when the face finder found them, so its own
+        // area is not the filled area
+        pts.area = getFilledArea(face->toOccFace()) / unscale;
         pts.actualArea = getActualArea(perforatedFace)  / unscale;
         pts.center = getFaceCenter(perforatedFace);
         pts.invertY();      // geometry class is over, back to -Y up/.
@@ -1553,6 +1555,10 @@ double DrawViewDimension::getActualArea(const TopoDS_Face& face)
 //! returns the "gross" area of a face (area of the face's outer boundary)
 double DrawViewDimension::getFilledArea(const TopoDS_Face& face)
 {
+    if (face.IsNull()) {
+        return 0.0;
+    }
+
     TopoDS_Face forwardFace = TopoDS::Face(face.Oriented(TopAbs_FORWARD));
     TopoDS_Wire outerwire = BRepTools::OuterWire(forwardFace);
     if (outerwire.IsNull()) {
