@@ -141,6 +141,33 @@ Base::Placement GeoFeatureGroupExtension::recursiveGroupPlacement(
     return group->placement().getValue();
 }
 
+std::vector<DocumentObject*> GeoFeatureGroupExtension::getObjectsToAdd(DocumentObject* object)
+{
+    if (!allowObject(object)) {
+        return {};
+    }
+
+    std::vector<App::DocumentObject*> links;
+
+    // Prevent from extracting children of nested groups fixed issue:(#26743, #28830)
+    // As groups manage their own local coordinate systems and children,
+    // so transfer this and remove from the old group. if not a group then get CSRelevantLinks
+    if (!object->hasExtension(GeoFeatureGroupExtension::getExtensionClassTypeId())) {
+        links = getCSRelevantLinks(object);
+    }
+    links.push_back(object);
+
+    // A group cannot contain itself, and these objects cannot be split over two coordinate
+    // systems: when one of them is refused, none moves. This is decided before any of them is
+    // taken out of its current group; extensionOnChanged() would refuse it only after that.
+    const auto isCyclic = [this](const DocumentObject* obj) { return isCyclicMember(obj); };
+    if (std::ranges::any_of(links, isCyclic)) {
+        return {};
+    }
+
+    return links;
+}
+
 std::vector<DocumentObject*>
 GeoFeatureGroupExtension::addObjects(std::vector<App::DocumentObject*> objects)
 {
@@ -149,31 +176,10 @@ GeoFeatureGroupExtension::addObjects(std::vector<App::DocumentObject*> objects)
     std::vector<DocumentObject*> ret;
 
     for (auto object : objects) {
-
-        if (!allowObject(object)) {
-            continue;
-        }
-
-        std::vector<App::DocumentObject*> links;
-
-        // Prevent from extracting children of nested groups fixed issue:(#26743, #28830)
-        // As groups manage their own local coordinate systems and children,
-        // so transfer this and remove from the old group. if not a group then get CSRelevantLinks
-        if (!object->hasExtension(GeoFeatureGroupExtension::getExtensionClassTypeId())) {
-            links = getCSRelevantLinks(object);
-        }
-        links.push_back(object);
-
-        for (auto obj : links) {
+        for (auto obj : getObjectsToAdd(object)) {
             // Group is only updated after the loop: skip an object that is already added in this
             // call, e.g. a base shared by two of the objects or an object listed twice
             if (std::ranges::find(ret, obj) != ret.end()) {
-                continue;
-            }
-
-            // a group cannot contain itself. Skip it before it is taken out of its current group:
-            // extensionOnChanged() would refuse it only after that.
-            if (isCyclicMember(obj)) {
                 continue;
             }
 

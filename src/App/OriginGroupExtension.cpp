@@ -287,7 +287,7 @@ std::vector<DocumentObject*> OriginGroupExtension::addObjects(std::vector<Docume
     for (auto obj : objs) {
         // relink only what GeoFeatureGroupExtension::addObjects() moves into this group: an
         // object it refuses stays in its current group and must keep the origin of that group
-        if (!allowObject(obj) || isCyclicMember(obj)) {
+        if (getObjectsToAdd(obj).empty()) {
             continue;
         }
         relinkToOrigin(obj);

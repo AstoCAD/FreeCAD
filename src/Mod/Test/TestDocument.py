@@ -3517,6 +3517,31 @@ class DocumentGroupCases(unittest.TestCase):
         self.assertIn(obj.Ref, P2.Origin.OriginFeatures)
         self.assertEqual(obj.Ref.Role, "XY_Plane")
 
+    def testAddObjectsRefusedMovesNoLinkedObject(self):
+        # The objects linked in one coordinate system move together. A cyclic one among
+        # them was skipped alone: its base moved into the other Part, and taking the base
+        # out of the first Part took the refused object out with it.
+        P1 = self.Doc.addObject("App::Part", "P1")
+        P2 = self.Doc.addObject("App::Part", "P2")
+        base = self.Doc.addObject("App::FeaturePython", "Base")
+        user = self.Doc.addObject("App::FeaturePython", "User")
+        user.addProperty("App::PropertyLink", "Source")
+        user.addProperty("App::PropertyLinkGlobal", "Dep")
+        user.Source = base
+        P1.addObjects([user])
+        self.assertEqual(sorted(o.Name for o in P1.Group), ["Base", "User"])
+        user.Dep = P2
+        for added in (user, base):
+            with self.subTest(added=added.Name):
+                self.assertEqual(P2.addObjects([added]), [])
+                self.assertEqual(P2.Group, [])
+                self.assertEqual(sorted(o.Name for o in P1.Group), ["Base", "User"])
+
+        # without the dependency they move together
+        user.Dep = None
+        self.assertEqual(sorted(o.Name for o in P2.addObjects([user])), ["Base", "User"])
+        self.assertEqual(P1.Group, [])
+
     def testRestoreCyclicGroup(self):
         # an old file with a cyclic group still opens with its Group as saved
         A = self.Doc.addObject("App::DocumentObjectGroup", "A")
