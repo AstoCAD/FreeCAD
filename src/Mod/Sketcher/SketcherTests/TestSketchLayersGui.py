@@ -1458,7 +1458,8 @@ class TestSketchLayersGui(SketcherGuiTestCase):
         self.doc.recompute()
         self.move_first_edge()
         self.assertEqual(self.sketch.GeometryCount, 1)
-        self.assertLess((self.sketch.Geometry[0].StartPoint - App.Vector(0, 20, 0)).Length, 1e-6)
+        # the clicks land on whole pixels, so the distance is 20 only to within a pixel
+        self.assertLess((self.sketch.Geometry[0].StartPoint - App.Vector(0, 20, 0)).Length, 1.0)
         self.assertEqual(self.sketch.getGeometryLayer(0), layer)
 
     def testMoveOfLockedGeometryChangesNothing(self):
