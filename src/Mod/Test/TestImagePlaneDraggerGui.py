@@ -174,6 +174,32 @@ class TestImagePlaneDraggerGui(unittest.TestCase):
         QtWidgets.QApplication.sendEvent(viewport, event)
         self.pump(15)
 
+    def click(self, point):
+        left = QtCore.Qt.LeftButton
+        self.send_mouse(QtCore.QEvent.MouseMove, point, QtCore.Qt.NoButton, QtCore.Qt.NoButton)
+        self.send_mouse(QtCore.QEvent.MouseButtonPress, point, left, left)
+        self.send_mouse(QtCore.QEvent.MouseButtonRelease, point, left, QtCore.Qt.NoButton)
+
+    def image_points_beside_dragger(self, count):
+        """Viewport points on the image where a ray-pick does not meet the dragger."""
+        size = self.manager().getViewportRegion().getViewportSizePixels()
+        width, height = int(size[0]), int(size[1])
+        viewport = self.view.graphicsView().viewport()
+        points = []
+        for offset in ((-40, -40), (40, -40), (40, 40), (-40, 40)):
+            position = self.image.Placement.multVec(App.Vector(offset[0], offset[1], 0))
+            x, y = self.view.getPointOnScreen(position)
+            types = self.pick_types(x, y)
+            if types and not any("Dragger" in name for name in types):
+                points.append(
+                    QtCore.QPoint(
+                        round(x * viewport.width() / width),
+                        round((height - 1 - y) * viewport.height() / height),
+                    )
+                )
+        self.assertGreaterEqual(len(points), count, "No points on the image beside the dragger")
+        return points[:count]
+
     def drag_x_arrow(self, pixels):
         start, direction = self.x_translator_point()
         left = QtCore.Qt.LeftButton
@@ -261,6 +287,26 @@ class TestImagePlaneDraggerGui(unittest.TestCase):
         Gui.Control.activeTaskDialog().reject()
         self.pump()
         self.assertAlmostEqual(self.image.XSize.Value, 100.0, places=6)
+        self.assertTrue(self.image.Placement.isSame(App.Placement(START, App.Rotation()), 1e-9))
+
+    def test_calibration_picks_points_on_the_image(self):
+        # https://github.com/AstoCAD/FreeCAD/issues/190: only the dragger took the points
+        panel = self.open_image_panel()
+        apply_scale = panel.findChild(QtWidgets.QPushButton, "pushButtonApply")
+        panel.findChild(QtWidgets.QPushButton, "pushButtonScale").click()
+        self.pump()
+        self.assertIsNotNone(self.dragger())
+        first, second = self.image_points_beside_dragger(2)
+
+        self.click(first)
+        self.assertFalse(apply_scale.isEnabled())
+        self.click(second)
+        self.assertTrue(apply_scale.isEnabled(), "two points on the image give a distance")
+
+        panel.findChild(QtWidgets.QPushButton, "pushButtonCancel").click()
+        self.pump()
+        Gui.Control.activeTaskDialog().reject()
+        self.pump()
         self.assertTrue(self.image.Placement.isSame(App.Placement(START, App.Rotation()), 1e-9))
 
     def test_transform_mode_keeps_transform_panel(self):
