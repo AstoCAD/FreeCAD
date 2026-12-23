@@ -543,6 +543,7 @@ void TaskPatternParameters::applyPatternParameters(App::DocumentObject* pattern)
         FCMD_OBJ_CMD(pattern, modeProperty << " = " << widget->getMode());
         widget->applyQuantitySpinboxes();
         FCMD_OBJ_CMD(pattern, spacingPatternProperty << " = " << widget->getSpacingPatternsAsString());
+        widget->applySpacingExpressions();
     };
 
     if (pattern->getExtension<Part::LinearPatternExtension>()) {

@@ -187,3 +187,50 @@ class TestTransformedModeGui(unittest.TestCase):
         Gui.Control.activeTaskDialog().accept()
         self.pump()
         self.assertEqual(pattern.SpacingPattern, [123.45678, 0.1234567])
+
+    def spacingRows(self, count):
+        """The fields of the additional spacings, in the order of the list."""
+        fields = {
+            field.property("binding"): field
+            for field in Gui.getMainWindow().findChildren(QtWidgets.QAbstractSpinBox)
+            if str(field.property("binding")).startswith("SpacingPattern[")
+        }
+        paths = [f"SpacingPattern[{index + 1}]" for index in range(count)]
+        self.assertEqual(sorted(fields), paths)
+        return [fields[path] for path in paths]
+
+    def testAdditionalSpacingsTakeExpressions(self):
+        # https://github.com/AstoCAD/FreeCAD/issues/110
+        pattern = self.spacingPattern([20, 30, 40])
+        pattern.addProperty("App::PropertyLength", "Source")
+        pattern.Source = 5
+        pattern.setExpression("SpacingPattern[1]", "Source")
+        pattern.setExpression("SpacingPattern[2]", "Source * 2")
+        first, second = self.spacingRows(2)
+        self.assertTrue(first.isReadOnly())
+        self.assertTrue(second.isReadOnly())
+        self.assertAlmostEqual(first.property("rawValue"), 5)
+        self.assertAlmostEqual(second.property("rawValue"), 10)
+
+        # The expression of a removed spacing goes with it, the next one moves up.
+        first.parentWidget().findChild(QtWidgets.QToolButton).click()
+        self.pump()
+        self.assertEqual(pattern.SpacingPattern, [20, 10])
+        self.assertEqual(pattern.ExpressionEngine, [("SpacingPattern[1]", "Source * 2")])
+        (row,) = self.spacingRows(1)
+        self.assertTrue(row.isReadOnly())
+
+        # A new spacing takes the offset and has no expression.
+        parameters = row.parentWidget().parentWidget()
+        parameters.findChild(QtWidgets.QToolButton, "addSpacingButton").click()
+        self.pump()
+        self.assertEqual(pattern.SpacingPattern, [20, 10, 20])
+        self.assertFalse(self.spacingRows(2)[1].isReadOnly())
+
+        Gui.Control.activeTaskDialog().accept()
+        self.pump()
+        self.assertEqual(pattern.ExpressionEngine, [("SpacingPattern[1]", "Source * 2")])
+        pattern.Source = 6
+        self.doc.recompute()
+        self.assertTrue(pattern.isValid())
+        self.assertEqual(pattern.SpacingPattern, [20, 12, 20])

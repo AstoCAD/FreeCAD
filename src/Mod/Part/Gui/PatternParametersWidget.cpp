@@ -21,6 +21,8 @@
  *                                                                          *
  ***************************************************************************/
 
+#include <map>
+
 #include <QDebug>
 #include <QTimer>
 #include <QHBoxLayout>
@@ -34,6 +36,7 @@
 
 #include <App/Application.h>
 #include <App/DocumentObject.h>
+#include <App/ObjectIdentifier.h>
 #include <App/PropertyUnits.h>
 #include <Base/Parameter.h>
 #include <Base/Rotation.h>
@@ -447,19 +450,39 @@ void PatternParametersWidget::addSpacingRow(double value)
     });
 }
 
+App::ObjectIdentifier PatternParametersWidget::spacingRowPath(int row) const
+{
+    // Index 0 corresponds to ui->spinSpacing
+    return App::ObjectIdentifier(*m_spacingPatternProp, row + 1);
+}
+
+void PatternParametersWidget::bindSpacingRow(int row)
+{
+    dynamicSpacingSpinBoxes[row]->bind(spacingRowPath(row));
+}
+
 void PatternParametersWidget::rebuildDynamicSpacingUI()
 {
     if (!m_spacingPatternProp) {
         return;
     }
 
-    clearDynamicSpacingRows();  // Clear existing dynamic UI first
-
     std::vector<double> currentSpacings = m_spacingPatternProp->getValues();
+    // Values in PropertyFloatList are unitless. Assume they match the Offset unit.
     // Start from index 1, as index 0 corresponds to ui->spinSpacing
+
+    // Keep the rows if possible: the formula dialog of a row is deleted with it.
+    if (dynamicSpacingSpinBoxes.size() + 1 == static_cast<qsizetype>(currentSpacings.size())) {
+        for (size_t i = 1; i < currentSpacings.size(); ++i) {
+            dynamicSpacingSpinBoxes[i - 1]->setValue(currentSpacings[i]);
+        }
+        return;
+    }
+
+    clearDynamicSpacingRows();  // Clear existing dynamic UI first
     for (size_t i = 1; i < currentSpacings.size(); ++i) {
-        // Values in PropertyFloatList are unitless. Assume they match the Offset unit.
         addSpacingRow(currentSpacings[i]);
+        bindSpacingRow(static_cast<int>(i) - 1);
     }
 }
 
@@ -474,6 +497,9 @@ void PatternParametersWidget::onAddSpacingButtonClicked()
 
     // Update the underlying property list
     updateSpacingPatternProperty();  // This will emit parametersChanged
+
+    // An expression can only be bound to an existing item of the list
+    bindSpacingRow(dynamicSpacingRows.size() - 1);
 }
 
 void PatternParametersWidget::onDynamicSpacingChanged()
@@ -496,11 +522,17 @@ void PatternParametersWidget::onRemoveSpacingButtonClicked(QWidget* fieldWidget)
         return;
     }
 
+    removeSpacingRowExpression(indexToRemove);
+
     // removeRow also deletes the widgets (label and field)
     ui->formLayout->removeRow(fieldWidget);
 
     dynamicSpacingRows.removeAt(indexToRemove);
     dynamicSpacingSpinBoxes.removeAt(indexToRemove);
+
+    for (int i = indexToRemove; i < dynamicSpacingRows.size(); ++i) {
+        bindSpacingRow(i);
+    }
 
     // Update labels of subsequent rows
     for (int i = indexToRemove; i < dynamicSpacingRows.size(); ++i) {
@@ -511,6 +543,39 @@ void PatternParametersWidget::onRemoveSpacingButtonClicked(QWidget* fieldWidget)
 
     // Update the underlying property list
     updateSpacingPatternProperty();  // This will emit parametersChanged
+}
+
+void PatternParametersWidget::removeSpacingRowExpression(int row)
+{
+    // Leaving a field restores an expression that was only discarded to edit the value
+    dynamicSpacingSpinBoxes[row]->clearFocus();
+
+    // The rows must not react to the changes below, onRemoveSpacingButtonClicked() binds them again
+    Base::StateLocker locker(blockUpdate, true);
+    for (int i = row; i < dynamicSpacingSpinBoxes.size(); ++i) {
+        dynamicSpacingSpinBoxes[i]->unbind();
+    }
+
+    // An expression can name the property with a leading dot, which is a path of its own
+    auto withDot = [](const App::ObjectIdentifier& path) {
+        App::ObjectIdentifier local(path.getOwner(), true);
+        for (const auto& component : path.getComponents()) {
+            local << component;
+        }
+        return local;
+    };
+
+    m_feature->clearExpression(spacingRowPath(row));
+    m_feature->clearExpression(withDot(spacingRowPath(row)));
+
+    std::map<App::ObjectIdentifier, App::ObjectIdentifier> renamed;
+    for (int i = row + 1; i < dynamicSpacingSpinBoxes.size(); ++i) {
+        renamed[spacingRowPath(i)] = spacingRowPath(i - 1);
+        renamed[withDot(spacingRowPath(i))] = withDot(spacingRowPath(i - 1));
+    }
+    if (!renamed.empty() && m_feature->ExpressionEngine.numExpressions() > 0) {
+        m_feature->ExpressionEngine.renameExpressions(renamed);
+    }
 }
 
 void PatternParametersWidget::updateSpacingPatternProperty()
@@ -577,6 +642,15 @@ void PatternParametersWidget::applyQuantitySpinboxes() const
     ui->spinExtent->apply();
     ui->spinSpacing->apply();
     ui->spinOccurrences->apply();
+}
+
+void PatternParametersWidget::applySpacingExpressions() const
+{
+    for (Gui::QuantitySpinBox* spinBox : dynamicSpacingSpinBoxes) {
+        if (spinBox->hasExpression()) {
+            spinBox->apply();
+        }
+    }
 }
 
 void PatternParametersWidget::clearAllSpacingLabels()

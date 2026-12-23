@@ -45,6 +45,7 @@ class PropertyQuantity;
 class PropertyFloatList;
 class PropertyIntegerConstraint;
 class DocumentObject;
+class ObjectIdentifier;
 }  // namespace App
 namespace Gui
 {
@@ -150,6 +151,8 @@ public:
     void setChecked(bool on);
 
     void applyQuantitySpinboxes() const;
+    /// Applies the expressions of the additional spacings, after the list of spacings is set.
+    void applySpacingExpressions() const;
 
     // Methods for managing on-view labels
     void updateSpacingLabels(
@@ -199,6 +202,9 @@ private:
 
     // Dynamic spacing helpers
     void addSpacingRow(double value);
+    App::ObjectIdentifier spacingRowPath(int row) const;
+    void bindSpacingRow(int row);
+    void removeSpacingRowExpression(int row);
     void clearDynamicSpacingRows();
     void rebuildDynamicSpacingUI();
     void updateSpacingPatternProperty();  // Updates the property from the UI
