@@ -108,10 +108,8 @@ PropertyEditor::PropertyEditor(QWidget* parent)
     setRootIsDecorated(false);
     setExpandsOnDoubleClick(false);
 
-    QStyleOptionViewItem opt;
-    initViewItemOption(&opt);
-    this->background = opt.palette.dark();
-    this->groupColor = opt.palette.color(QPalette::BrightText);
+    setDefaultGroupColors();
+    hasAppStyleSheet = !qApp->styleSheet().isEmpty();
 
     this->_itemBackground.setColor(QColor(0, 0, 0, 0));
 
@@ -205,6 +203,27 @@ QBrush PropertyEditor::itemBackground() const
 void PropertyEditor::setItemBackground(const QBrush& c)
 {
     this->_itemBackground = c;
+}
+
+void PropertyEditor::setDefaultGroupColors()
+{
+    QStyleOptionViewItem opt;
+    initViewItemOption(&opt);
+    this->background = opt.palette.dark();
+    this->groupColor = opt.palette.color(QPalette::BrightText);
+}
+
+void PropertyEditor::changeEvent(QEvent* event)
+{
+    QTreeView::changeEvent(event);
+    if (event->type() == QEvent::StyleChange) {
+        // Qt keeps the property values of a style sheet that has been removed.
+        const bool hadAppStyleSheet = hasAppStyleSheet;
+        hasAppStyleSheet = !qApp->styleSheet().isEmpty();
+        if (hadAppStyleSheet && !hasAppStyleSheet) {
+            setDefaultGroupColors();
+        }
+    }
 }
 
 void PropertyEditor::initViewItemOption(QStyleOptionViewItem* option) const

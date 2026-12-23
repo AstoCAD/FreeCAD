@@ -133,9 +133,11 @@ protected:
     void initViewItemOption(QStyleOptionViewItem* option) const override;
     void contextMenuEvent(QContextMenuEvent* event) override;
     bool event(QEvent*) override;
+    void changeEvent(QEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
 
 private:
+    void setDefaultGroupColors();
     void setFirstLevelExpanded(bool doExpand);
     void expandToDefault();
     QMenu* setupExpansionSubmenu(QWidget* parent);
@@ -181,6 +183,7 @@ private:
     bool binding;
     bool checkDocument;
     bool dragInProgress;
+    bool hasAppStyleSheet = false;
 
     // max distance between mouse and a cell, small enough to trigger resize
     int dragSensibility = 5;  // NOLINT

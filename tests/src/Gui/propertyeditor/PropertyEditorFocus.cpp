@@ -128,6 +128,32 @@ public:
     }
 
 private Q_SLOTS:
+    /// the group colors of a theme stayed after switching to a theme without a style sheet
+    void removedStyleSheetRestoresGroupColors()
+    {
+        Gui::PropertyEditor::PropertyEditor view;
+        view.ensurePolished();
+        const QColor textColor = view.groupTextColor();
+        const QColor background = view.groupBackground().color();
+
+        const auto resetStyleSheet = qScopeGuard([] { qApp->setStyleSheet(QString()); });
+        const auto styleSheet = QStringLiteral(
+            "Gui--PropertyEditor--PropertyEditor {"
+            " qproperty-groupTextColor: %1; qproperty-groupBackground: %2; }"
+        );
+        qApp->setStyleSheet(styleSheet.arg(QStringLiteral("#010203"), QStringLiteral("#040506")));
+        QCOMPARE(view.groupTextColor(), QColor(1, 2, 3));
+        QCOMPARE(view.groupBackground().color(), QColor(4, 5, 6));
+
+        qApp->setStyleSheet(styleSheet.arg(QStringLiteral("#070809"), QStringLiteral("#0a0b0c")));
+        QCOMPARE(view.groupTextColor(), QColor(7, 8, 9));
+        QCOMPARE(view.groupBackground().color(), QColor(10, 11, 12));
+
+        qApp->setStyleSheet(QString());
+        QCOMPARE(view.groupTextColor(), textColor);
+        QCOMPARE(view.groupBackground().color(), background);
+    }
+
     void refreshRepaintsReadOnlyChanges_data()
     {
         QTest::addColumn<bool>("readOnly");
