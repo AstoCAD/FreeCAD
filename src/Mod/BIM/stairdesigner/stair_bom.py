@@ -29,6 +29,8 @@ _BOARD_WIDTH_RATIO = 3.0
 _ROUNDING = 1.0
 # Cylinders whose axes and radii are nearer than this are the same one.
 _SAME_CYLINDER = 1e-3
+# How near to each other (mm) the corners two faces of one side share may lie.
+_SAME_CORNER = 1e-2
 # One side's housings outweigh the other's by at least this share of them all
 # to tell which side of a board goes up.
 _EVEN_OPENING = 0.02
@@ -543,6 +545,64 @@ def _upright_cylinders(shape):
     return found
 
 
+def _unrolled_faces(faces, bearing):
+    """Return the outline of each of the ``faces`` of a board's side as
+    ``(angle, height)`` points, the angles running on along each outline
+    and from one face to the next.
+
+    ``bearing(x, y)`` tells which way a point lies from the board's axis.
+    Near a full turn a board covers more than one in plan, its ends one
+    above the other, so where a point lies does not tell how many turns on.
+    """
+
+    turn = 2.0 * math.pi
+
+    def nearest(angle, reference):
+        return angle + round((reference - angle) / turn) * turn
+
+    corners = []
+    unrolled = []
+    for face in faces:
+        points = _wire_points(face.OuterWire, lambda point: (point.x, point.y, point.z))
+        angles = []
+        for px, py, _pz in points:
+            angle = bearing(px, py)
+            angles.append(nearest(angle, angles[-1]) if angles else angle)
+        unrolled.append([(angle, point[2]) for angle, point in zip(angles, points)])
+        # The angle at each corner, by which the faces are put together.
+        found = []
+        for vertex in face.OuterWire.Vertexes:
+            place = tuple(vertex.Point)
+            _apart, angle = min((math.dist(place, point), a) for a, point in zip(angles, points))
+            found.append((place, angle))
+        corners.append(found)
+
+    def turns_apart(first, second):
+        for place, angle in corners[first]:
+            for other, other_angle in corners[second]:
+                if math.dist(place, other) < _SAME_CORNER:
+                    return round((angle - other_angle) / turn) * turn
+        return None
+
+    shifts = {}
+    for start in range(len(faces)):
+        if start in shifts:
+            continue
+        shifts[start] = 0.0
+        reached = [start]
+        while reached:
+            known = reached.pop()
+            for index in range(len(faces)):
+                apart = None if index in shifts else turns_apart(known, index)
+                if apart is not None:
+                    shifts[index] = shifts[known] + apart
+                    reached.append(index)
+    return [
+        [(angle + shifts[index], height) for angle, height in outline]
+        for index, outline in enumerate(unrolled)
+    ]
+
+
 def _bent_board(kind, label, shape):
     """Return the ``FlatPiece`` of a board bent round an upright axis, as a
     circular flight's housed stringer is; ``None`` for any other shape.
@@ -577,20 +637,13 @@ def _bent_board(kind, label, shape):
     # The side most of which is left, the one without housings, tells the outline.
     side = max((inner, outer), key=lambda layer: area(layer[1]) / layer[0])[1]
 
-    def bearing(point):
-        return math.atan2(point.y - y, point.x - x)
+    def bearing(px, py):
+        return math.atan2(py - y, px - x)
 
-    # Unrolled from the middle of the widest opening it leaves round the axis.
-    bearings = sorted(bearing(point) for face in side for point in _outline_points(face))
-    _opening, start = max(
-        (second - first, (first + second) / 2.0)
-        for first, second in zip(bearings, bearings[1:] + [bearings[0] + 2.0 * math.pi])
-    )
-
-    def unroll(point):
-        return ((bearing(point) - start) % (2.0 * math.pi) * outer[0], point.z)
-
-    outlines = [_wire_points(face.OuterWire, unroll) for face in side]
+    outlines = [
+        [(angle * outer[0], height) for angle, height in outline]
+        for outline in _unrolled_faces(side, bearing)
+    ]
     points = [point for outline in outlines for point in outline]
     angle, length, width = _minimum_rectangle(points)
     # Its size stands even where its faces do not join into one outline.

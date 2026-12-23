@@ -4067,6 +4067,66 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
                         [board.Thickness.Value for board in boards],
                     )
 
+    def test_curved_stringers_near_a_full_turn_are_unrolled_whole(self):
+        # A board that covers a whole turn in plan was unrolled as two strips,
+        # one at the height of its foot and one at that of its head.
+        from stairdesigner.stair_bom import flat_pieces
+
+        for kind, sweeps, least in (
+            ("Housed stringer", (345.0, 358.0, 360.0), 0.85),
+            ("Notched stringer", (330.0, 360.0), 0.985),
+        ):
+            for sweep in sweeps:
+                stair = self._turning_stair(
+                    {
+                        **self._CIRCULAR_FLIGHT,
+                        "Angle": sweep,
+                        "LeftStringerType": kind,
+                        "RightStringerType": kind,
+                    }
+                )
+                boards = stair.StringersGroup.Group
+                pieces = [piece for piece in flat_pieces(stair) if piece.kind == "Stringer"]
+                self.assertEqual(len(pieces), len(boards))
+                for piece, board in zip(pieces, boards):
+                    with self.subTest(kind=kind, sweep=sweep, board=board.Label):
+                        self.assertLess(piece.width, 700.0)
+                        outer = max(
+                            face.Surface.Radius
+                            for face in board.Shape.Faces
+                            if face.Surface.TypeId == "Part::GeomCylinder"
+                        )
+                        self.assertGreater(piece.length, math.radians(sweep) * outer)
+                        points = [FreeCAD.Vector(*point) for point in piece.outline]
+                        area = abs(Part.Face(Part.makePolygon(points + points[:1])).Area)
+                        # The outline is as large as the board's middle layer
+                        # tells, but for what its housings take away.
+                        middle = 1.0 - piece.thickness / 2.0 / outer
+                        share = board.Shape.Volume / (area * piece.thickness * middle)
+                        self.assertGreater(share, least)
+                        self.assertLess(share, 1.01)
+
+    def test_faces_of_a_bent_side_are_unrolled_side_by_side(self):
+        from stairdesigner.stair_bom import _unrolled_faces
+
+        # Two neighbours, the second one across where the angle a point is
+        # seen at jumps back by a whole turn.
+        up = FreeCAD.Vector(0, 0, 1)
+        sides = []
+        for turned in (20.0, 140.0):
+            solid = Part.makeCylinder(400.0, 100.0, FreeCAD.Vector(), up, 120.0)
+            solid.rotate(FreeCAD.Vector(), up, turned)
+            sides.extend(
+                face for face in solid.Faces if face.Surface.TypeId == "Part::GeomCylinder"
+            )
+        self.assertEqual(len(sides), 2)
+        outlines = _unrolled_faces(sides, lambda x, y: math.atan2(y, x))
+        angles = [angle for outline in outlines for angle, _height in outline]
+        self.assertAlmostEqual(max(angles) - min(angles), math.radians(240.0), places=6)
+        for outline in outlines:
+            across = [angle for angle, _height in outline]
+            self.assertAlmostEqual(max(across) - min(across), math.radians(120.0), places=6)
+
     def test_flat_pieces_know_how_they_lie_in_their_part(self):
         from stairdesigner.stair_bom import flat_pieces
 
