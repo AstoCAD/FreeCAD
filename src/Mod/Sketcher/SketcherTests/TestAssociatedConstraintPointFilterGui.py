@@ -253,6 +253,43 @@ class TestAssociatedConstraintPointFilter28516Gui(unittest.TestCase):
         self.assertEqual(self._snapshot(), before)
         self.assertEqual(actual, {"FirstStartX", "FirstStartY"})
 
+    def _add_constraints(self, constraints):
+        """Adds named constraints to the sketch in edit mode"""
+        for name, constraint in constraints:
+            self.sketch.renameConstraint(self.sketch.addConstraint(constraint), name)
+        self.doc.recompute()
+        self._events()
+        self.assertEqual(self.listing.count(), self.sketch.ConstraintCount)
+
+    def test_associated_filter_matches_origin_and_axes(self):
+        self._add_constraints(
+            [
+                ("ToRoot", Sketcher.Constraint("Distance", 1, 1, -1, 1, 20.615528128088304)),
+                ("ToVerticalAxis", Sketcher.Constraint("Distance", 1, 2, -2, 20.0)),
+            ]
+        )
+        self._associated("RootPoint", {"ToRoot"})
+        # the filter is active now, so these also check the refresh on a selection
+        self._associated("V_Axis", {"ToVerticalAxis"})
+        # like an edge, the horizontal axis has the point at its start: the origin
+        self._associated("H_Axis", {"ToRoot"})
+
+    def test_associated_filter_matches_external_edge(self):
+        source = self.doc.addObject("Sketcher::SketchObject", "Source")
+        source.addGeometry(
+            [
+                Part.LineSegment(App.Vector(0, 30, 0), App.Vector(9, 30, 0)),
+                Part.LineSegment(App.Vector(0, 40, 0), App.Vector(9, 40, 0)),
+            ],
+            False,
+        )
+        self.doc.recompute()
+        self.sketch.addExternal(source.Name, "Edge1")
+        self.sketch.addExternal(source.Name, "Edge2")
+        self._add_constraints([("ToExternal", Sketcher.Constraint("Distance", 1, 2, -4, 27.0))])
+        self._associated("ExternalEdge1", set())
+        self._associated("ExternalEdge2", {"ToExternal"})
+
     def _constraint_visibility(self):
         flags = []
         for index, constraint in enumerate(self.sketch.Constraints):

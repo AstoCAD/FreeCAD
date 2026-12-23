@@ -1523,20 +1523,18 @@ void TaskSketcherConstraints::updateAssociatedConstraintsFilter()
                 }
             }
         }
-        else if (selection[0].getObject() == Obj && it->starts_with("Vertex")) {
-            const Data::IndexedName name = Obj->checkSubName(it->c_str());
-            if (!name || std::strcmp(name.getType(), "Vertex") != 0 || name.getIndex() <= 0) {
-                continue;
-            }
+        else if (selection[0].getObject() == Obj) {
+            // vertices, the root point, the axes and external edges
             int geoId = Sketcher::GeoEnum::GeoUndef;
             Sketcher::PointPos pointPos = Sketcher::PointPos::none;
-            if (!Obj->geoIdFromShapeType(name, geoId, pointPos)
-                || pointPos == Sketcher::PointPos::none) {
+            if (!Obj->geoIdFromShapeType(Obj->checkSubName(it->c_str()), geoId, pointPos)) {
                 continue;
             }
             int index = 0;
             for (const auto* constraint : vals) {
-                if (constraint->involvesGeoIdAndPosId(geoId, pointPos)) {
+                if (pointPos != Sketcher::PointPos::none
+                        ? constraint->involvesGeoIdAndPosId(geoId, pointPos)
+                        : constraint->involvesGeoId(geoId)) {
                     associatedConstraintsFilter.push_back(index);
                 }
                 ++index;
@@ -1726,6 +1724,13 @@ void TaskSketcherConstraints::getSelectionGeoId(QString expr, int& geoid,
                 const Sketcher::SketchObject* sketch = sketchView->getSketchObject();
                 sketch->getGeoVertexIndex(vertexId, geoid, pointpos);
             }
+        }
+        else {
+            // the root point, the axes and external edges
+            const Sketcher::SketchObject* sketch = sketchView->getSketchObject();
+            sketch->geoIdFromShapeType(sketch->checkSubName(expr.toUtf8().constData()),
+                                       geoid,
+                                       pointpos);
         }
     }
 }
