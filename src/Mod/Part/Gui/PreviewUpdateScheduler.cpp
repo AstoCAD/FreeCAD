@@ -23,8 +23,15 @@
 
 #include "PreviewUpdateScheduler.h"
 
+#include <algorithm>
+#include <chrono>
+
+#include <QTimer>
+
+#include <App/Document.h>
 #include <Base/Console.h>
 #include <Base/Exception.h>
+#include <Base/Sequencer.h>
 
 #include <Standard_Failure.hxx>
 
@@ -54,8 +61,25 @@ void QtPreviewUpdateScheduler::schedulePreviewRecompute(App::DocumentObject* obj
     QMetaObject::invokeMethod(this, &QtPreviewUpdateScheduler::flush, Qt::QueuedConnection);
 }
 
+bool QtPreviewUpdateScheduler::isOperationRunning() const
+{
+    return Base::Sequencer().isRunning()
+        || std::ranges::any_of(toBeUpdated, [](const App::DocumentObjectWeakPtrT& object) {
+               return !object.expired() && object->getDocument()
+                   && object->getDocument()->testStatus(App::Document::Recomputing);
+           });
+}
+
 void QtPreviewUpdateScheduler::flush()
 {
+    // The progress bar processes events in the middle of an operation. A preview computed there
+    // would use a half recomputed model and start a boolean inside the running one.
+    if (isOperationRunning()) {
+        // With a delay, as a queued call would be delivered again by the same event processing
+        QTimer::singleShot(std::chrono::milliseconds(100), this, &QtPreviewUpdateScheduler::flush);
+        return;
+    }
+
     scheduled = false;
 
     // use std::exchange to prevent race conditions on updates that could occur during a flush
