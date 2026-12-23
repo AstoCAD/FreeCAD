@@ -173,8 +173,7 @@ void TaskBooleanParameters::onSelectionChanged(const Gui::SelectionChanges& msg)
         if (selectionMode == bodyAdd) {
             if (std::ranges::find(bodies, pcBody) == bodies.end()) {
                 bodies.push_back(pcBody);
-                pcBoolean->Group.setValues(std::vector<App::DocumentObject*>());
-                pcBoolean->addObjects(bodies);
+                pcBoolean->addObjects({pcBody});
 
                 QListWidgetItem* item = new QListWidgetItem(ui->listWidgetBodies);
                 item->setText(QString::fromUtf8(pcBody->Label.getValue()));

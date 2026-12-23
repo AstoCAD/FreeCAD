@@ -87,6 +87,8 @@ private:
     void onSettingDocument() override;
     void slotChangedObject(const App::DocumentObject& object, const App::Property& prop);
     Part::TopoShape getBooleanTopoShape(const App::DocumentObject* object) const;
+    /// Whether \a object is the Body of this feature or a link to it, i.e. its own result
+    bool isOwnBody(const App::DocumentObject* object) const;
 
     fastsignals::scoped_connection connection;
     static const char* TypeEnums[];

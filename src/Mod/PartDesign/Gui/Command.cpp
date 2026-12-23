@@ -2985,9 +2985,11 @@ void CmdPartDesignBoolean::activated(int iMsg)
             }
         }
         if (!bodies.empty()) {
-            updateDocument = true;
             std::string bodyString = PartDesignGui::buildLinkListPythonStr(bodies);
             FCMD_OBJ_CMD(Feat, "addObjects(" << bodyString << ")");
+            // Links to the active body are refused
+            const auto* boolean = freecad_cast<PartDesign::Boolean*>(Feat);
+            updateDocument = boolean && !boolean->Group.getValues().empty();
         }
     }
 

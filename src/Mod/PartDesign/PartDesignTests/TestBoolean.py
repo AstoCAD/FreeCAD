@@ -375,6 +375,39 @@ class TestBoolean(unittest.TestCase):
         # rgb = App.Gui.ActiveDocument.Body002.RootNode.getChild(2).getChild(1).getChild(1).getChild(0).diffuseColor.getValues()[0].getValue()
         # # Assert the rgb color value.
 
+    def testBooleanRefusesLinkToOwnBody(self):
+        # https://github.com/FreeCAD/FreeCAD/issues/16025
+        # The result of the Boolean cannot be one of its tools.
+        body = self.Doc.addObject("PartDesign::Body", "Body")
+        box = self.Doc.addObject("PartDesign::AdditiveBox", "Box")
+        body.addObject(box)
+        tool = self.Doc.addObject("PartDesign::Body", "ToolBody")
+        toolBox = self.Doc.addObject("PartDesign::AdditiveBox", "ToolBox")
+        toolBox.Placement.Base = App.Vector(5, 0, 0)
+        tool.addObject(toolBox)
+        link = self.Doc.addObject("App::Link", "OwnLink")
+        link.LinkedObject = body
+        linkToLink = self.Doc.addObject("App::Link", "OwnLinkToLink")
+        linkToLink.LinkedObject = link
+        toolLink = self.Doc.addObject("App::Link", "ToolLink")
+        toolLink.LinkedObject = tool
+        self.Doc.recompute()
+
+        boolean = self.Doc.addObject("PartDesign::Boolean", "BooleanFuse")
+        body.addObject(boolean)
+
+        self.assertEqual(boolean.addObjects([link, linkToLink, body]), [])
+        self.assertEqual(boolean.Group, [])
+        self.assertEqual(boolean.setObjects([link]), [])
+        self.assertEqual(boolean.Group, [])
+
+        # Other tools, also linked ones, are still accepted
+        self.assertEqual(boolean.addObjects([link, toolLink]), [toolLink])
+        self.assertEqual(boolean.Group, [toolLink])
+        self.Doc.recompute()
+        self.assertTrue(boolean.isValid())
+        self.assertAlmostEqual(boolean.Shape.Volume, 1500)
+
     def testPartBooleanKeepsFeatureInBody(self):
         # https://github.com/FreeCAD/FreeCAD/issues/20735
         # A Part boolean made from a feature of a Body must not take the

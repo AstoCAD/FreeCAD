@@ -132,6 +132,12 @@ TopoShape Boolean::getBooleanTopoShape(const App::DocumentObject* object) const
     return getTopoShapeInLocalCoordinates(object);
 }
 
+bool Boolean::isOwnBody(const App::DocumentObject* object) const
+{
+    const auto* body = getFeatureBody();
+    return body && object->getLinkedObject(true) == body;
+}
+
 std::vector<App::DocumentObject*> Boolean::addObject(App::DocumentObject* object)
 {
     return addObjects({object});
@@ -143,7 +149,7 @@ std::vector<App::DocumentObject*> Boolean::addObjects(std::vector<App::DocumentO
     std::vector<App::DocumentObject*> added;
 
     for (auto object : objects) {
-        if (!object || std::ranges::find(tools, object) != tools.end()) {
+        if (!object || std::ranges::find(tools, object) != tools.end() || isOwnBody(object)) {
             continue;
         }
 
@@ -158,11 +164,16 @@ std::vector<App::DocumentObject*> Boolean::addObjects(std::vector<App::DocumentO
 
 std::vector<App::DocumentObject*> Boolean::setObjects(std::vector<App::DocumentObject*> objects)
 {
+    const auto oldTools = Group.getValues();
     std::vector<App::DocumentObject*> tools;
     std::vector<App::DocumentObject*> added;
 
     for (auto object : objects) {
         if (!object || std::ranges::find(tools, object) != tools.end()) {
+            continue;
+        }
+        // An old file may contain such a tool: keep it when only others are removed
+        if (isOwnBody(object) && std::ranges::find(oldTools, object) == oldTools.end()) {
             continue;
         }
 
