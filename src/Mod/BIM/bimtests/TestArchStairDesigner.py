@@ -5547,6 +5547,29 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
                         self.assertGreater(min(vertices[1::3]), 21.0)
                         self.assertGreater(min(vertices[2::3]), 3.0)
 
+    def test_ifc_railing_is_on_the_storey_of_its_stair(self):
+        try:
+            import ifcopenshell
+        except ImportError:
+            self.skipTest("IfcOpenShell is not installed")
+        import Arch
+        from importers import exportIFC
+
+        stair = make_stair(floor_height=600.0, flight_length=1000.0, steps=4)
+        get_flights(stair)[0].LeftHandrailEnabled = True
+        lower = Arch.makeFloor([stair], name="Lower")
+        upper = Arch.makeFloor(name="Upper")
+        building = Arch.makeBuilding([lower, upper])
+        self.document.recompute()
+        with tempfile.TemporaryDirectory() as directory:
+            filename = os.path.join(directory, "storeys.ifc")
+            exportIFC.export([building], filename)
+            model = ifcopenshell.open(filename)
+        for ifc_class in ("IfcStair", "IfcRailing"):
+            (product,) = model.by_type(ifc_class)
+            storeys = [r.RelatingStructure.Name for r in product.ContainedInStructure]
+            self.assertEqual(storeys, [lower.Label], ifc_class)
+
     def test_component_group_icons_are_available(self):
         import_module("Arch_rc")
         from PySide import QtCore

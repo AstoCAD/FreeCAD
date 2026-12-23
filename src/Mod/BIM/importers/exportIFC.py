@@ -180,6 +180,17 @@ def _remove_hidden_objects(objects, export_list):
     ]
 
 
+def _add_export_components(objects):
+    """Returns the objects, followed by the components that some of them export as
+    products of their own, like the railing of a stair."""
+    result = list(objects)
+    for obj in objects:
+        provider = getattr(getattr(obj, "Proxy", None), "getIfcExportObjects", None)
+        if callable(provider):
+            result.extend(c for c in provider(obj) if c not in result)
+    return result
+
+
 def getPreferences():
     """Retrieve the IFC preferences available in import and export."""
 
@@ -406,12 +417,7 @@ def export(exportList, filename, colors=None, preferences=None):
     objectslist = Arch.pruneIncluded(objectslist, strict=True)
     # Composite tools can expose independently classified components that
     # would otherwise be pruned along with their generated geometry.
-    for obj in list(objectslist):
-        provider = getattr(getattr(obj, "Proxy", None), "getIfcExportObjects", None)
-        if callable(provider):
-            for component in provider(obj):
-                if component not in objectslist:
-                    objectslist.append(component)
+    objectslist = _add_export_components(objectslist)
     objectslist = [
         obj
         for obj in objectslist
@@ -1151,7 +1157,7 @@ def export(exportList, filename, colors=None, preferences=None):
         if bp.IfcType not in ["Site", "Building", "Building Storey", "Space"]:
             if bp.Name in products:
                 subs = []
-                for c in bp.Group:
+                for c in _add_export_components(bp.Group):
                     if c.Name in products:
                         subs.append(products[c.Name])
                         treated.append(c.Name)
@@ -1175,7 +1181,7 @@ def export(exportList, filename, colors=None, preferences=None):
 
             # objs will include the floor itself, we avoid duplicate processing with the treated list.
             objs = Draft.get_group_contents(floor, walls=True, addgroups=True)
-            objs = Arch.pruneIncluded(objs)
+            objs = _add_export_components(Arch.pruneIncluded(objs))
             buildingelements = []
             spaces = []
             for c in objs:
@@ -1211,7 +1217,7 @@ def export(exportList, filename, colors=None, preferences=None):
 
             # objs will include the building itself, we avoid duplicate processing with the treated list.
             objs = Draft.get_group_contents(building, walls=True, addgroups=True)
-            objs = Arch.pruneIncluded(objs)
+            objs = _add_export_components(Arch.pruneIncluded(objs))
             children = []
             childfloors = []
             for c in objs:
