@@ -150,7 +150,9 @@ class TestTransformedModeGui(unittest.TestCase):
         self.gui_doc.setEdit(pattern.Name)
         self.pump()
         group = self.featureGroup()
-        update = group.parentWidget().findChild(QtWidgets.QCheckBox, "checkBoxUpdateView")
+        # PySide invalidates a found child together with the Python object of its parent
+        panel = group.parentWidget()
+        update = panel.findChild(QtWidgets.QCheckBox, "checkBoxUpdateView")
         self.assertIsNotNone(update)
         update.setChecked(False)
         self.pump()
@@ -213,7 +215,9 @@ class TestTransformedModeGui(unittest.TestCase):
         self.assertAlmostEqual(second.property("rawValue"), 10)
 
         # The expression of a removed spacing goes with it, the next one moves up.
-        first.parentWidget().findChild(QtWidgets.QToolButton).click()
+        # PySide invalidates a found child together with the Python object of its parent
+        row = first.parentWidget()
+        row.findChild(QtWidgets.QToolButton).click()
         self.pump()
         self.assertEqual(pattern.SpacingPattern, [20, 10])
         self.assertEqual(pattern.ExpressionEngine, [("SpacingPattern[1]", "Source * 2")])
