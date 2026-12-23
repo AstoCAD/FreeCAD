@@ -295,21 +295,8 @@ bool ShortcutManager::checkShortcut(QObject* o, const QKeySequence& key)
     // shortcuts that can match the current key sequence. Now replay the sequence
     // and wait for the next keystroke.
     for (int i = 0; i < key.count(); ++i) {
-        int k = key[i].key();
-        Qt::KeyboardModifiers modifiers;
-        if ((k & Qt::SHIFT) == Qt::SHIFT) {
-            modifiers |= Qt::ShiftModifier;
-        }
-        if ((k & Qt::CTRL) == Qt::CTRL) {
-            modifiers |= Qt::ControlModifier;
-        }
-        if ((k & Qt::ALT) == Qt::ALT) {
-            modifiers |= Qt::AltModifier;
-        }
-        if ((k & Qt::META) == Qt::META) {
-            modifiers |= Qt::MetaModifier;
-        }
-        k &= ~(Qt::SHIFT | Qt::CTRL | Qt::ALT | Qt::META);
+        const int k = key[i].key();
+        const Qt::KeyboardModifiers modifiers = key[i].keyboardModifiers();
         QKeyEvent* kev = new QKeyEvent(QEvent::KeyPress, k, modifiers, 0, 0, 0);
         QApplication::postEvent(focus, kev);
         kev = new QKeyEvent(QEvent::KeyRelease, k, modifiers, 0, 0, 0);

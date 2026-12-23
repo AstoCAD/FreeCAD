@@ -199,6 +199,16 @@ class TestShortcutManagerGui(unittest.TestCase):
         self.assertEqual(self.observation["short"], 0)
         self.assertEqual(self.observation["long"], 1)
 
+    def test_longer_shortcut_with_modifier_wins(self):
+        self._action("Short", "Ctrl+F35", self._short_triggered)
+        self._action("Long", "Ctrl+F35, F34", self._long_triggered)
+        QtTest.QTest.keyClick(self.host, QtCore.Qt.Key_F35, QtCore.Qt.ControlModifier)
+        QtTest.QTest.qWait(20)
+        QtTest.QTest.keyClick(self.host, QtCore.Qt.Key_F34)
+        self._wait(lambda: self.observation["long"] == 1, "Long action did not activate")
+        QtTest.QTest.qWait(self.timeout + 40)
+        self.assertEqual(self.observation["short"], 0)
+
     def test_reentrant_command_preserves_new_pending_shortcut(self):
         self.observation["inner"] = 0
 
