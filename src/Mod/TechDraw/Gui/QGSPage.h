@@ -123,7 +123,7 @@ public:
     void addItemToScene(QGIView* item);
     void addItemToParent(QGIView* item, QGIView* parent);
     void joinProjectionGroup(QGIView* item);
-    void restoreLockedSections(const QGIView* baseItem);
+    void updateSectionsOf(const QGIView* baseItem);
 
     std::vector<QGIView*> getViews() const;
     std::vector<QGISketch*> getSketches() const;

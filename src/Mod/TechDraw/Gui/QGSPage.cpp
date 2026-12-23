@@ -509,7 +509,7 @@ bool QGSPage::attachView(App::DocumentObject* obj)
     if (qview) {
         qview->updatePositionFromFeatureXY();
         joinProjectionGroup(qview);
-        restoreLockedSections(qview);
+        updateSectionsOf(qview);
     }
 
     return (qview != nullptr);
@@ -633,17 +633,16 @@ void QGSPage::addItemToParent(QGIView* item, QGIView* parent)
     item->setZValue(ZVALUE::DIMENSION);
 
     if (joins) {
-        restoreLockedSections(item);
+        updateSectionsOf(item);
     }
 }
 
-//! the graphics item of a view was made or put into a group, which can shift it without a move
-//! by the user: sections that followed go back to their stored position.
-void QGSPage::restoreLockedSections(const QGIView* baseItem)
+//! tell the sections of a view that its graphics item was made or put into a group
+void QGSPage::updateSectionsOf(const QGIView* baseItem)
 {
     for (auto* view : getViews()) {
         if (auto* section = dynamic_cast<QGIViewSection*>(view)) {
-            section->restoreLockedPosition(baseItem);
+            section->baseItemPlaced(baseItem);
         }
     }
 }

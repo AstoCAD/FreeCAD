@@ -184,15 +184,18 @@ void QGIViewSection::basePositionChanged()
     updatePlacementConnector();
 }
 
-void QGIViewSection::restoreLockedPosition(const QGIView* baseItem)
+void QGIViewSection::baseItemPlaced(const QGIView* baseItem)
 {
     auto* section =
         dynamic_cast<TechDraw::DrawViewSection*>(getViewObject());
-    if (m_followingBasePosition && section
-        && section->getBaseDVP() == baseItem->getViewObject()) {
+    if (!section || section->getBaseDVP() != baseItem->getViewObject()) {
+        return;
+    }
+    if (m_followingBasePosition) {
         updatePositionFromFeatureXY();
         m_followingBasePosition = false;
     }
+    connectPlacementConnectorToBase();
 }
 
 void QGIViewSection::basePositionChangeFinished()
