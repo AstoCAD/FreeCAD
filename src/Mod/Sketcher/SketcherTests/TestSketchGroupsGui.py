@@ -286,8 +286,7 @@ class TestSketchGroupsGui(SketcherGuiTestCase):
             self.assertEqual((s.GeometryCount, s.ConstraintCount), counts)
 
         clipboard = QtGui.QApplication.clipboard()
-        original = clipboard.mimeData()
-        saved = {fmt: original.data(fmt) for fmt in original.formats()} if original else {}
+        saved = clipboard.text()
         try:
             select([root])
             Gui.runCommand("Sketcher_CopyClipboard", 0)
@@ -297,10 +296,11 @@ class TestSketchGroupsGui(SketcherGuiTestCase):
             self.doc.undo()
             self.assertEqual((s.GeometryCount, s.ConstraintCount), counts)
         finally:
-            restored = QtCore.QMimeData()
-            for fmt, data in saved.items():
-                restored.setData(fmt, data)
-            clipboard.setMimeData(restored)
+            # Data made in Python must not stay: it would be deleted after Python has ended.
+            if saved:
+                clipboard.setText(saved)
+            else:
+                clipboard.clear()
 
         select([root])
         Gui.runCommand("Std_Delete", 0)
@@ -341,7 +341,9 @@ class TestSketchGroupsGui(SketcherGuiTestCase):
             if dialog is None:
                 return
             try:
-                self.assertEqual(dialog.objectName(), "SketcherGui::SketchMirrorDialog")
+                # Newer versions of Qt's uic write "__" for "::" in object names.
+                name = dialog.objectName().replace("__", "::")
+                self.assertEqual(name, "SketcherGui::SketchMirrorDialog")
                 dialog.findChild(QtGui.QRadioButton, "YAxisRadioButton").click()
                 dialog.findChild(QtGui.QDialogButtonBox).button(QtGui.QDialogButtonBox.Ok).click()
             except Exception:
