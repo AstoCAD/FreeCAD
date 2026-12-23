@@ -1729,7 +1729,7 @@ void CDxfWrite::writeLinearDimBlock(
     putText(
         dimText,
         toVector3d(textMidPoint),
-        toVector3d(lineDefPoint),
+        toVector3d(textMidPoint),
         3.5,
         1,
         m_ssBlock,
