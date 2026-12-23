@@ -243,6 +243,75 @@ class DrawSectionResetCancelGuiTest(unittest.TestCase):
             "The view must show the section again",
         )
 
+    def _mouse(self, event_type, position, button, buttons):
+        view = Gui.getMainWindow().findChild(QtWidgets.QGraphicsView, self.page.Name + "View")
+        viewport = view.viewport()
+        event = QtGui.QMouseEvent(
+            event_type,
+            QtCore.QPointF(position),
+            QtCore.QPointF(viewport.mapToGlobal(position)),
+            button,
+            buttons,
+            QtCore.Qt.NoModifier,
+        )
+        QtWidgets.QApplication.sendEvent(viewport, event)
+        self._pump()
+
+    def _move_and_click(self, position):
+        left, none = QtCore.Qt.LeftButton, QtCore.Qt.NoButton
+        self._mouse(QtCore.QEvent.MouseMove, position, none, none)
+        self._mouse(QtCore.QEvent.MouseButtonPress, position, left, left)
+        self._mouse(QtCore.QEvent.MouseButtonRelease, position, left, none)
+
+    def test_plain_line_after_reset_replaces_sketch(self):
+        import Part
+
+        sketch = self.doc.addObject("Part::Feature", "CutLine")
+        sketch.Shape = Part.makePolygon(
+            [App.Vector(-5, 3, 0), App.Vector(5, 3, 0), App.Vector(5, 7, 0), App.Vector(15, 7, 0)]
+        )
+        section = self.doc.addObject("TechDraw::DrawComplexSection", "ComplexSection")
+        self.page.addView(section)
+        section.BaseView = self.base
+        section.Source = [self.box]
+        section.CuttingToolWireObject = sketch
+        section.SectionNormal = App.Vector(0, -1, 0)
+        section.Direction = App.Vector(0, -1, 0)
+        section.X, section.Y = 200, 40
+        self.doc.recompute()
+        self._pump(1000)
+        self._edit(section)
+
+        window = Gui.getMainWindow()
+        window.findChild(QtWidgets.QPushButton, "pbResetSectionLine").click()
+        window.findChild(QtWidgets.QAbstractButton, "tbSectionHorizontal").click()
+        self._pump(300)
+        view = window.findChild(QtWidgets.QGraphicsView, self.page.Name + "View")
+        item = next(
+            item
+            for item in view.scene().items()
+            if item.data(0) == "QGIV" and item.data(1) == self.base.Name
+        )
+        center = item.sceneBoundingRect().center()
+        view.centerOn(center)
+        self._pump()
+        position = view.mapFromScene(center)
+        self._move_and_click(position)
+        self._move_and_click(position + QtCore.QPoint(0, 40))
+        self._pump(300)
+        Gui.Control.activeTaskDialog().accept()
+        self.assertTrue(
+            self._wait(lambda: not Gui.Control.activeDialog()), "The task did not close"
+        )
+
+        self.assertIsNotNone(self.doc.getObject(sketch.Name))
+        profile = section.CuttingToolWireObject
+        self.assertNotEqual(profile, sketch, "The section must be cut along the new line")
+        ends = [vertex.Point for vertex in profile.Shape.Vertexes]
+        self.assertTrue(
+            all(abs(point.y - ends[0].y) < 1e-6 for point in ends), "The new line is horizontal"
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

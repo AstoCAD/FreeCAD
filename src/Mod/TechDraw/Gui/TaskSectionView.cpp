@@ -3771,7 +3771,11 @@ void TaskSectionView::applyAligned()
 
 bool TaskSectionView::hasComplexPath() const
 {
+    // An existing complex section is always cut along its profile. When it no longer uses the
+    // sketch, a straight line needs a generated profile too.
     return (m_customComplexSection && m_profileObject)
+        || (!m_customComplexSection
+            && dynamic_cast<TechDraw::DrawComplexSection*>(m_section))
         || isGeneratedProfile(m_profileObject)
         || !m_offsetSteps.empty()
         || !m_arcBends.empty()
