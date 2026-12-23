@@ -116,7 +116,7 @@ class ESwriter:
     def handleElectrostaticMaterial(self, bodies):
         for obj in self.write.getMember("App::MaterialObject"):
             m = obj.Material
-            refs = obj.References[0][1] if obj.References else self.write.getAllBodies()
+            refs = self.write.getMaterialBodies(obj)
             for name in (n for n in refs if n in bodies):
                 self.write.material(name, "Name", m["Name"])
                 if "RelativePermittivity" in m:

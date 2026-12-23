@@ -27,8 +27,10 @@ __title__ = "Solver elmer FEM unit tests"
 __author__ = "Bernd Hahnebach"
 __url__ = "https://www.freecad.org"
 
+import re
 import unittest
 from os.path import join
+from unittest import mock
 
 import FreeCAD
 
@@ -227,6 +229,47 @@ class TestSolverElmer(unittest.TestCase):
         w.write_solver_input()
         with open(join(working_dir, self.infilename + self.ending), encoding="utf-8") as f:
             self.assertIn('Name = String "Acier Ωμέγα 日本"', f.read())
+
+    # ********************************************************************************************
+    def test_material_without_references(self):
+        # https://github.com/FreeCAD/FreeCAD/issues/34384
+        # a material without references is only for the bodies no other material references,
+        # wherever it is in the analysis
+        import ObjectsFem
+        from femexamples.thermomech_bimetal import setup
+
+        setup(self.document, "elmer", test_mode=True)
+        analysis = self.document.Analysis
+        copper = self.document.MaterialCopper
+        invar = self.document.MaterialInvar
+        default = ObjectsFem.makeMaterialSolid(self.document, "MaterialDefault")
+        material = copper.Material
+        material["Name"] = "Default"
+        material["ThermalConductivity"] = "50 W/m/K"
+        material["YoungsModulus"] = "210 GPa"
+        default.Material = material
+        others = [obj for obj in analysis.Group if obj not in (copper, invar)]
+
+        working_dir = testtools.get_fem_test_tmp_dir(self.pre_dir_name + "no_references")
+
+        def written(materials):
+            analysis.Group = others + materials
+            w = writer.Writer(self.document.SolverElmer, working_dir, testmode=True)
+            # the mesh of the example has no groups
+            with mock.patch.object(w, "getAllBodies", return_value=["Solid1", "Solid2"]):
+                w.write_solver_input()
+            with open(join(working_dir, self.infilename + self.ending), encoding="utf-8") as f:
+                sif = f.read()
+            values = []
+            for key in ("Heat Conductivity", "Youngs Modulus"):
+                found = re.findall(rf"^\s*{key} = Real (\S+)", sif, re.MULTILINE)
+                values.append(sorted(round(float(value), 3) for value in found))
+            return values
+
+        assigned = [[13.5, 398.0], [119e9, 140e9]]
+        self.assertEqual(written([copper, invar, default]), assigned)
+        self.assertEqual(written([default, copper, invar]), assigned)
+        self.assertEqual(written([copper, default]), [[50.0, 398.0], [119e9, 210e9]])
 
     # ********************************************************************************************
     def test_load_results_without_gui(self):

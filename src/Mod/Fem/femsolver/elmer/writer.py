@@ -628,6 +628,12 @@ class Writer:
         # 'name' was not in the reference of any material
         return None
 
+    def getMaterialBodies(self, obj):
+        # a material without reference is for the bodies no other material references
+        if obj.References:
+            return obj.References[0][1]
+        return [name for name in self.getAllBodies() if self.getBodyMaterial(name) is None]
+
     def getDensity(self, m):
         density = self.convert(m["Density"], "M/L^3")
         return density
