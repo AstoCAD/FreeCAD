@@ -951,6 +951,31 @@ class TestDatumPlane(unittest.TestCase):
     def tearDown(self):
         FreeCAD.closeDocument(self.Doc.Name)
 
+    def testUpToDateAfterDialog(self):
+        """OK in the dialog leaves neither the datum nor what is attached to it to recompute."""
+        body = self.Doc.addObject("PartDesign::Body", "Body")
+        box = body.newObject("PartDesign::AdditiveBox", "Box")
+        datum = body.newObject("PartDesign::Plane", "DatumPlane")
+        datum.AttachmentSupport = [(box, "Face6")]
+        datum.MapMode = "FlatFace"
+        sketch = body.newObject("Sketcher::SketchObject", "Sketch")
+        sketch.AttachmentSupport = [(datum, "")]
+        sketch.MapMode = "FlatFace"
+        self.Doc.recompute()
+        try:
+            self.assertTrue(Gui.getDocument(self.Doc.Name).setEdit(datum.Name))
+            Gui.updateGui()
+            datum.AttachmentOffset = App.Placement(App.Vector(0, 0, 5), App.Rotation())
+            Gui.Control.activeTaskDialog().accept()
+            Gui.updateGui()
+            self.assertEqual(datum.State, ["Up-to-date"])
+            self.assertEqual(sketch.State, ["Up-to-date"])
+            self.assertAlmostEqual(sketch.Placement.Base.z, box.Height.Value + 5)
+        finally:
+            Gui.getDocument(self.Doc.Name).resetEdit()
+            if Gui.Control.activeDialog():
+                Gui.Control.closeDialog()
+
     def testDefaultColor(self):
         """
         A datum object uses a different default color than a Part feature.

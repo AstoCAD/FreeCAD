@@ -1722,6 +1722,9 @@ bool TaskDlgAttacher::accept()
             throw Base::RuntimeError(obj->getStatusString());
         }
 
+        // The recompute of a single object leaves it touched and does not update its dependents
+        Gui::cmdAppDocument(obj, "recompute()");
+
         document->commitCommand();
     }
     catch (const Base::Exception& e) {
