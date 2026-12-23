@@ -181,3 +181,88 @@ class TestViewProviderAssembly(unittest.TestCase):
         Gui.runCommand("Std_EndIsolation")
         self.assertEqual(selectable(), [True, True])
         self.assertEqual(self._state(), ((True, True), (True, True)))
+
+    def _revolute(self, group, first, position, second):
+        import JointObject
+
+        joint = group.newObject("App::FeaturePython", "Revolute")
+        JointObject.Joint(joint, JointObject.JointTypes.index("Revolute"))
+        JointObject.ViewProviderJoint(joint.ViewObject)
+        joint.Detach1 = True
+        joint.Detach2 = True
+        joint.Placement1.Base = position
+        joint.Reference1 = (first, [""])
+        joint.Reference2 = (second, [""])
+        return joint
+
+    @staticmethod
+    def _markers(joint):
+        proxy = joint.ViewObject.Proxy
+        return [
+            tuple(switch.transform.translation.getValue().getValue())
+            for switch in (proxy.switch_JCS1, proxy.switch_JCS2)
+        ]
+
+    def test_drag_moves_markers_of_all_joints(self):
+        # https://github.com/FreeCAD/FreeCAD/issues/34741
+        import FreeCADGui as Gui
+        import JointObject
+        from PySide import QtCore, QtGui, QtWidgets
+
+        third = self.assembly.newObject("Part::Box", "Third")
+        joints = self.assembly.newObject("Assembly::JointGroup", "Joints")
+        grounded = joints.newObject("App::FeaturePython", "GroundedJoint")
+        JointObject.GroundedJoint(grounded, self.first)
+        JointObject.ViewProviderGroundedJoint(grounded.ViewObject)
+        self._revolute(joints, self.first, App.Vector(0, 0, 10), self.second)
+        # Only the joint that leads to the ground is shown and redrawn during the drag.
+        outer = self._revolute(joints, self.second, App.Vector(10, 0, 0), third)
+        self.doc.recompute()
+        self.assembly.solve()
+
+        Gui.ActiveDocument.setEdit(self.assembly)
+        self.addCleanup(Gui.ActiveDocument.resetEdit)
+        self.addCleanup(QtGui.QCursor.setPos, QtGui.QCursor.pos())
+        view = Gui.ActiveDocument.ActiveView
+        view.viewTop()
+        view.fitAll()
+        viewport = view.graphicsView().viewport()
+
+        def mouse(event_type, world, button, buttons):
+            x, y = view.getPointOnScreen(world)
+            ratio = viewport.devicePixelRatioF()
+            point = QtCore.QPointF(x / ratio, viewport.height() - y / ratio)
+            global_point = viewport.mapToGlobal(point.toPoint())
+            # The dock overlay manager routes mouse events by the real cursor position.
+            QtGui.QCursor.setPos(global_point)
+            event = QtGui.QMouseEvent(
+                event_type,
+                point,
+                QtCore.QPointF(global_point),
+                button,
+                buttons,
+                QtCore.Qt.NoModifier,
+            )
+            QtWidgets.QApplication.sendEvent(viewport, event)
+            loop = QtCore.QEventLoop()
+            QtCore.QTimer.singleShot(100, loop.quit)
+            loop.exec_()
+
+        left, none = QtCore.Qt.LeftButton, QtCore.Qt.NoButton
+        path = [App.Vector(5, 5 - step, 20) for step in range(5)]
+        before = self._markers(outer)
+        mouse(QtCore.QEvent.MouseMove, path[0], none, none)
+        Gui.Selection.clearSelection()
+        Gui.Selection.addSelection(self.doc.Name, self.assembly.Name, "Second.Face6")
+        mouse(QtCore.QEvent.MouseButtonPress, path[0], left, left)
+        for world in path[1:]:
+            mouse(QtCore.QEvent.MouseMove, world, none, left)
+        mouse(QtCore.QEvent.MouseButtonRelease, path[-1], left, none)
+
+        self.assertGreater(
+            abs(self.second.Placement.Rotation.Angle), 0.1, "The drag must turn the part"
+        )
+        after = self._markers(outer)
+        self.assertNotEqual(after, before)
+        outer.Proxy.redrawJointPlacements(outer)
+        self.assertEqual(after, self._markers(outer), "The markers must be at the joint")

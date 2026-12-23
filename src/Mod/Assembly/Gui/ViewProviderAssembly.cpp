@@ -1241,6 +1241,9 @@ void ViewProviderAssembly::endMove()
         assemblyPart->setObjMasses({});
     }
 
+    // The joints hidden for the drag were not redrawn while the parts moved.
+    assemblyPart->redrawJointPlacements(joints);
+
     if (moveInCommand) {
         getDocument()->commitCommand();
     }
