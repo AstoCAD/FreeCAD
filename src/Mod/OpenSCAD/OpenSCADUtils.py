@@ -193,13 +193,17 @@ def call_openscad_with_pipes(input_filename, output_filename, output_extension, 
     # this could be changed to keep everything in memory, if desired.
     transfer_directory = tempfile.gettempdir()
 
+    # The output is handled as text below, and OpenSCAD versions differ in which
+    # kind of STL file they write by default
+    export_format = "asciistl" if output_extension == "stl" else output_extension
+
     # Load the data back in from our tempfile, as bytes: OpenSCAD gets the
     # file as it would read it itself.
     with open(input_filename, "rb") as datafile:
         openscad_data = datafile.read()
         # On the command line this looks like:
         #   $ cat myfile.scad | openscad --export-format csg -o - -
-        p = subprocess.Popen([getopenscadexe(), "--export-format", "csg", "-o", "-", "-"],
+        p = subprocess.Popen([getopenscadexe(), "--export-format", export_format, "-o", "-", "-"],
                              stdin=subprocess.PIPE,
                              stdout=subprocess.PIPE,
                              stderr=subprocess.PIPE)
@@ -217,7 +221,8 @@ def call_openscad_with_pipes(input_filename, output_filename, output_extension, 
             else:
                 output_filename=os.path.join(dir1,'%s.%s' % \
                     (next(tempfilenamegen),output_extension))
-        with open(output_filename, "w", encoding="utf-8") as outfile:
+        # newline="": do not double the line ends that OpenSCAD wrote
+        with open(output_filename, "w", encoding="utf-8", newline="") as outfile:
             outfile.write(stdoutd)
             return output_filename
 

@@ -76,6 +76,39 @@ class TestCsgTextEncoding(unittest.TestCase):
         # the CSG importer reads the file as UTF-8
         self.assertEqual(target.read_text(encoding="utf-8"), csg)
 
+    def test_pipes_ask_for_the_format_of_the_result(self):
+        # hull() and minkowski() read their result as STL or DXF, not as CSG
+        stl = (
+            b"solid OpenSCAD_Model\r\n"
+            b"  facet normal 0 0 1\r\n    outer loop\r\n"
+            b"      vertex 0 0 0\r\n      vertex 1 0 0\r\n      vertex 0 1 0\r\n"
+            b"    endloop\r\n  endfacet\r\n"
+            b"endsolid OpenSCAD_Model\r\n"
+        )
+        dxf = b"  0\r\nSECTION\r\n  2\r\nENTITIES\r\n  0\r\nENDSEC\r\n  0\r\nEOF\r\n"
+        outputs = {"csg": b"group();\n", "asciistl": stl, "dxf": dxf}
+
+        class OpenSCADProcess:
+            returncode = 0
+
+            def __init__(self, args, **kwargs):
+                self.output = outputs[args[args.index("--export-format") + 1]]
+
+            def communicate(self, input=None, timeout=None):
+                return self.output, b""
+
+        source = Path(self.temp.name) / "source.scad"
+        source.write_bytes(b"hull(){sphere(1);}")
+        for extension, export_format in (("csg", "csg"), ("stl", "asciistl"), ("dxf", "dxf")):
+            target = Path(self.temp.name) / ("result." + extension)
+            with (
+                self.subTest(extension=extension),
+                mock.patch.object(OpenSCADUtils, "getopenscadexe", return_value="openscad"),
+                mock.patch.object(OpenSCADUtils.subprocess, "Popen", OpenSCADProcess),
+            ):
+                OpenSCADUtils.call_openscad_with_pipes(str(source), str(target), extension, False)
+                self.assertEqual(target.read_bytes(), outputs[export_format])
+
     def test_import_of_an_svg_file_with_non_ascii_text(self):
         folder = Path(self.temp.name)
         (folder / "shape.svg").write_text(
