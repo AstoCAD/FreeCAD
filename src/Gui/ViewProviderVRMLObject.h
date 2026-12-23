@@ -23,7 +23,7 @@
 
 #pragma once
 
-#include "ViewProviderDocumentObject.h"
+#include "ViewProviderDragger.h"
 
 class SbString;
 
@@ -31,7 +31,7 @@ namespace Gui
 {
 
 class SoFCSelection;
-class GuiExport ViewProviderVRMLObject: public ViewProviderDocumentObject
+class GuiExport ViewProviderVRMLObject: public ViewProviderDragger
 {
     PROPERTY_HEADER_WITH_OVERRIDE(Gui::ViewProviderVRMLObject);
 

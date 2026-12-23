@@ -318,3 +318,24 @@ class TestImagePlaneDraggerGui(unittest.TestCase):
         Gui.Control.activeTaskDialog().reject()
         self.pump()
         self.assertIsNone(self.gui_doc.getInEdit())
+
+    def test_vrml_object_has_a_transform_dragger(self):
+        # https://github.com/FreeCAD/FreeCAD/issues/13279
+        vrml = self.doc.addObject("App::VRMLObject", "Vrml")
+        vrml.Placement = App.Placement(START, App.Rotation())
+        self.pump()
+        self.assertTrue(self.gui_doc.setEdit(vrml.Name, TRANSFORM_EDIT_MODE))
+        self.pump()
+        self.assertTrue(Gui.Control.activeDialog())
+        dragger = self.dragger()
+        self.assertIsNotNone(dragger, "Transform should show the dragger")
+        self.assertLess((self.field_vector(dragger, "translation") - START).Length, 1e-4)
+
+        # the placement moves the node of the object
+        vrml.Placement = App.Placement(START * 2, App.Rotation())
+        transform = vrml.ViewObject.RootNode.getChild(0)
+        self.assertLess((self.field_vector(transform, "translation") - START * 2).Length, 1e-4)
+
+        Gui.Control.activeTaskDialog().reject()
+        self.pump()
+        self.assertIsNone(self.gui_doc.getInEdit())
