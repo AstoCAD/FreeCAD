@@ -3765,6 +3765,11 @@ public:
                 // must call unlink here, so that PropertyLink::resetLink can
                 // remove back link before the owner object is marked as being
                 // destroyed
+                if (auto container = freecad_cast<PropertyXLinkContainer*>(link->parentProp)) {
+                    // unlink() only knows the back link of the link itself, not those
+                    // of the single properties used in expressions
+                    container->removePropDeps(link->_pcLink, obj);
+                }
                 link->unlink();
             }
         }

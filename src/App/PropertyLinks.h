@@ -1650,6 +1650,8 @@ public:
 
     bool isLinkedToDocument(const App::Document& doc) const;
 
+    friend class DocInfo;
+
 protected:
     void aboutToSetChildValue(App::Property& prop) override;
     virtual PropertyXLink* createXLink();

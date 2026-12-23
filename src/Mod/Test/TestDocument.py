@@ -4484,6 +4484,28 @@ class DocumentExpressionCases(unittest.TestCase):
         self.assertEqual(source.InList, [])
         self.assertEqual(source.InListProp, [])
 
+    def testCloseDependentDocumentLeavesNoBackLink(self):
+        # closing a document whose expressions use properties of another document left
+        # its destroyed objects in the InListProp of the referenced object, and the next
+        # recompute of that object used them (access violation)
+        with tempfile.TemporaryDirectory() as directory:
+            source = self._addValueObject("Source")
+            self.Doc.saveAs(os.path.join(directory, "source.FCStd"))
+            other = FreeCAD.newDocument("CloseDependent")
+            try:
+                other.saveAs(os.path.join(directory, "dependent.FCStd"))
+                dependent = other.addObject("App::FeaturePython", "Dependent")
+                dependent.addProperty("App::PropertyFloat", "Value")
+                dependent.setExpression("Value", f"{self.Doc.Name}#Source.Value")
+                other.recompute()
+                self.assertIn("Value", [edge.ToProp for edge in source.InListProp])
+            finally:
+                FreeCAD.closeDocument(other.Name)
+            self.assertEqual(len(source.InListProp), 0)
+            source.Value = 3.5
+            self.Doc.recompute()
+            self.assertEqual(source.State, ["Up-to-date"])
+
     def testOutListCountsExpressionLinksOnce(self):
         # OutList holds one entry per link, as InList holds one back link per
         # link. The expression engine, a link property, was listed twice.
