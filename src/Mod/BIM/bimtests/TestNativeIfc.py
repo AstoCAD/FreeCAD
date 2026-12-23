@@ -623,6 +623,14 @@ class TestNativeIfc(TestArchBase.TestArchBase):
         lays_after = ifcfile.by_type("IfcPresentationLayerAssignment")
         self.assertTrue(len(lays_after) == len(lays_before) + 1, "Layers failed")
 
+    def test14b_LayersOfObjectWithoutProject(self):
+        """A copy of an IFC object outside of its project has no IFC element (issue #34914)"""
+        copy = self.document.addObject("Part::FeaturePython", "Copy")
+        copy.addProperty("App::PropertyInteger", "StepId", "IFC")
+        copy.StepId = 1
+        ifc_layers.add_layers(copy)
+        self.assertEqual(self.document.Objects, [copy])
+
     def test15_Psets(self):
         FreeCAD.Console.PrintMessage("NativeIFC 15: Psets...")
         fp = getIfcFilePath()

@@ -89,6 +89,9 @@ def add_layers(obj, element=None, ifcfile=None, proj=None):
         ifcfile = ifc_tools.get_ifcfile(obj)
     if not element:
         element = ifc_tools.get_ifc_element(obj, ifcfile)
+    if not element or not ifcfile:
+        # e.g. a copy of an IFC object that is not in an IFC project
+        return
     if not proj:
         proj = ifc_tools.get_project(obj)
     layers = ifcopenshell.util.element.get_layers(ifcfile, element)
