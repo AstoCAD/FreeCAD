@@ -187,6 +187,36 @@ class DrawSectionPageClosedGuiTest(unittest.TestCase):
         self.base.BrokenOutSections = [section]
         self._cancel_after_closing_page_tab(section)
 
+    def test_preference_change_after_closing_document(self):
+        """The page widget is deleted later, but no longer follows the preferences: updating the
+        views of the closed document read freed memory. An export changes ScreenMode, too."""
+        reports = [
+            widget
+            for widget in Gui.getMainWindow().findChildren(QtWidgets.QTextEdit)
+            if widget.inherits("Gui::DockWnd::ReportOutput")
+        ]
+        self.assertTrue(reports, "The Report view must show errors caught while notifying")
+        name = self.page.Name + "View"
+        self.assertIsNotNone(Gui.getMainWindow().findChild(QtWidgets.QGraphicsView, name))
+        before = [widget.toPlainText() for widget in reports]
+        preferences = App.ParamGet("User parameter:BaseApp/Preferences/Mod/TechDraw/View")
+        mode = preferences.GetBool("ScreenMode", True)
+        self.addCleanup(preferences.SetBool, "ScreenMode", mode)
+
+        App.closeDocument(self.doc.Name)
+        self.doc = App.newDocument("TDSectionPageClosed")  # for tearDown()
+        self.assertIsNotNone(Gui.getMainWindow().findChild(QtWidgets.QGraphicsView, name))
+        for value in (not mode, mode):
+            preferences.SetBool("ScreenMode", value)
+        loop = QtCore.QEventLoop()  # the Report view shows messages later
+        QtCore.QTimer.singleShot(100, loop.quit)
+        loop.exec_()
+
+        added = [
+            widget.toPlainText()[len(previous) :] for widget, previous in zip(reports, before)
+        ]
+        self.assertNotIn("exception", "".join(added))
+
 
 if __name__ == "__main__":
     unittest.main()

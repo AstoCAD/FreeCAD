@@ -143,12 +143,14 @@ public:
     }
     void detach()
     {
-        hGrp = App::GetApplication().GetParameterGroupByPath(
-            "User parameter:BaseApp/Preferences/View");
+        if (!hGrp.isValid()) {
+            return;  // already detached
+        }
         hGrp->Detach(this);
+        hGrp = nullptr;
 
-        hGrpView = Preferences::getPreferenceGroup("View");
         hGrpView->Detach(this);
+        hGrpView = nullptr;
     }
 };
 
@@ -205,6 +207,11 @@ QGVPage::~QGVPage()
 {
     delete bkgBrush;
     delete m_navStyle;
+    detachPreferences();
+}
+
+void QGVPage::detachPreferences()
+{
     d->detach();
 }
 

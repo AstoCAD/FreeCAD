@@ -94,6 +94,9 @@ public:
 
     QGSPage* getScene() { return m_scene; }
 
+    /// Stop following the preferences. The widget of a closed page is deleted later than the views.
+    void detachPreferences();
+
     void startBalloonPlacing(TechDraw::DrawView* parent);
     void cancelBalloonPlacing();
 

@@ -235,6 +235,9 @@ void MDIViewPage::closeEvent(QCloseEvent* event)
         return;
     }
     detachSelection();
+    if (auto* pageWidget = qobject_cast<QGVPage*>(centralWidget())) {
+        pageWidget->detachPreferences();
+    }
 
     blockSceneSelection(true);
     // when closing the view from GUI notify the view provider to mark it invisible
