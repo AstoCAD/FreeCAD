@@ -8,6 +8,9 @@ objects, but the task kept raw pointers to them: any later click in the task
 (e.g. a projection check box) crashed FreeCAD. Likewise, undoing the creation
 of a section view while editing it left a task whose OK and Cancel crashed.
 These tasks must close on undo.
+
+The interactive tools also kept the graphics item of the view under the cursor,
+which is deleted with the view: the next mouse move crashed.
 """
 
 from pathlib import Path
@@ -18,7 +21,7 @@ import FreeCAD as App
 
 if App.GuiUp:
     import FreeCADGui as Gui
-    from PySide import QtCore
+    from PySide import QtCore, QtGui, QtWidgets
 
 
 TEMPLATE = Path(__file__).with_name("TestTemplate.svg")
@@ -191,6 +194,86 @@ class DrawTaskUndoGuiTest(unittest.TestCase):
             return weld
 
         self._edit_then_undo(make)
+
+    def _page_widget(self):
+        return Gui.getMainWindow().findChild(QtWidgets.QGraphicsView, self.page.Name + "View")
+
+    def _move_mouse(self, position):
+        viewport = self._page_widget().viewport()
+        event = QtGui.QMouseEvent(
+            QtCore.QEvent.MouseMove,
+            QtCore.QPointF(position),
+            QtCore.QPointF(viewport.mapToGlobal(position)),
+            QtCore.Qt.NoButton,
+            QtCore.Qt.NoButton,
+            QtCore.Qt.NoModifier,
+        )
+        QtWidgets.QApplication.sendEvent(viewport, event)
+        self._pump()
+
+    def _hover_new_view(self, command):
+        """Start a tool and move the mouse over a view that the last undo step created."""
+        self.doc.openTransaction("Create view")
+        view = self.doc.addObject("TechDraw::DrawViewPart", "NewView")
+        self.page.addView(view)
+        view.Source = [self.box]
+        view.X, view.Y = 80, 100
+        self.doc.commitTransaction()
+        self.doc.recompute()
+        self.assertTrue(self._wait(lambda: len(view.getVisibleEdges()) >= 4),
+                        "The view was not projected")
+        self._pump(300)
+
+        Gui.Selection.clearSelection()
+        Gui.runCommand(command)
+        self.assertTrue(self._wait(Gui.Control.activeDialog), "The task did not open")
+        widget = self._page_widget()
+        item = next(item for item in widget.scene().items()
+                    if item.data(0) == "QGIV" and item.data(1) == view.Name)
+        center = item.sceneBoundingRect().center()
+        widget.centerOn(center)
+        self._pump()
+        position = widget.mapFromScene(center)
+        self._move_mouse(position)
+        self.assertTrue(item.isSelected(), "The tool must pick the view under the cursor")
+        return view.Name, position
+
+    def _undo_hovered_view(self, command):
+        name, position = self._hover_new_view(command)
+        Gui.runCommand("Std_Undo")
+        self._pump(300)
+        self.assertIsNone(self.doc.getObject(name), "Undo must remove the view")
+        self.assertFalse(Gui.Control.activeDialog(), "The task must close on undo")
+        self._move_mouse(position)
+
+    def _delete_hovered_view(self, command):
+        name, position = self._hover_new_view(command)
+        self.doc.removeObject(name)
+        self._pump(300)
+        self._move_mouse(position)
+        self._move_mouse(position + QtCore.QPoint(5, 5))
+        self.assertTrue(Gui.Control.activeDialog(), "The tool can go on with another view")
+
+    def test_undo_closes_detail_edit_task(self):
+        base = self._base_view()
+
+        def make():
+            detail = self.doc.addObject("TechDraw::DrawViewDetail", "Detail")
+            self.page.addView(detail)
+            detail.BaseView = base
+            detail.Source = [self.box]
+            detail.Direction = base.Direction
+            detail.XDirection = base.XDirection
+            detail.Radius = 3
+            return detail
+
+        self._edit_then_undo(make)
+
+    def test_undo_removes_view_under_detail_tool(self):
+        self._undo_hovered_view("TechDraw_DetailView")
+
+    def test_deleted_view_under_detail_tool(self):
+        self._delete_hovered_view("TechDraw_DetailView")
 
 
 if __name__ == "__main__":

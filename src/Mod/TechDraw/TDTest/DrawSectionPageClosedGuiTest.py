@@ -6,6 +6,7 @@ The task kept a raw pointer to the page's graphics view, which is destroyed
 with the page tab, while the page's scene lives on. OK or Cancel then used the
 freed view, and the face selection it suppressed on the scene was never
 restored. The task must survive the closed tab and restore the scene.
+The same holds for the other tasks that work on the page.
 """
 
 from pathlib import Path
@@ -137,6 +138,33 @@ class DrawSectionPageClosedGuiTest(unittest.TestCase):
         Gui.Control.activeTaskDialog().accept()
         self._assert_closed_and_restored(scene)
         self.assertIsNotNone(self.doc.getObject(self.section.Name))
+
+    def _cancel_after_closing_page_tab(self, obj):
+        self.doc.recompute()
+        Gui.ActiveDocument.setEdit(obj.Name, 0)
+        self.assertTrue(self._wait(Gui.Control.activeDialog), "The edit task did not open")
+        self._pump(300)
+        self.page.ViewObject.hide()
+        self.assertTrue(
+            self._wait(lambda: self._page_view() is None),
+            "Closing the page tab must destroy its graphics view",
+        )
+        self.assertTrue(Gui.Control.activeDialog(), "The task stays open")
+        Gui.Control.activeTaskDialog().reject()
+        self.assertTrue(
+            self._wait(lambda: not Gui.Control.activeDialog()), "The task did not close"
+        )
+        self.assertIsNotNone(self.doc.getObject(obj.Name))
+
+    def test_cancel_detail_after_closing_page_tab(self):
+        detail = self.doc.addObject("TechDraw::DrawViewDetail", "Detail")
+        self.page.addView(detail)
+        detail.BaseView = self.base
+        detail.Source = [self.box]
+        detail.Direction = self.base.Direction
+        detail.XDirection = self.base.XDirection
+        detail.Radius = 3
+        self._cancel_after_closing_page_tab(detail)
 
 
 if __name__ == "__main__":

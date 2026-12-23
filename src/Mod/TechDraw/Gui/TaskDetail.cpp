@@ -35,6 +35,7 @@
 #include <QPainterPath>
 #include <QPainterPathStroker>
 #include <QPen>
+#include <QPointer>
 #include <QPushButton>
 #include <QTimer>
 
@@ -145,6 +146,7 @@ public:
             return;
         }
 
+        dropDeletedBase();
         const QPointF scenePoint = viewPage->mapToScene(event->pos());
         if (m_mode == Mode::SeekCenter) {
             QGIViewPart* hovered = findView(event->pos());
@@ -218,6 +220,7 @@ public:
 
     void mousePressEvent(QMouseEvent* event) override
     {
+        dropDeletedBase();
         if (event->button() != Qt::LeftButton || !m_baseItem || !m_base) {
             return;
         }
@@ -276,9 +279,7 @@ public:
                 updateHint();
             }
             else if (m_mode == Mode::SeekCenter) {
-                QTimer::singleShot(
-                    0, Gui::getMainWindow(),
-                    []() { Gui::Control().closeDialog(); });
+                QTimer::singleShot(0, Gui::getMainWindow(), []() { Gui::Control().reject(); });
             }
             event->accept();
             return;
@@ -297,9 +298,7 @@ public:
     void keyPressEvent(QKeyEvent* event) override
     {
         if (event->key() == Qt::Key_Escape) {
-            QTimer::singleShot(
-                0, Gui::getMainWindow(),
-                []() { Gui::Control().closeDialog(); });
+            QTimer::singleShot(0, Gui::getMainWindow(), []() { Gui::Control().reject(); });
             event->accept();
         }
     }
@@ -499,7 +498,7 @@ private:
         const QList<QGraphicsItem*> items = viewPage->items(viewportPoint);
         auto belongsToBase = [this](QGraphicsItem* item) {
             for (QGraphicsItem* parent = item; parent; parent = parent->parentItem()) {
-                if (parent == m_baseItem) {
+                if (parent == m_baseItem.data()) {
                     return true;
                 }
             }
@@ -661,8 +660,25 @@ private:
         m_referenceCapture = nullptr;
     }
 
+    //! forget the base view if its graphics item was deleted: the view was deleted, or
+    //! removed from the page, while the task is open
+    void dropDeletedBase()
+    {
+        if (m_baseItem || !m_base) {
+            return;
+        }
+        m_base = nullptr;
+        m_task->setInteractiveBase(nullptr);
+        clearPreview();
+        if (m_mode == Mode::SeekRadius) {
+            m_mode = Mode::SeekCenter;
+            updateHint();
+        }
+    }
+
     TaskDetail* m_task{nullptr};
-    QGIViewPart* m_baseItem{nullptr};
+    // a QGIView is a QObject: the pointer is cleared when the scene deletes the item
+    QPointer<QGIViewPart> m_baseItem;
     DrawViewPart* m_base{nullptr};
     QGraphicsEllipseItem* m_circle{nullptr};
     QGraphicsEllipseItem* m_centerMarker{nullptr};
@@ -1063,9 +1079,30 @@ bool TaskDetail::reject()
     return true;
 }
 
+//! Undo was used while the task was open. It has already rolled back what the task did and may
+//! have removed the detail or its base view, so there is nothing to restore in the detail.
+void TaskDetail::rejectAfterUndo()
+{
+    m_transactionId = 0;
+    if (m_baseFeat && !m_doc->isIn(m_baseFeat)) {
+        m_baseFeat = nullptr;
+    }
+    if (m_createMode && m_created) {
+        // the identifier angle belongs to the base view, which stays
+        setReferenceAngle(m_saveReferenceAngle);
+    }
+    if (m_baseFeat) {
+        m_baseFeat->requestPaint();
+    }
+    Gui::Command::updateActive();
+    Gui::Command::doCommand(Gui::Command::Gui, "Gui.ActiveDocument.resetEdit()");
+}
+
 TaskDlgDetail::TaskDlgDetail(DrawPage* page, QGVPage* graphicsView)
     : m_graphicsView(graphicsView)
 {
+    // Undo can remove the detail this task has created, or the view under the cursor.
+    setAutoCloseOnTransactionChange(true);
     widget = new TaskDetail(page, graphicsView);
     taskbox = new Gui::TaskView::TaskBox(
         Gui::BitmapFactory().pixmap("actions/TechDraw_DetailView"),
@@ -1078,6 +1115,8 @@ TaskDlgDetail::TaskDlgDetail(DrawPage* page, QGVPage* graphicsView)
 
 TaskDlgDetail::TaskDlgDetail(DrawViewDetail* detailFeat)
 {
+    // Undo while editing can remove the detail this task points to.
+    setAutoCloseOnTransactionChange(true);
     widget = new TaskDetail(detailFeat);
     m_graphicsView = widget->graphicsView();
     taskbox = new Gui::TaskView::TaskBox(
@@ -1129,6 +1168,11 @@ bool TaskDlgDetail::accept()
 bool TaskDlgDetail::reject()
 {
     return widget->reject();
+}
+
+void TaskDlgDetail::autoClosedOnTransactionChange()
+{
+    widget->rejectAfterUndo();
 }
 
 #include <Mod/TechDraw/Gui/moc_TaskDetail.cpp>

@@ -26,6 +26,8 @@
 #include <memory>
 #include <string>
 
+#include <QPointer>
+
 #include <Base/Vector3D.h>
 #include <Gui/TaskView/TaskDialog.h>
 #include <Gui/TaskView/TaskView.h>
@@ -59,6 +61,7 @@ public:
 
     bool accept();
     bool reject();
+    void rejectAfterUndo();
 
     TechDraw::DrawViewDetail* getDetailFeat() const;
     QGVPage* graphicsView() const;
@@ -87,7 +90,8 @@ private:
 
     std::unique_ptr<Ui_TaskDetail> ui;
     TechDraw::DrawPage* m_page{nullptr};
-    QGVPage* m_graphicsView{nullptr};
+    // the page view is deleted when its tab is closed, the task can stay open
+    QPointer<QGVPage> m_graphicsView;
     TechDraw::DrawViewDetail* m_detailFeat{nullptr};
     TechDraw::DrawViewPart* m_baseFeat{nullptr};
     App::Document* m_doc{nullptr};
@@ -119,6 +123,7 @@ public:
     void open() override;
     bool accept() override;
     bool reject() override;
+    void autoClosedOnTransactionChange() override;
     bool isAllowedAlterDocument() const override { return false; }
     void modifyStandardButtons(QDialogButtonBox* box) override;
     std::string getDetailName() const;
@@ -126,7 +131,7 @@ public:
 private:
     TaskDetail* widget{nullptr};
     Gui::TaskView::TaskBox* taskbox{nullptr};
-    QGVPage* m_graphicsView{nullptr};
+    QPointer<QGVPage> m_graphicsView;
 };
 
 }  // namespace TechDrawGui

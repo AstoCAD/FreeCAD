@@ -185,6 +185,32 @@ class DrawSectionResetCancelGuiTest(unittest.TestCase):
         self._assert_cancelled()
         self.assertEqual(self.section.SectionSymbol, symbol)
 
+    def _press_escape_on_page(self):
+        view = Gui.getMainWindow().findChild(QtWidgets.QGraphicsView, self.page.Name + "View")
+        event = QtGui.QKeyEvent(
+            QtCore.QEvent.KeyPress, QtCore.Qt.Key_Escape, QtCore.Qt.NoModifier
+        )
+        QtWidgets.QApplication.sendEvent(view, event)
+
+    def test_escape_cancels_detail_edit(self):
+        detail = self.doc.addObject("TechDraw::DrawViewDetail", "Detail")
+        self.page.addView(detail)
+        detail.BaseView = self.base
+        detail.Source = [self.box]
+        detail.Direction = self.base.Direction
+        detail.XDirection = self.base.XDirection
+        detail.Radius = 3
+        self.doc.recompute()
+        self._pump(1000)
+        self._edit(detail)
+        detail.Radius = 5
+        self.assertTrue(self.doc.HasPendingTransaction)
+
+        self._press_escape_on_page()
+
+        self._assert_cancelled()
+        self.assertAlmostEqual(detail.Radius.Value, 3)
+
 
 if __name__ == "__main__":
     unittest.main()
