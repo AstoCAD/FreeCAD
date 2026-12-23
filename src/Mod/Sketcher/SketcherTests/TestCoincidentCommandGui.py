@@ -38,6 +38,12 @@ class TestCoincidentCommandGui(SketcherGuiTestCase):
             "NotifyConstraintSubstitutions",
             False,
         )
+        # Existing redundancies must stay, whatever the default of the application is.
+        self.set_boolean_preference_for_test(
+            "User parameter:BaseApp/Preferences/Mod/Sketcher",
+            "AutoRemoveRedundants",
+            False,
+        )
 
         self.doc = FreeCAD.newDocument("CoincidentCommandGuiTest")
         self.sketch = self.doc.addObject("Sketcher::SketchObject", "Sketch")
