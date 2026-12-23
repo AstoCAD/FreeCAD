@@ -163,6 +163,12 @@ class Heatwriter:
             ref = obj.References[0]
             ref_feat = ref[0]
             ref_sub_obj = ref[1][0]
+            body = ref_feat.getSubObject(ref_sub_obj)
+            if not body.Solids:
+                raise general_writer.WriteError(
+                    "The mode 'Total Power' of a body heat source needs a solid.\n"
+                    "Please use the mode 'Dissipation Rate' for a 1D or 2D body."
+                )
             density = None
             for mat in self.write.getMember("App::MaterialObject"):
                 mat_ref = [
@@ -178,9 +184,8 @@ class Heatwriter:
                     if not mat.References:
                         density = FreeCAD.Units.Quantity(mat.Material["Density"])
                         break
-            volume = ref_feat.getSubObject(ref_sub_obj).Volume
             heatSource = (
-                (obj.TotalPower / (density * FreeCAD.Units.Quantity(volume, "mm^3")))
+                (obj.TotalPower / (density * FreeCAD.Units.Quantity(body.Volume, "mm^3")))
                 .getValueAs("W/kg")
                 .Value
             )

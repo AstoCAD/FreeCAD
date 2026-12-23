@@ -272,6 +272,43 @@ class TestSolverElmer(unittest.TestCase):
         self.assertEqual(written([copper, default]), [[50.0, 398.0], [119e9, 210e9]])
 
     # ********************************************************************************************
+    def test_body_heat_source_total_power(self):
+        # https://github.com/FreeCAD/FreeCAD/issues/34416
+        # the total power is divided by the mass of the body, a face has none
+        import ObjectsFem
+        from femsolver.elmer.equations import heat_writer
+
+        analysis = ObjectsFem.makeAnalysis(self.document, "Analysis")
+        solver = ObjectsFem.makeSolverElmer(self.document, "SolverElmer")
+        material_obj = ObjectsFem.makeMaterialSolid(self.document, "Material")
+        material = material_obj.Material
+        material["Density"] = "8000 kg/m^3"
+        material_obj.Material = material
+        heat_source = ObjectsFem.makeConstraintBodyHeatSource(self.document, "HeatSource")
+        heat_source.Mode = "Total Power"
+        heat_source.TotalPower = "10 W"
+        for obj in (solver, material_obj, heat_source):
+            analysis.addObject(obj)
+        box = self.document.addObject("Part::Box", "Box")
+        plane = self.document.addObject("Part::Plane", "Plane")
+        self.document.recompute()
+
+        w = writer.Writer(solver, testtools.get_fem_test_tmp_dir(self.pre_dir_name + "power"))
+        heat = heat_writer.Heatwriter(w, solver)
+        with mock.patch.object(w, "bodyForce") as body_force:
+            heat_source.References = [(plane, "Face1")]
+            with self.assertRaises(writer.WriteError):
+                heat._outputHeatBodyForce(heat_source, "Face1")
+            body_force.assert_not_called()
+
+            # 10 x 10 x 10 mm
+            heat_source.References = [(box, "Solid1")]
+            heat._outputHeatBodyForce(heat_source, "Solid1")
+            name, key, value = body_force.call_args.args
+        self.assertEqual((name, key), ("Solid1", "Heat Source"))
+        self.assertAlmostEqual(value, 10 / (8000 * 1e-6), places=6)
+
+    # ********************************************************************************************
     def test_load_results_without_gui(self):
         # after a run, the result pipeline is created and its default display mode set. Without
         # GUI (scripts, FreeCADCmd) there is no view object: loading the results failed with
