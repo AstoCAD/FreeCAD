@@ -648,6 +648,26 @@ TEST_F(ParameterTest, TestNotifyAll)
     obs.detachSelf(grp);
 }
 
+TEST_F(ParameterTest, TestRemovedGroupIsGone)
+{
+    auto cfg = getCreateConfig();
+    cfg->GetGroup("Old")->SetBool("Value", true);
+    cfg->GetGroup("New");
+    cfg->RemoveGrp("New");
+    EXPECT_FALSE(cfg->HasGroup("New"));
+
+    // the name of a removed group is free again
+    EXPECT_TRUE(cfg->RenameGrp("Old", "New"));
+    EXPECT_TRUE(cfg->GetGroup("New")->GetBool("Value", false));
+
+    // a handle in use stays valid and gets the group back when it is needed
+    auto handle = cfg->GetGroup("New");
+    cfg->RemoveGrp("New");
+    EXPECT_FALSE(handle->GetBool("Value", false));
+    handle->SetBool("Value", true);
+    EXPECT_TRUE(cfg->GetGroup("New")->GetBool("Value", false));
+}
+
 TEST_F(ParameterTest, TestObserverNoRef)
 {
     auto cfg = getCreateConfig();

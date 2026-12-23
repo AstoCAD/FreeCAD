@@ -931,6 +931,14 @@ void ParameterGrp::RemoveGrp(const char* Name)
             break;
         }
     }
+    removedGroup = nullptr;
+
+    // Nobody holds the handle: the group is gone. Look it up again, an observer
+    // notified above may have changed the map or added the group back.
+    it = groupMap.find(Name);
+    if (it != groupMap.end() && it->second->detached && it->second->ShouldRemove()) {
+        groupMap.erase(it);
+    }
 
     // trigger observer
     Notify(Name);
