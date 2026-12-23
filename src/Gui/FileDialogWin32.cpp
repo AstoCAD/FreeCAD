@@ -200,6 +200,9 @@ static QStringList legacyNativeFileDialog(
     if (mode == NativeFileDialogMode::OpenSingle || mode == NativeFileDialogMode::OpenMultiple) {
         ofn.Flags |= OFN_FILEMUSTEXIST;
     }
+    else /* (mode == NativeFileDialogMode::Save) */ {
+        ofn.Flags |= OFN_OVERWRITEPROMPT;
+    }
 
     // Show the dialog
     BOOL ok = FALSE;
