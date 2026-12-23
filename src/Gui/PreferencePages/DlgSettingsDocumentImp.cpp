@@ -144,6 +144,7 @@ void DlgSettingsDocumentImp::saveSettings()
     ui->prefDisableVersionCheckOnSave->onSave();
     ui->prefDuplicateLabel->onSave();
     ui->prefPartialLoading->onSave();
+    ui->prefUpdateLinkLabels->onSave();
     ui->prefLicenseType->onSave();
     ui->prefLicenseUrl->onSave();
     ui->prefAuthor->onSave();
@@ -182,6 +183,7 @@ void DlgSettingsDocumentImp::loadSettings()
     ui->prefDisableVersionCheckOnSave->onRestore();
     ui->prefDuplicateLabel->onRestore();
     ui->prefPartialLoading->onRestore();
+    ui->prefUpdateLinkLabels->onRestore();
     ui->prefLicenseType->onRestore();
     ui->prefLicenseUrl->onRestore();
     ui->prefAuthor->onRestore();

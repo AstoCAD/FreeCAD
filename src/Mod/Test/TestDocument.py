@@ -817,9 +817,7 @@ class DocumentBasicCases(unittest.TestCase):
         self.assertEqual(link.Label, "Renamed")
 
         doc = self.saveAndRestore()
-        # The link instance-label migration may append " <n>" on restore; only the
-        # base label matters here.
-        self.assertTrue(doc.Link.Label.startswith("Renamed"))
+        self.assertEqual(doc.Link.Label, "Renamed")
         self.assertEqual(doc.Link.Refs, [doc.Link])
 
     def testUnencodableStringPropertyValues(self):
@@ -1763,112 +1761,214 @@ class DocumentLinkLabelCases(unittest.TestCase):
         self.assertEqual(link.LinkCopyOnChangeSource, other)
         self.assertEqual(link.Label, "Other <1>")
 
-    def testRestoreMigratedLabelKeepsLabelReferences(self):
-        # A link label that is not "<linked label> <instance>" (custom label, or a file
-        # from FreeCAD) is migrated when the document is restored. The expressions that
-        # refer to the link by its label must follow the new label.
-        child = self.Doc.addObject("App::VarSet", "Child")
-        child.addProperty("App::PropertyLength", "Outer")
-        child.Outer = 7
-        link = self.Doc.addObject("App::Link", "Link")
-        link.setLink(child)
-        link.Label = "Custom"
-        user = self.Doc.addObject("App::VarSet", "User")
-        user.addProperty("App::PropertyLength", "Length")
-        user.setExpression("Length", "<<Custom>>.Outer")
-        self.Doc.recompute()
-        with tempfile.TemporaryDirectory() as directory:
-            filename = os.path.join(directory, "LinkLabelTest.FCStd")
-            self.Doc.saveAs(filename)
-            FreeCAD.closeDocument(self.Doc.Name)
-            self.Doc = FreeCAD.openDocument(filename)
-            link = self.Doc.getObject("Link")
-            user = self.Doc.getObject("User")
-            self.assertEqual(link.Label, "Child <Custom>")
-            self.assertEqual(user.ExpressionEngine, [("Length", "<<Child <Custom\\>>>.Outer")])
-            self.Doc.getObject("Child").Outer = 9
-            self.Doc.recompute()
-            self.assertNotIn("Invalid", user.State)
-            self.assertEqual(user.Length, 9)
-            # The new label contains '>', which is escaped in the saved expression
-            self.Doc.save()
-            FreeCAD.closeDocument(self.Doc.Name)
-            self.Doc = FreeCAD.openDocument(filename)
-            user = self.Doc.getObject("User")
-            self.assertEqual(self.Doc.getObject("Link").Label, "Child <Custom>")
-            self.assertEqual(user.ExpressionEngine, [("Length", "<<Child <Custom\\>>>.Outer")])
-            self.Doc.getObject("Child").Outer = 11
-            self.Doc.recompute()
-            self.assertNotIn("Invalid", user.State)
-            self.assertEqual(user.Length, 11)
+    def testUpdateLinkLabels(self):
+        # Opening a file renames no link. updateLinkLabels() gives links with old-style names,
+        # as in a file from FreeCAD, instance names. The expressions of all open documents
+        # that refer to them by label follow, in one transaction.
+        def makeUser(doc, expression):
+            user = doc.addObject("App::VarSet", "User")
+            user.addProperty("App::PropertyLength", "Length")
+            user.setExpression("Length", expression)
+            doc.recompute()
+            self.assertEqual(user.Length, 7)
 
-    def testRestoreMigratedExternalLinkLabelKeepsLabelReferences(self):
-        # A link to an object of another document gets its linked object only when that
-        # document is loaded, while the link's document is still restoring. The label
-        # migrated then must also update the expressions referring to the link by label,
-        # instead of leaving them broken (https://github.com/AstoCAD/FreeCAD/issues/131).
+        def check(label, reference, values):
+            docs = (self.Doc, FreeCAD.getDocument("LinkLabelUser"))
+            self.assertEqual(self.Doc.Link.Label, label)
+            for doc, prefix, value in zip(docs, ("", "LinkLabelTest#"), values):
+                self.assertEqual(
+                    doc.User.ExpressionEngine, [("Length", prefix + reference + ".Outer")]
+                )
+                doc.User.touch()
+                doc.recompute()
+                self.assertNotIn("Invalid", doc.User.State)
+                self.assertEqual(doc.User.Length, value)
+
+        def openAll():
+            for name in ("LinkLabelUser", "LinkLabelTest"):
+                FreeCAD.openDocument(os.path.join(directory, name + ".FCStd"))
+            self.Doc = FreeCAD.getDocument("LinkLabelTest")
+            return FreeCAD.getDocument("LinkLabelTestRes"), FreeCAD.getDocument("LinkLabelUser")
+
+        def closeAll():
+            for name in ("LinkLabelUser", "LinkLabelTest", "LinkLabelTestRes"):
+                if name in FreeCAD.listDocuments():
+                    FreeCAD.closeDocument(name)
+
         with tempfile.TemporaryDirectory() as directory:
-            filename = os.path.join(directory, "LinkLabelTest.FCStd")
-            resname = os.path.join(directory, "LinkLabelTestRes.FCStd")
             res = FreeCAD.newDocument("LinkLabelTestRes")
+            other = FreeCAD.newDocument("LinkLabelUser")
+            unrelated = FreeCAD.newDocument("Alpha")
             try:
+                for doc in (res, self.Doc, other):
+                    doc.saveAs(os.path.join(directory, doc.Name + ".FCStd"))
                 varset = res.addObject("App::VarSet", "VarSet")
                 varset.addProperty("App::PropertyLength", "Outer")
                 varset.Outer = 7
-                res.saveAs(resname)
-                self.Doc.saveAs(filename)
                 link = self.Doc.addObject("App::Link", "Link")
                 link.setLink(varset)
-                # A link labeled like its linked object, as in a file from FreeCAD
                 link.Label = "VarSet"
-                user = self.Doc.addObject("App::VarSet", "User")
-                user.addProperty("App::PropertyLength", "Length")
-                user.setExpression("Length", "<<VarSet>>.Outer")
-                self.Doc.recompute()
-                self.assertEqual(user.Length, 7)
-                res.save()
+                makeUser(self.Doc, "<<VarSet>>.Outer")
+                makeUser(other, "LinkLabelTest#<<VarSet>>.Outer")
+                for doc in (res, self.Doc, other):
+                    doc.save()
+                closeAll()
+                res, other = openAll()
+                check("VarSet", "<<VarSet>>", (7, 7))
+                # nor does opening the file of the linked object again
+                FreeCAD.closeDocument(res.Name)
+                res = FreeCAD.openDocument(os.path.join(directory, "LinkLabelTestRes.FCStd"))
+                self.assertEqual(self.Doc.Link.LinkedObject, res.VarSet)
+                check("VarSet", "<<VarSet>>", (7, 7))
+
+                for doc in (self.Doc, other, res, unrelated):
+                    doc.UndoMode = 1
+                    doc.clearUndos()
+                unrelated.openTransaction("Add")
+                unrelated.addObject("App::VarSet", "Extra")
+                with self.assertRaises(RuntimeError):
+                    self.Doc.updateLinkLabels()
+                self.assertEqual(self.Doc.Link.Label, "VarSet")
+                unrelated.commitTransaction()
+                unrelated.undo()
+                self.assertEqual(self.Doc.updateLinkLabels(), 1)
+                check("VarSet <1>", "<<VarSet <1\\>>>", (7, 7))
+                self.assertEqual([d.UndoCount for d in (self.Doc, other, res)], [1, 1, 0])
+                self.assertEqual((unrelated.UndoCount, unrelated.RedoCount), (0, 1))
+                self.assertEqual(self.Doc.updateLinkLabels(), 0)
+                self.assertEqual(self.Doc.UndoCount, 1)
+                self.Doc.undo()
+                other.undo()
+                check("VarSet", "<<VarSet>>", (7, 7))
+                self.Doc.redo()
+                other.redo()
+                res.VarSet.Outer = 9
+                check("VarSet <1>", "<<VarSet <1\\>>>", (9, 9))
+                # The new label contains '>', which is escaped in the saved expression
+                for doc in (res, self.Doc, other):
+                    doc.save()
+                closeAll()
+                openAll()
+                check("VarSet <1>", "<<VarSet <1\\>>>", (9, 9))
+            finally:
+                FreeCAD.closeDocument(unrelated.Name)
+                for name in ("LinkLabelUser", "LinkLabelTestRes"):
+                    if name in FreeCAD.listDocuments():
+                        FreeCAD.closeDocument(name)
+
+    def testUpdateLinkLabelsNames(self):
+        # Only labels that repeat the one of the linked object are old-style names. Names given
+        # by the user, link arrays and links without linked object stay as they are.
+        labels = {
+            "Wheel": ("Wheel", "Wheel <1>"),
+            "Nut": ("Nut004", "Nut <4>"),
+            "Bolt": ("Bolts", "Bolts"),
+            "Cube": ("Cube left", "Cube left"),
+            "Arm 1": ("Arm 2", "Arm 2"),
+            "Disc": ("Disc <left>", "Disc <left>"),
+            "Pin <2>": ("Pin <2> <1>", "Pin <2> <1>"),
+        }
+        target = FreeCAD.newDocument("LinkLabelTestRes")
+        with tempfile.TemporaryDirectory() as directory:
+            try:
+                target.saveAs(os.path.join(directory, "LinkLabelTestRes.FCStd"))
+                filename = os.path.join(directory, "LinkLabelTest.FCStd")
+                self.Doc.saveAs(filename)
+                for index, (name, (label, updated)) in enumerate(labels.items()):
+                    obj = target.addObject("App::FeatureTest", f"Target{index}")
+                    obj.Label = name
+                    link = self.Doc.addObject("App::Link", f"Link{index}")
+                    link.setLink(obj)
+                    link.Label = label
+                    self.assertEqual(link.Label, label)
+                array = self.Doc.addObject("App::Link", "Array")
+                array.setLink(target.Target0)
+                array.ElementCount = 2
+                array.Label = "Wheel001"
+                self.Doc.addObject("App::Link", "Unlinked")
+                target.save()
                 self.Doc.save()
                 FreeCAD.closeDocument(self.Doc.Name)
-                FreeCAD.closeDocument(res.Name)
                 self.Doc = FreeCAD.openDocument(filename)
-                res = FreeCAD.getDocument("LinkLabelTestRes")
-                user = self.Doc.getObject("User")
-                self.assertEqual(self.Doc.getObject("Link").Label, "VarSet <1>")
-                self.assertEqual(user.ExpressionEngine, [("Length", "<<VarSet <1\\>>>.Outer")])
-                res.getObject("VarSet").Outer = 9
-                user.touch()
-                self.Doc.recompute()
-                self.assertNotIn("Invalid", user.State)
-                self.assertEqual(user.Length, 9)
+                for index, (label, updated) in enumerate(labels.values()):
+                    self.assertEqual(self.Doc.getObject(f"Link{index}").Label, label)
+                self.assertEqual(self.Doc.updateLinkLabels(), 2)
+                for index, (label, updated) in enumerate(labels.values()):
+                    with self.subTest(label=label):
+                        self.assertEqual(self.Doc.getObject(f"Link{index}").Label, updated)
+                self.assertEqual(self.Doc.Array.Label, "Wheel001")
+                self.assertEqual(self.Doc.Unlinked.Label, "Unlinked")
+                self.assertEqual(self.Doc.updateLinkLabels(), 0)
             finally:
-                if "LinkLabelTestRes" in FreeCAD.listDocuments():
-                    FreeCAD.closeDocument("LinkLabelTestRes")
+                FreeCAD.closeDocument(target.Name)
 
-    def testRestoreMigratedLabelKeepsWordsWhole(self):
-        # A link label that starts with the linked label without a separator is a word of
-        # its own, not the linked label with an instance name ("Bolts" became "Bolt <s>").
-        # The numeric suffix of unique labels and a separate word are instance names.
-        labels = {
-            "Bolt": ("Bolts", "Bolt <Bolts>"),
-            "Arm": ("Armrest", "Arm <Armrest>"),
-            "Nut": ("Nut001", "Nut <1>"),
-            "Cube": ("Cube left", "Cube <left>"),
-        }
-        for index, (target, (label, migrated)) in enumerate(labels.items()):
-            obj = self.Doc.addObject("App::FeatureTest", f"Target{index}")
-            obj.Label = target
+    def testUpdateLinkLabelsWithPartiallyLoadedFormula(self):
+        # A partially loaded document cannot be saved: a formula in it that follows a renamed
+        # link would be broken when the file is opened again.
+        params = FreeCAD.ParamGet("User parameter:BaseApp/Preferences/Document")
+        self.addCleanup(params.SetBool, "NoPartialLoading", params.GetBool("NoPartialLoading"))
+        params.SetBool("NoPartialLoading", False)
+        names = ("LinkLabelMain", "LinkLabelUser", "LinkLabelLinks")
+
+        def closeAll():
+            for name in names:
+                if name in FreeCAD.listDocuments():
+                    FreeCAD.closeDocument(name)
+
+        with tempfile.TemporaryDirectory() as directory:
+            try:
+                main, user, links = [FreeCAD.newDocument(name) for name in names]
+                for doc in (main, user, links):
+                    doc.saveAs(os.path.join(directory, doc.Name + ".FCStd"))
+                wheel = links.addObject("App::VarSet", "Target")
+                wheel.addProperty("App::PropertyFloat", "Val")
+                wheel.Val = 7
+                wheel.Label = "Wheel"
+                link = links.addObject("App::Link", "Link")
+                link.LinkedObject = wheel
+                link.Label = "Wheel001"
+                values = user.addObject("App::VarSet", "Values")
+                values.addProperty("App::PropertyFloat", "X")
+                values.setExpression("X", "LinkLabelLinks#<<Wheel001>>.Val")
+                user.addObject("App::VarSet", "NotNeeded")
+                main.addObject("App::Link", "Link").LinkedObject = values
+                for doc in (links, user, main):
+                    doc.recompute()
+                    doc.save()
+                closeAll()
+
+                FreeCAD.openDocument(os.path.join(directory, "LinkLabelLinks.FCStd"))
+                FreeCAD.openDocument(os.path.join(directory, "LinkLabelMain.FCStd"))
+                user = FreeCAD.getDocument("LinkLabelUser")
+                self.assertTrue(user.Partial)
+                links = FreeCAD.getDocument("LinkLabelLinks")
+                with self.assertRaisesRegex(RuntimeError, "LinkLabelUser"):
+                    links.updateLinkLabels()
+                self.assertEqual(links.Link.Label, "Wheel001")
+                self.assertEqual(
+                    user.Values.ExpressionEngine, [("X", "LinkLabelLinks#<<Wheel001>>.Val")]
+                )
+                self.assertFalse(links.HasPendingTransaction)
+                FreeCAD.closeDocument("LinkLabelMain")
+                FreeCAD.closeDocument("LinkLabelUser")
+                self.assertEqual(links.updateLinkLabels(), 1)
+            finally:
+                closeAll()
+
+    def testUpdateLinkLabelsKeepsAmbiguousLabels(self):
+        # A formula with a label that two links have is an error. A rename of one of them would
+        # make it read that one without a word.
+        params = FreeCAD.ParamGet("User parameter:BaseApp/Preferences/Document")
+        self.addCleanup(params.SetBool, "DuplicateLabels", params.GetBool("DuplicateLabels"))
+        params.SetBool("DuplicateLabels", True)
+        for index in range(2):
+            obj = self.Doc.addObject("App::VarSet", f"Target{index}")
+            obj.Label = "Wheel"
             link = self.Doc.addObject("App::Link", f"Link{index}")
             link.setLink(obj)
-            link.Label = label
-            self.assertEqual(link.Label, label)
-        with tempfile.TemporaryDirectory() as directory:
-            filename = os.path.join(directory, "LinkLabelTest.FCStd")
-            self.Doc.saveAs(filename)
-            FreeCAD.closeDocument(self.Doc.Name)
-            self.Doc = FreeCAD.openDocument(filename)
-            for index, (label, migrated) in enumerate(labels.values()):
-                with self.subTest(label=label):
-                    self.assertEqual(self.Doc.getObject(f"Link{index}").Label, migrated)
+            link.Label = "Wheel"
+        self.assertEqual(self.Doc.updateLinkLabels(), 0)
+        self.assertEqual(self.Doc.Link0.Label, "Wheel")
 
     def testLabelWithGreaterThanInExpression(self):
         # quote() escapes '>' in a <<label>>, the parser must read it back

@@ -59,6 +59,7 @@
 #include <Gui/MainWindow.h>
 
 #include "DocumentRecovery.h"
+#include "LinkLabelUpdate.h"
 #include "ui_DocumentRecovery.h"
 #include "WaitCursor.h"
 
@@ -292,6 +293,7 @@ void DocumentRecovery::accept()
             }
         }
 
+        LinkLabelUpdate::Blocker noQuestion;
         auto docs = App::GetApplication().openDocuments(filenames, &paths, &labels, &errs);
 
         for (size_t i = 0; i < docs.size(); ++i) {

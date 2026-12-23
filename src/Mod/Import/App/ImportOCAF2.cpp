@@ -183,8 +183,24 @@ void ImportOCAF2::setObjectName(Info& info, TDF_Label label)
     if (!info.obj) {
         return;
     }
+    // For an instance: the name of its product, whose label may have been made unique
+    const std::string productName = info.baseName;
     info.baseName = getLabelName(label);
-    if (!info.baseName.empty()) {
+    if (const auto* target = info.obj->getInstanceLabelTarget()) {
+        // The link has an instance label ("Bolt <1>") already. It gets another one if the
+        // instance has a name of its own.
+        if (!info.baseName.empty() && info.baseName != productName) {
+            info.obj->Label.setValue(
+                App::Link::makeInstanceLabel(
+                    info.obj->getDocument(),
+                    target,
+                    info.baseName,
+                    info.obj->Label.getStrValue()
+                )
+            );
+        }
+    }
+    else if (!info.baseName.empty()) {
         info.obj->Label.setValue(info.baseName.c_str());
     }
     else {
@@ -480,7 +496,6 @@ bool ImportOCAF2::createGroup(
     for (auto& child : children) {
         if (child->getDocument() != doc) {
             auto link = doc->addObject<App::Link>("Link");
-            link->Label.setValue(child->Label.getValue());
             link->setLink(-1, child);
             auto pla = freecad_cast<App::PropertyPlacement*>(child->getPropertyByName("Placement"));
             if (pla) {

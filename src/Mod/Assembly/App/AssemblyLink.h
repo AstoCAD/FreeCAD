@@ -68,6 +68,10 @@ public:
 
     void onDocumentRestored()override;
     void onParentLabelChanged(App::DocumentObject* parent, const std::string& oldParentLabel) override;
+    App::DocumentObject* getInstanceLabelTarget() const override
+    {
+        return getLinkedObject2();
+    }
 
     bool isRigid() const;
 

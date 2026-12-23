@@ -53,8 +53,6 @@ using namespace Gui;
 static void setLinkLabel(App::DocumentObject* obj, const char* doc, const char* name)
 {
     std::string label = obj->Label.getValue();
-    // The label the link would get when its document is opened again, see
-    // App::Link::migrateLabelUtility()
     auto* document = App::GetApplication().getDocument(doc);
     if (const auto* link = document ? document->getObject(name) : nullptr) {
         label = App::Link::makeInstanceLabel(

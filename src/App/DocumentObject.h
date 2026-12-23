@@ -1046,6 +1046,12 @@ public:
         return false;
     }
 
+    /// The object that the instance label ("<label> <n>") of a link is made from, or nullptr.
+    virtual App::DocumentObject* getInstanceLabelTarget() const
+    {
+        return nullptr;
+    }
+
     /**
      * @brief Called when a new label for the document object is proposed.
      *

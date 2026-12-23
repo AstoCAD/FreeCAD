@@ -282,16 +282,18 @@ void AssemblyLink::onChanged(const App::Property* prop)
             LinkedObject.setValue(nullptr);
             throw Base::ValueError("An assembly link cannot link to an object that depends on it");
         }
-        // Keep a label given by the user
-        auto* target = getLinkedObject2();
-        const bool reopened = LinkedObject.testFlag(App::PropertyLinkBase::LinkRestoring);
-        const bool replace = (!reopened && App::Link::hasInitialLabel(this))
-            || (target && App::Link::repeatsLabel(this, target->Label.getStrValue()));
-        const std::string label = Label.getStrValue();
-        App::Link::updateLabelUtility(this, target, !replace);
-        // As in App::Link::onChanged(): the assembly links to this one follow its assembly
-        if (target && !isRestoring() && label == Label.getStrValue()) {
-            notifyParentLabelChanged(label);
+        // Opening the file of the assembly again renames nothing
+        if (!LinkedObject.testFlag(App::PropertyLinkBase::LinkRestoring)) {
+            // Keep a label given by the user
+            auto* target = getLinkedObject2();
+            const bool replace = App::Link::hasInitialLabel(this)
+                || (target && App::Link::repeatsLabel(this, target->Label.getStrValue()));
+            const std::string label = Label.getStrValue();
+            App::Link::updateLabelUtility(this, target, !replace);
+            // As in App::Link::onChanged(): the assembly links to this one follow its assembly
+            if (target && !isRestoring() && label == Label.getStrValue()) {
+                notifyParentLabelChanged(label);
+            }
         }
     }
     App::Part::onChanged(prop);
@@ -301,8 +303,6 @@ void AssemblyLink::onDocumentRestored()
 {
     App::Part::onDocumentRestored();
     updateContents();
-
-    App::Link::migrateLabelUtility(this, getLinkedObject2());
 }
 
 void AssemblyLink::updateParentJoints()
@@ -548,10 +548,19 @@ void AssemblyLink::synchronizeComponents(bool scaleChanged)
             }
         }
         if (!found) {
+            // A link that is just being made, like by the insert commands: its component is added
+            // when it is linked, and then named after its linked object. The linked object of a
+            // link whose file is missing is still known by the file path.
+            const auto* source
+                = freecad_cast<App::PropertyXLink*>(obj->getPropertyByName("LinkedObject"));
+            if (source && !source->getValue()
+                && Base::Tools::isNullOrEmpty(source->getFilePath())) {
+                continue;
+            }
             // Add a link or a AssemblyLink to it in the AssemblyLink.
-            // It has its final label from the start, the one it would get when the document is
-            // opened again. A formula may have an unresolved reference to the plain name of the
-            // component: with that label, even for a moment, the component would take it over.
+            // It has its final label from the start. A formula may have an unresolved reference
+            // to the plain name of the component: with that label, even for a moment, the
+            // component would take it over.
             const auto addComponent = [&](const char* type, const std::string& label) {
                 return doc->addObject(
                     type,
@@ -561,15 +570,6 @@ void AssemblyLink::synchronizeComponents(bool scaleChanged)
                     false,
                     label.c_str()
                 );
-            };
-            // The label of the source object, for a component that is not named after its
-            // linked object. While the document is restoring, labels are not made unique.
-            const auto sourceLabel = [&]() {
-                std::string label = obj->Label.getValue();
-                if (doc->testStatus(App::Document::Restoring) && doc->containsLabel(label)) {
-                    label = doc->makeUniqueLabel(label);
-                }
-                return label;
             };
             if (obj->isDerivedFrom<AssemblyLink>()) {
                 auto* asmLink = static_cast<AssemblyLink*>(obj);
@@ -595,8 +595,9 @@ void AssemblyLink::synchronizeComponents(bool scaleChanged)
             else if (obj->isDerivedFrom<App::Link>() && obj->isLinkGroup()) {
                 auto* srcLink = static_cast<App::Link*>(obj);
 
-                // The label of a link array is not migrated
-                const std::string label = sourceLabel();
+                // A link array is not an instance, it keeps its name
+                const std::string label
+                    = App::Link::makeInstanceLabel(doc, nullptr, obj->Label.getStrValue());
                 auto* newLink = static_cast<App::Link*>(addComponent("App::Link", label));
                 newLink->LinkedObject.setValue(srcLink->getTrueLinkedObject(false));
 
@@ -642,13 +643,11 @@ void AssemblyLink::synchronizeComponents(bool scaleChanged)
                 // A link whose linked object is missing cannot be named after it
                 const auto* sourceLink = freecad_cast<App::Link*>(obj);
                 const bool isBroken = sourceLink && !sourceLink->LinkedObject.getValue();
-                const std::string label = isBroken
-                    ? sourceLabel()
-                    : App::Link::makeInstanceLabel(
-                          doc,
-                          obj->getLinkedObject(),
-                          obj->Label.getStrValue()
-                      );
+                const std::string label = App::Link::makeInstanceLabel(
+                    doc,
+                    isBroken ? nullptr : obj->getLinkedObject(),
+                    obj->Label.getStrValue()
+                );
                 auto* newLink = static_cast<App::Link*>(addComponent("App::Link", label));
                 newLink->LinkedObject.setValue(obj);
                 newLink->Label.setValue(label);

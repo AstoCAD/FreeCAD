@@ -28,6 +28,7 @@
 #include "DocumentObjectPy.h"
 #include "DocumentSettings.h"
 #include "DocumentSettingsPy.h"
+#include "Link.h"
 #include "MergeDocuments.h"
 #include "Expression.h"
 #include "ExpressionParser.h"
@@ -679,6 +680,19 @@ PyObject* DocumentPy::redo(PyObject* args)
         getDocumentPtr()->redo();
     }
     Py_Return;
+}
+
+PyObject* DocumentPy::updateLinkLabels(PyObject* args)
+{
+    if (!PyArg_ParseTuple(args, "")) {
+        return nullptr;
+    }
+    PY_TRY
+    {
+        return Py::new_reference_to(
+            Py::Long(static_cast<long>(App::Link::updateInstanceLabels({getDocumentPtr()}))));
+    }
+    PY_CATCH;
 }
 
 PyObject* DocumentPy::clearUndos(PyObject* args)

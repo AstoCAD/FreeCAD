@@ -331,6 +331,15 @@ class Document(PropertyContainer):
         Redo a previously undone transaction
         """
 
+    def updateLinkLabels(self) -> int:
+        """
+        Give the links with old-style names ("Wheel", "Wheel001") instance names ("Wheel <1>").
+
+        Opening a file does not rename them. The formulas of all open documents follow in the
+        same transaction. Formulas in files that are not open and use the old names will stop
+        working. Names given by the user are kept. Returns the number of links renamed.
+        """
+
     def clearUndos(self) -> None:
         """
         Clear the undo stack of the document

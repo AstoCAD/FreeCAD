@@ -1037,21 +1037,42 @@ public:
 
     void onParentLabelChanged(App::DocumentObject* parent, const std::string& oldParentLabel) override;
 
+    App::DocumentObject* getInstanceLabelTarget() const override;
+
     // Whether the link still has the label that Document::addObject() gave it
     static bool hasInitialLabel(const App::DocumentObject* link);
     // Whether the label of the link only repeats linkedLabel, the label of its linked object,
     // maybe with a number that made it unique
     static bool repeatsLabel(const App::DocumentObject* link, const std::string& linkedLabel);
+    static bool repeatsLabel(
+        const App::Document* doc,
+        const std::string& label,
+        const std::string& linkedLabel
+    );
 
     // instanceLabelOnly: rename only an instance label ("<linked label> <instance>") after
     // the linked object, keep any other label
     static void updateLabelUtility(App::DocumentObject* link,
                                    App::DocumentObject* linked,
                                    bool instanceLabelOnly = false);
-    static void migrateLabelUtility(App::DocumentObject* link, App::DocumentObject* linked);
-    // The instance label ("<linked label> <instance>") that migrateLabelUtility() gives to a
-    // link labelled "label" when its document is opened. A new link that takes over the label of
-    // another object gets this one at once, so that it does not change when the file is reopened.
+
+    // The links of the documents that updateInstanceLabels() would rename: those that repeat the
+    // label of their linked object ("Wheel", "Wheel001"), as in files from versions without
+    // instance labels. Names given by the user are not among them, nor a label used twice in
+    // its document: a formula with it is ambiguous, a rename would decide for one link.
+    static std::vector<App::DocumentObject*> getOldStyleLinks(
+        const std::vector<App::Document*>& docs);
+    // Give these links instance labels ("Wheel <1>") in one transaction for all open documents.
+    // The formulas of all open documents follow, those of files that are not open do not.
+    // Opening a file never does this by itself. Returns the number of links renamed.
+    // Throws if a document has an open transaction: aborting that one would separate a formula
+    // from the link it refers to. Throws also if a formula of a partially loaded document would
+    // change, as that document cannot be saved.
+    static std::size_t updateInstanceLabels(const std::vector<App::Document*>& docs);
+
+    // The label for a link that takes over "label" from another object: an instance label if
+    // that repeats the label of the linked object, else the label, made unique in the document.
+    // linked: may be nullptr
     // ownLabel: the present label of the link, empty for a link that is not made yet
     static std::string makeInstanceLabel(App::Document* doc,
                                          const App::DocumentObject* linked,

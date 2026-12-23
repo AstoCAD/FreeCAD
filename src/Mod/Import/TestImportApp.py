@@ -566,6 +566,48 @@ class ImportCompoundWithoutSolidsTest(unittest.TestCase):
         self.assertEqual(self._import(fileName, True), [(6, 13, 22.0)])
 
 
+class StepLinkLabelTest(unittest.TestCase):
+    def testImportedLinksHaveInstanceLabels(self):
+        """The links to a product used several times are named "Bolt <1>", also when the label
+        of the product had to be made unique. An instance name of its own is kept, if the
+        instance names are to be used."""
+        params = App.ParamGet("User parameter:BaseApp/Preferences/Mod/Import")
+        self.addCleanup(params.SetBool, "UseBaseName", params.GetBool("UseBaseName", True))
+        fileName = os.path.join(tempfile.gettempdir(), "StepLinkLabelTest.step")
+        source = App.newDocument("StepLinkLabelSource")
+        try:
+            bolt = source.addObject("Part::Box", "Bolt")
+            part = source.addObject("App::Part", "Plate")
+            links = [source.addObject("App::Link", "Link") for _ in range(3)]
+            for index, link in enumerate(links):
+                link.LinkedObject = bolt
+                link.Placement.Base.x = 20 * index
+                part.addObject(link)
+            links[0].Label = "Bolt"
+            links[1].Label = "Left bolt"
+            source.recompute()
+            Import.export([part], fileName)
+            for useBaseName in (True, False):
+                with self.subTest(useBaseName=useBaseName):
+                    params.SetBool("UseBaseName", useBaseName)
+                    target = App.newDocument("StepLinkLabelTarget")
+                    self.addCleanup(App.closeDocument, target.Name)
+                    for _ in range(2):
+                        Import.insert(name=fileName, docName=target.Name, useLinkGroup=True)
+                    labels = [o.Label for o in target.Objects if o.isDerivedFrom("App::Link")]
+                    self.assertTrue(labels)
+                    self.assertEqual(
+                        any(label.startswith("Left bolt") for label in labels), not useBaseName
+                    )
+                    for label in labels:
+                        self.assertRegex(label, r"^(Bolt\d* <\d+>|Left bolt\d*)$")
+                    self.assertEqual(target.updateLinkLabels(), 0)
+        finally:
+            App.closeDocument(source.Name)
+            if os.path.exists(fileName):
+                os.remove(fileName)
+
+
 class StepMergeLinkGroupTest(unittest.TestCase):
     """Merging an imported link group must not leave dangling objects in the color list."""
 

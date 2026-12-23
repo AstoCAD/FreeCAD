@@ -699,6 +699,47 @@ icon in the tree view to fully reload it.</string>
         </property>
        </widget>
       </item>
+      <item row="2" column="0">
+       <layout class="QHBoxLayout" name="horizontalLayoutLinkLabels">
+        <item>
+         <widget class="QLabel" name="labelUpdateLinkLabels">
+          <property name="text">
+           <string>Update old-style names of links when a file is opened</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="Gui::PrefComboBox" name="prefUpdateLinkLabels">
+          <property name="toolTip">
+           <string>Links in files from other versions repeat the name of the object they link to.
+An update gives them a name with an instance, like "Wheel &lt;1&gt;".
+Formulas in files that are not open and use the old names will stop working.</string>
+          </property>
+          <property name="prefEntry" stdset="0">
+           <cstring>UpdateLinkLabels</cstring>
+          </property>
+          <property name="prefPath" stdset="0">
+           <cstring>Document</cstring>
+          </property>
+          <item>
+           <property name="text">
+            <string>Ask</string>
+           </property>
+          </item>
+          <item>
+           <property name="text">
+            <string>Always</string>
+           </property>
+          </item>
+          <item>
+           <property name="text">
+            <string>Never</string>
+           </property>
+          </item>
+         </widget>
+        </item>
+       </layout>
+      </item>
      </layout>
     </widget>
    </item>

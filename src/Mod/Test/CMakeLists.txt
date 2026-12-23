@@ -110,6 +110,7 @@ SET(Test_SRCS
     TestTreeEditBackgroundGui.py
     TestPythonGroupCommandToolTipGui.py
     TestButtonSpaceShortcutGui.py
+    TestLinkLabelUpdateGui.py
     TestTreeLinkActiveObjectGui.py
     TestTreeLayerInPartSelectionGui.py
     TestLinkGroupToolTipsGui.py

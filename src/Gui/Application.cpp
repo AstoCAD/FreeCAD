@@ -91,6 +91,7 @@
 #include "ImageView.h"
 #include "InputHintPy.h"
 #include "LinkViewPy.h"
+#include "LinkLabelUpdate.h"
 #include "MainWindow.h"
 #include "Macro.h"
 #include "FreeCADGuiModulePy.h"
@@ -535,6 +536,7 @@ Application::Application(bool GUIenabled)
         App::GetApplication().signalShowHidden.connect(
             std::bind(&Gui::Application::slotShowHidden, this, sp::_1));
         // NOLINTEND
+        LinkLabelUpdate::init();
         // install the last active language
         ParameterGrp::handle hPGrp = App::GetApplication().GetUserParameter().GetGroup("BaseApp");
         hPGrp = hPGrp->GetGroup("Preferences")->GetGroup("General");

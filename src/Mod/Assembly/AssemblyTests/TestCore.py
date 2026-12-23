@@ -1565,7 +1565,8 @@ class TestCore(AssemblyTestBase):
         self.assertIn("Asm <1>", first)
         self.assertIn("Asm <2>", second)
         self.assertIn("Bracket <Left>", first)
-        self.assertIn("Bracket <Support>", first)
+        self.assertIn("Support", first)
+        self.assertIn("Support001", second)
         self.assertIn("Handle <2>", first)
         self.assertIn("Handle <3>", second)
         self.assertIn("Row", first)
@@ -1622,20 +1623,108 @@ class TestCore(AssemblyTestBase):
         parent.recompute()
         labels = self._componentLabels(parent.Sub)
         self.assertEqual(labels, ["Bracket <1>", "Case <1>", "Plate <1>", "Cover <1>"])
-        # a link array and a link without its part, whose labels are in use here
+        # a link array whose label is in use here
         parent.save()
         App.closeDocument("LabelParent")
         array = source.Asm.newObject("App::Link", "Array")
         array.LinkedObject = source.Bracket
         array.ElementCount = 2
         self.assertEqual(array.Label, "Bracket <1>")
-        broken = source.Asm.newObject("App::Link", "Broken")
-        broken.Label = "Case <1>"
         source.recompute()
         parent = App.openDocument(str(Path(source.FileName).parent / "LabelParent.FCStd"))
         parent.recompute()
-        labels += ["Bracket <2>", "Case <2>"]
+        labels += ["Bracket <2>"]
         self.assertEqual(self._componentLabels(parent.Sub), labels)
+
+    def test_part_inserted_in_open_source_assembly_gets_instance_label(self):
+        """The insert commands add an empty link, which synchronizes the assembly links of open
+        files, and link it afterwards. The component is added when the link has its part."""
+        source, parent, _ = self._openLabelDocuments()
+        sub = self._insertSubAssembly(source.Asm)
+        parts = source.addObject("Part::Box", "Bolt"), source.addObject("App::Part", "Link")
+        other = source.addObject("Assembly::AssemblyObject", "Other")
+        for type, name, target in (
+            ("App::Link", "Bolt", parts[0]),
+            ("App::Link", "Link", parts[1]),
+            ("Assembly::AssemblyLink", "Other", other),
+        ):
+            before = self._componentLabels(sub)
+            link = source.Asm.newObject(type, name)
+            parent.recompute()
+            self.assertEqual(self._componentLabels(sub), before)
+            link.LinkedObject = target
+            source.recompute()
+            parent.recompute()
+            self.assertEqual(self._componentLabels(sub), before + [target.Label + " <1>"])
+        self.assertEqual(parent.updateLinkLabels(), 0)
+
+    def test_component_of_link_without_its_file_keeps_label(self):
+        """A sub-assembly is complete even if the file of one of its parts is missing."""
+        source, parent, other = self._openLabelDocuments()
+        part = other.addObject("Part::Box", "Bolt")
+        other.save()
+        link = source.Asm.newObject("App::Link", "Link")
+        link.LinkedObject = part
+        source.recompute()
+        source.save()
+        parent.save()
+        file = Path(other.FileName)
+        self._closeLabelDocuments()
+        file.unlink()
+        source = App.openDocument(str(file.parent / "LabelSource.FCStd"))
+        parent = App.openDocument(str(file.parent / "LabelParent.FCStd"))
+        sub = self._insertSubAssembly(source.Asm)
+        # The broken link stops the recompute of what depends on it: synchronize without one
+        sub.Rigid = False
+        self.assertEqual(self._componentLabels(sub), ["Bracket <1>", "Case <1>", "Bolt <1>"])
+
+    def test_old_component_labels_are_kept_until_updated(self):
+        """The labels of a file from an older version stay as they are when it is opened and
+        work beside new ones, until updateLinkLabels() renames them."""
+        source, parent, other = self._openLabelDocuments()
+        old = self._insertSubAssembly(source.Asm, "Old")
+        old.Label = "Asm"
+        old.Group[0].Label = "Bracket"
+        old.Group[1].Label = "Case"
+        self._addLabelUser(parent, "<<Bracket>>.Val")
+        self._addLabelUser(other, "LabelParent#<<Bracket>>.Val")
+        bom = parent.Top.newObject("Assembly::BomObject", "Bom")
+        bom.columnsNames = ["Name", "Quantity"]
+        bom.detailSubAssemblies = True
+
+        def check(expected):
+            parent.recompute()
+            links = [obj for obj in parent.Top.Group if obj.isDerivedFrom("Assembly::AssemblyLink")]
+            self.assertEqual([[o.Label] + self._componentLabels(o) for o in links], expected)
+            for doc in (parent, other):
+                doc.User.touch()
+                doc.recompute()
+                self.assertNotIn("Invalid", doc.User.State)
+                self.assertEqual(doc.User.X, 11)
+            bom = parent.Bom
+            bom.touch()
+            parent.recompute()
+            rows = [(bom.get(f"A{row}"), int(float(bom.get(f"B{row}")))) for row in (2, 3)]
+            self.assertEqual(rows, [("Asm", len(links)), ("Bracket", 1)])
+
+        check([["Asm", "Bracket", "Case"]])
+        source, parent, other = self._reopenLabelDocuments()
+        check([["Asm", "Bracket", "Case"]])
+
+        # synchronising and a second insertion give new labels beside the old ones
+        source.Asm.newObject("Part::Box", "Plate")
+        source.recompute()
+        parent.Old.touch()
+        new = self._insertSubAssembly(source.Asm, "New")
+        second = [new.Label, "Bracket <1>", "Case <1>", "Plate <2>"]
+        check([["Asm", "Bracket", "Case", "Plate <1>"], second])
+
+        self.assertEqual(parent.updateLinkLabels(), 3)
+        first = ["Asm <2>", "Bracket <2>", "Case <2>", "Plate <1>"]
+        check([first, second])
+        source, parent, other = self._reopenLabelDocuments()
+        check([first, second])
+        self.assertEqual(parent.updateLinkLabels(), 0)
 
     def test_delete_linked_sub_assembly(self):
         """Deleting a sub-assembly used by a rigid assembly link crashed (access violation):

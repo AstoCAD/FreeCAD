@@ -19,7 +19,9 @@
  *                                                                            *
  ******************************************************************************/
 
+#include <algorithm>
 #include <limits>
+#include <map>
 #include <set>
 #include <utility>
 
@@ -2447,10 +2449,6 @@ void LinkBaseExtension::setLink(int index,
                 link->_LinkOwner.setValue(parent->getID());
                 parent->getDocument()->addObject(link, name.c_str());
                 link->setLink(-1, obj, subname, subElements);
-                auto linked = link->getTrueLinkedObject(true);
-                if (linked) {
-                    link->Label.setValue(linked->Label.getValue());
-                }
                 auto pla =
                     freecad_cast<PropertyPlacement*>(obj->getPropertyByName("Placement"));
                 if (pla) {
@@ -2819,8 +2817,9 @@ void Link::onChanged(const Property* prop)
     bool replace = std::exchange(replaceLabel, false);
     inherited::onChanged(prop);
     // After the link extension has handled the change, which makes the new linked object the
-    // copy-on-change source unless it is the link's own copy
-    if (!isRestoring()) {
+    // copy-on-change source unless it is the link's own copy.
+    // Opening the file of the linked object again renames nothing.
+    if (!isRestoring() && !LinkedObject.testFlag(App::PropertyLinkBase::LinkRestoring)) {
         auto target = getLabelTarget(*this);
         replace = replace || (target && repeatsLabel(this, target->Label.getStrValue()));
         const std::string label = Label.getStrValue();
@@ -2841,16 +2840,27 @@ bool Link::hasInitialLabel(const App::DocumentObject* link)
 
 bool Link::repeatsLabel(const App::DocumentObject* link, const std::string& linkedLabel)
 {
-    const std::string& label = link->Label.getStrValue();
+    return repeatsLabel(
+        link->isAttachedToDocument() ? link->getDocument() : nullptr,
+        link->Label.getStrValue(),
+        linkedLabel
+    );
+}
+
+bool Link::repeatsLabel(
+    const App::Document* doc,
+    const std::string& label,
+    const std::string& linkedLabel
+)
+{
     if (label.empty() || label == linkedLabel) {
         return true;
     }
-    if (!link->isAttachedToDocument()) {
+    if (!doc) {
         return false;
     }
     // Document::makeUniqueLabel() adds at least three digits. Fewer are a name of the user, like
     // "Bolt 2" for a link to "Bolt 1".
-    const auto* doc = link->getDocument();
     const auto [prefix, suffix, digits, number] = doc->decomposeLabel(label);
     const auto [linkedPrefix, linkedSuffix, linkedDigits, linkedNumber] = doc->decomposeLabel(
         linkedLabel
@@ -2878,40 +2888,114 @@ void Link::onDocumentRestored()
 {
     LINK_PROPS_SET(LINK_PARAMS_LINK);
     inherited::onDocumentRestored();
+}
 
-    migrateLabelUtility(this, getLabelTarget(*this));
+App::DocumentObject* Link::getInstanceLabelTarget() const
+{
+    auto* target = getLabelTarget(*this);
+    // getLinkedObject() returns the link itself when it has no linked object, or is an array.
+    // At the end of a chain it can be another link whose linked object is missing.
+    const auto* link = freecad_cast<Link*>(target);
+    return target == this || (link && !link->LinkedObject.getValue()) ? nullptr : target;
+}
+
+std::vector<App::DocumentObject*> Link::getOldStyleLinks(const std::vector<App::Document*>& docs)
+{
+    std::vector<App::DocumentObject*> links;
+    for (const auto* doc : docs) {
+        std::map<std::string, int> uses;
+        for (const auto* obj : doc->getObjects()) {
+            ++uses[obj->Label.getStrValue()];
+        }
+        for (auto* obj : doc->getObjects()) {
+            const std::string& label = obj->Label.getStrValue();
+            const auto* target = obj->getInstanceLabelTarget();
+            std::string base, inst;
+            // A link that may have the label of another object has it on purpose
+            if (target && !obj->allowDuplicateLabel() && uses[label] == 1
+                && !Base::UniqueNameManager::parseLabelInstance(label, base, inst)
+                && repeatsLabel(obj, target->Label.getStrValue())) {
+                links.push_back(obj);
+            }
+        }
+    }
+    return links;
 }
 
 namespace
 {
-// Set the label migrated while the document is restored. The label references (<<label>>)
-// to the link must follow it, but Label.setValue() does not update them while the document
-// is restoring. The referencing objects depend on the link, so they are restored after it
-// and their expressions are evaluated with the new label.
-void setMigratedLabel(App::DocumentObject* link, const std::string& label)
+[[noreturn]] void throwPartiallyLoaded(const App::Document* doc)
 {
-    auto changes = PropertyLinkBase::updateLabelReferences(link, label.c_str());
-    link->Label.setValue(label);
-    link->Label.purgeTouched();
-    for (auto& change : changes) {
-        change.first->Paste(*change.second);
-    }
+    throw Base::RuntimeError(
+        std::string("Cannot update the link names: a formula in the partially loaded file '")
+        + doc->Label.getValue()
+        + "' uses them. Open that file fully, then open the file with the links again."
+    );
 }
 }  // namespace
 
-void Link::migrateLabelUtility(App::DocumentObject* link, App::DocumentObject* linked)
+std::size_t Link::updateInstanceLabels(const std::vector<App::Document*>& docs)
 {
-    // getLinkedObject() returns the link itself when it has no linked object
-    if (!link || !linked || linked == link || !link->getDocument() || link->isRestoring()) {
-        return;
+    const auto links = getOldStyleLinks(docs);
+    if (links.empty()) {
+        return 0;
     }
 
-    const std::string currentLabel = link->Label.getValue();
-    const std::string migrated =
-        makeInstanceLabel(link->getDocument(), linked, currentLabel, currentLabel);
-    if (migrated != currentLabel) {
-        setMigratedLabel(link, migrated);
+    // Every document with a formula that follows gets the same transaction, and only those. It
+    // starts with a document that changes, as it is opened there too.
+    auto allDocs = GetApplication().getDocuments();
+    std::ranges::partition(allDocs, [&links](const auto* doc) {
+        return doc == links.front()->getDocument();
+    });
+    if (std::ranges::any_of(allDocs, [](const auto* doc) {
+            return doc->getBookedTransactionID() != NullTransaction;
+        })) {
+        throw Base::RuntimeError("Cannot update link names while a transaction is open");
     }
+    // A partially loaded document cannot be saved, a formula in it would be broken when the file is
+    // opened again. The new label does not matter here, nothing is changed yet.
+    for (auto* link : links) {
+        for (const auto& change : PropertyLinkBase::updateLabelReferences(link, "New")) {
+            const auto* user = freecad_cast<App::DocumentObject*>(change.first->getContainer());
+            if (user && user->getDocument()->testStatus(Document::PartialDoc)) {
+                throwPartiallyLoaded(user->getDocument());
+            }
+        }
+    }
+    int tid = NullTransaction;
+    try {
+        for (auto* doc : allDocs) {
+            const int id = doc->openTransaction("Update link names", tid);
+            if (id == NullTransaction) {
+                throw Base::RuntimeError("Cannot open a transaction to update link names");
+            }
+            tid = id;
+        }
+        for (auto* link : links) {
+            // The labels given so far are taken
+            const std::string label = link->Label.getValue();
+            link->Label.setValue(makeInstanceLabel(
+                link->getDocument(),
+                link->getInstanceLabelTarget(),
+                label,
+                label
+            ));
+        }
+        // The links to a renamed link are renamed, too
+        for (const auto* doc : allDocs) {
+            if (doc->testStatus(Document::PartialDoc) && doc->hasPendingTransaction()) {
+                throwPartiallyLoaded(doc);
+            }
+        }
+    }
+    catch (...) {
+        if (tid != NullTransaction) {
+            GetApplication().abortTransaction(tid);
+        }
+        throw;
+    }
+    GetApplication().commitTransaction(tid);
+    return links.size();
 }
 
 std::string Link::makeInstanceLabel(App::Document* doc,
@@ -2919,68 +3003,30 @@ std::string Link::makeInstanceLabel(App::Document* doc,
                                     const std::string& label,
                                     const std::string& ownLabel)
 {
-    if (!doc || !linked) {
-        return label;
+    std::string instanceLabel = label;
+    const std::string targetLabel = linked ? linked->Label.getStrValue() : std::string();
+    if (linked && repeatsLabel(doc, label, targetLabel)) {
+        // "SubAssembly" becomes "SubAssembly <1>", "SubAssembly <2>", etc.
+        // "SubAssembly004" becomes "SubAssembly <4>"
+        auto [prefix, suffix, digits, number] = doc->decomposeLabel(label);
+        instanceLabel = label.empty() || label == targetLabel
+            ? doc->makeUniqueLinkLabel(targetLabel)
+            : targetLabel + " <" + number.toString() + ">";
     }
-    const std::string targetLabel = linked->Label.getValue();
-
-    // A link gets a number when its linked object is set
-    std::string base, inst;
-    const bool isNumbered = Base::UniqueNameManager::parseLabelInstance(ownLabel, base, inst)
-        && base == targetLabel;
-
-    const bool isInstanceLabel = Base::UniqueNameManager::parseLabelInstance(label, base, inst);
-    // Handle identical labels (e.g., "SubAssembly" link to "SubAssembly")
-    // We want "SubAssembly <1>", "SubAssembly <2>", etc., not "SubAssembly <SubAssembly>"
-    if (label == targetLabel && !(isInstanceLabel && label == ownLabel)) {
-        return isNumbered ? ownLabel : doc->makeUniqueLinkLabel(targetLabel);
+    if (instanceLabel == ownLabel) {
+        return ownLabel;
     }
 
-    if (isInstanceLabel) {
-        if (label == ownLabel || !doc->containsLabel(label)) {
-            return label;
-        }
-        // The number is taken: the link has the next one already
-        if (isNumbered && base == targetLabel
-            && inst.find_first_not_of("0123456789") == std::string::npos) {
-            return ownLabel;
-        }
-        return doc->makeUniqueLabel(label);
+    // A link got the next free number when its linked object was set. It keeps that one if the
+    // label only has a number, too.
+    std::string ownBase, ownInst, base, inst;
+    if (linked && Base::UniqueNameManager::parseLabelInstance(ownLabel, ownBase, ownInst)
+        && ownBase == targetLabel
+        && Base::UniqueNameManager::parseLabelInstance(instanceLabel, base, inst)
+        && base == targetLabel && inst.find_first_not_of("0123456789") == std::string::npos) {
+        return ownLabel;
     }
-
-    std::string newInst;
-    const std::string separators {" -_"};
-
-    // Case 1: Standard Numeric Uniqueness (e.g., "Cube001" -> "Cube <1>")
-    // We use decomposeLabel to see if the existing label is just the target + numbers.
-    auto [pref, suff, count, val] = doc->decomposeLabel(label);
-    if (count > 0 && pref == targetLabel && suff.empty()) {
-        newInst = val.toString();
-    }
-    else if (label.size() > targetLabel.size()
-             && label.compare(0, targetLabel.size(), targetLabel) == 0
-             && separators.find(label[targetLabel.size()]) != std::string::npos) {
-        // Case 2: Prefixed custom name, a separate word after the target label (e.g.,
-        // "Cube left" -> "Cube <left>"). A label that only starts with the target label
-        // ("Bolts" or "Armrest" for "Bolt" or "Arm") is one word, kept whole (Case 3).
-        newInst = label.substr(targetLabel.size());
-        // Clean up separators like "Cube-left" or "Cube left"
-        auto firstPos = newInst.find_first_not_of(separators);
-        newInst = (firstPos != std::string::npos) ? newInst.substr(firstPos) : label;
-    }
-    else {
-        // Case 3: Totally custom name (e.g., "Coco" -> "Cube <Coco>")
-        newInst = label;
-    }
-
-    if (newInst.empty()) {
-        return label;
-    }
-    std::string instanceLabel = targetLabel + " <" + newInst + ">";
-    if (instanceLabel != ownLabel && doc->containsLabel(instanceLabel)) {
-        instanceLabel = doc->makeUniqueLabel(instanceLabel);
-    }
-    return instanceLabel;
+    return doc->containsLabel(instanceLabel) ? doc->makeUniqueLabel(instanceLabel) : instanceLabel;
 }
 
 void Link::updateLabelUtility(App::DocumentObject* link,
@@ -2997,16 +3043,12 @@ void Link::updateLabelUtility(App::DocumentObject* link,
     // Undo/redo and transaction rollback restore the link's Label together with its
     // LinkedObject (and the linked object's Label). Rebuilding the label from the
     // linked object here would rename the link, e.g. a custom label lost when undoing
-    // the deletion of the linked object. Restoring a document is handled by
-    // migrateLabelUtility() instead.
+    // the deletion of the linked object. Restoring a document changes no label.
     if (link->isRestoring() || link->getDocument()->isPerformingTransaction()) {
         return;
     }
     // An external linked object is resolved when its document is loaded, which can happen
-    // after this link was read but while its document is still restoring, before the
-    // expressions referring to the link by label are restored. Label.setValue() would not
-    // update them (see DocumentObject::onProposedLabelChange()), so leave the label to
-    // migrateLabelUtility(), called from onDocumentRestored() once they are restored.
+    // after this link was read but while its document is still restoring.
     const auto* doc = link->getDocument();
     if (doc->testStatus(App::Document::Restoring) && !doc->testStatus(App::Document::Importing)) {
         return;
