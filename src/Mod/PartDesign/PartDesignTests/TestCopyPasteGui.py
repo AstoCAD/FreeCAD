@@ -47,20 +47,14 @@ class TestCopyPasteGui(unittest.TestCase):
 
     @staticmethod
     def _save_clipboard():
-        data = QtWidgets.QApplication.clipboard().mimeData()
-        if data is None:
-            return {}
-        return {fmt: bytes(data.data(fmt)) for fmt in data.formats()}
+        return QtWidgets.QApplication.clipboard().text()
 
     def _restore_clipboard(self):
-        if not self.saved_clipboard:
-            # Data made in Python must not stay: it would be deleted after Python has ended
+        # Data made in Python must not stay: it would be deleted after Python has ended
+        if self.saved_clipboard:
+            QtWidgets.QApplication.clipboard().setText(self.saved_clipboard)
+        else:
             QtWidgets.QApplication.clipboard().clear()
-            return
-        mime = QtCore.QMimeData()
-        for fmt, value in self.saved_clipboard.items():
-            mime.setData(fmt, QtCore.QByteArray(value))
-        QtWidgets.QApplication.clipboard().setMimeData(mime)
 
     def _cleanup(self):
         Gui.Selection.clearSelection()
