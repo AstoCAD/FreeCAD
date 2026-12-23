@@ -22,6 +22,7 @@
  *                                                                         *
  ***************************************************************************/
 
+#include <atomic>
 #include <mutex>
 #include <vector>
 #include <algorithm>
@@ -37,9 +38,9 @@ namespace Base
 struct SequencerP
 {
     // members
-    static std::vector<SequencerBase*> _instances; /**< A vector of all created instances */
-    static SequencerLauncher* _topLauncher;        /**< The outermost launcher */
-    static std::recursive_mutex mutex;             /**< A mutex-locker for the launcher */
+    static std::vector<SequencerBase*> _instances;       /**< A vector of all created instances */
+    static std::atomic<SequencerLauncher*> _topLauncher; /**< The outermost launcher */
+    static std::recursive_mutex mutex;                   /**< A mutex-locker for the launcher */
     /** Sets a global sequencer object.
      * Access to the last registered object is performed by @see Sequencer().
      */
@@ -63,7 +64,7 @@ struct SequencerP
  * all instantiated SequencerBase objects.
  */
 std::vector<SequencerBase*> SequencerP::_instances;
-SequencerLauncher* SequencerP::_topLauncher = nullptr;
+std::atomic<SequencerLauncher*> SequencerP::_topLauncher {nullptr};
 std::recursive_mutex SequencerP::mutex;
 }  // namespace Base
 
@@ -122,7 +123,6 @@ bool SequencerBase::next(bool canAbort)
     if (!canAbort) {
         // Nobody asks the user about a cancel request of an operation that cannot be
         // aborted, so drop it instead of failing every nested operation that honors it.
-        std::lock_guard<std::recursive_mutex> locker(SequencerP::mutex);
         this->_bCanceled = false;
     }
 
@@ -192,7 +192,8 @@ bool SequencerBase::isRunning() const
 
 bool SequencerBase::wasCanceled() const
 {
-    std::lock_guard<std::recursive_mutex> locker(SequencerP::mutex);
+    // Must not lock: the worker threads of an operation poll this while the GUI thread
+    // may wait for them with the mutex held.
     return this->_bCanceled;
 }
 
@@ -267,10 +268,11 @@ SequencerLauncher::~SequencerLauncher()
 
 void SequencerLauncher::setText(const char* pszTxt)
 {
-    std::lock_guard<std::recursive_mutex> locker(SequencerP::mutex);
+    // A launcher can only become the outermost one in its constructor, so this needs no lock
     if (SequencerP::_topLauncher != this) {
         return;  // the text belongs to the enclosing operation
     }
+    std::lock_guard<std::recursive_mutex> locker(SequencerP::mutex);
     SequencerBase::Instance().setText(pszTxt);
 }
 
@@ -285,12 +287,16 @@ bool SequencerLauncher::next(bool canAbort)
 
 void SequencerLauncher::setProgress(size_t pos)
 {
-    std::lock_guard<std::recursive_mutex> locker(SequencerP::mutex);
     if (SequencerP::_topLauncher != this) {
-        // the position belongs to the range of the enclosing operation
-        SequencerBase::Instance().refresh();
+        // The position belongs to the range of the enclosing operation. Do not wait for the
+        // mutex: this may be a worker thread that the thread holding it is waiting for.
+        std::unique_lock<std::recursive_mutex> locker(SequencerP::mutex, std::try_to_lock);
+        if (locker.owns_lock()) {
+            SequencerBase::Instance().refresh();
+        }
         return;
     }
+    std::lock_guard<std::recursive_mutex> locker(SequencerP::mutex);
     SequencerBase::Instance().setProgress(pos);
 }
 
