@@ -24,6 +24,7 @@
 
 #include <Geom_ToroidalSurface.hxx>
 #include <Standard_Failure.hxx>
+#include <gp_Torus.hxx>
 
 
 #include <Base/GeometryPyCXX.h>
@@ -72,14 +73,14 @@ Py::Float ToroidPy::getMajorRadius() const
 
 void ToroidPy::setMajorRadius(Py::Float arg)
 {
-    try {
-        Handle(Geom_ToroidalSurface)
-            torus = Handle(Geom_ToroidalSurface)::DownCast(getGeomToroidPtr()->handle());
-        torus->SetMajorRadius(checkFinite((double)arg, "MajorRadius"));
+    Handle(Geom_ToroidalSurface)
+        torus = Handle(Geom_ToroidalSurface)::DownCast(getGeomToroidPtr()->handle());
+    const double radius = checkFinite((double)arg, "MajorRadius");
+    if (radius < 0.0) {
+        throw Py::RuntimeError("Major radius must not be negative");
     }
-    catch (Standard_Failure&) {
-        throw Py::RuntimeError("Major radius must be positive and higher than minor radius");
-    }
+    // SetMajorRadius() refuses a radius that is not higher than the minor radius
+    torus->SetTorus(gp_Torus(torus->Position(), radius, torus->MinorRadius()));
 }
 
 Py::Float ToroidPy::getMinorRadius() const
@@ -91,14 +92,14 @@ Py::Float ToroidPy::getMinorRadius() const
 
 void ToroidPy::setMinorRadius(Py::Float arg)
 {
-    try {
-        Handle(Geom_ToroidalSurface)
-            torus = Handle(Geom_ToroidalSurface)::DownCast(getGeomToroidPtr()->handle());
-        torus->SetMinorRadius(checkFinite((double)arg, "MinorRadius"));
+    Handle(Geom_ToroidalSurface)
+        torus = Handle(Geom_ToroidalSurface)::DownCast(getGeomToroidPtr()->handle());
+    const double radius = checkFinite((double)arg, "MinorRadius");
+    if (radius < 0.0) {
+        throw Py::RuntimeError("Minor radius must not be negative");
     }
-    catch (Standard_Failure&) {
-        throw Py::RuntimeError("Minor radius must be positive and lower than major radius");
-    }
+    // SetMinorRadius() refuses a radius that is not lower than the major radius
+    torus->SetTorus(gp_Torus(torus->Position(), torus->MajorRadius(), radius));
 }
 
 Py::Object ToroidPy::getCenter() const

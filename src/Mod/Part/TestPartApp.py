@@ -440,6 +440,37 @@ class PartTestCurveToNurbs(unittest.TestCase):
         self.assertAlmostEqual(ellipse.value(0).distanceToPoint(spline.value(0)), 0)
 
 
+class PartTestToroid(unittest.TestCase):
+    def testRadiiInAnyOrder(self):
+        # https://github.com/FreeCAD/FreeCAD/issues/35161
+        # Like in makeTorus() the minor radius can be equal to or higher than the major radius
+        toroid = Part.Toroid()
+        toroid.Center = Base.Vector(1, 2, 3)
+        toroid.Axis = Base.Vector(0, 1, 0)
+
+        def check(major, minor):
+            self.assertAlmostEqual(toroid.MajorRadius, major)
+            self.assertAlmostEqual(toroid.MinorRadius, minor)
+            self.assertAlmostEqual(toroid.Center.distanceToPoint(Base.Vector(1, 2, 3)), 0)
+            self.assertAlmostEqual(toroid.Axis.distanceToPoint(Base.Vector(0, 1, 0)), 0)
+
+        check(5, 1)
+        toroid.MinorRadius = 8
+        check(5, 8)
+        toroid.MinorRadius = 5
+        check(5, 5)
+        toroid.MinorRadius = 1
+        toroid.MajorRadius = 0.8
+        toroid.MinorRadius = 0.5
+        check(0.8, 0.5)
+
+        with self.assertRaises(RuntimeError):
+            toroid.MajorRadius = -1
+        with self.assertRaises(RuntimeError):
+            toroid.MinorRadius = -1
+        check(0.8, 0.5)
+
+
 class PartTestBSplineSurface(unittest.TestCase):
     def testTorusToSpline(self):
         to = Part.Toroid()
