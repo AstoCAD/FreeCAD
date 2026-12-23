@@ -26,6 +26,8 @@ class TestPositionSectionSelectionGui(unittest.TestCase):
             for item in Gui.Selection.getSelectionEx()
         ]
         self.doc_name = None
+        # Page tabs of earlier tests: a nested event loop does not run their deleteLater()
+        QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.DeferredDelete)
         self.addCleanup(self._cleanup)
         Gui.activateWorkbench("TechDrawWorkbench")
         Gui.Selection.clearSelection()
@@ -362,8 +364,17 @@ class TestPositionSectionSelectionGui(unittest.TestCase):
     def test_dragged_group_stores_position_of_locked_section(self):
         group, front, _right = self._group()
         self.section.BaseView = front
-        self.section.LockRelativePositionToSource = True
+        # perpendicular to the direction of the front view, so that the cutting line has a length
+        self.section.SectionNormal = self.section.Direction = App.Vector(1, 0, 0)
         self.doc.recompute()
+        # The scene takes a projection made on an open page into its group only when the
+        # page is opened again; before that a drag does not reach the group. Lock the section
+        # afterwards: a locked section would follow the projection into the group.
+        self.page.ViewObject.hide()
+        QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.DeferredDelete)
+        self.page.ViewObject.show()
+        self._pump(300)
+        self.section.LockRelativePositionToSource = True
         self._pump(300)
         self.doc.clearUndos()
         before = App.Vector(group.X.Value, group.Y.Value, 0)
