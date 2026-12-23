@@ -170,10 +170,9 @@ class TaskAssemblyNewPart(JointObject.TaskAssemblyCreateJoint):
                 if not (msgBox.clickedButton() == saveButton and Gui.getDocument(doc).saveAs()):
                     return
 
+        # This also labels the link after the part
         self.link.LinkedObject = part
         self.link.touch()
-
-        self.link.Label = part.Label
 
         # Set the body as active in the assembly doc
         self.expandLinkManually(self.link)

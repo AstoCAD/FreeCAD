@@ -3522,7 +3522,8 @@ DocumentObject* Document::addObject(
     const char* pObjectName,
     const bool isNew,
     const char* viewType,
-    const bool isPartial
+    const bool isPartial,
+    const char* label
 )
 {
     const Base::Type type =
@@ -3547,7 +3548,8 @@ DocumentObject* Document::addObject(
                    | (isPartial ? AddObjectOption::SetPartialStatus : AddObjectOption::UnsetPartialStatus)
                    | (isNew ? AddObjectOption::DoSetup : AddObjectOption::None)
                    | AddObjectOption::ActivateObject,
-               viewType);
+               viewType,
+               label);
 
     // return the Object
     return pcObject;
@@ -3603,7 +3605,7 @@ void Document::addObject(DocumentObject* obj, const char* name)
     _addObject(obj, name, AddObjectOption::SetNewStatus | AddObjectOption::ActivateObject);
 }
 
-void Document::_addObject(DocumentObject* pcObject, const char* pObjectName, AddObjectOptions options, const char* viewType)
+void Document::_addObject(DocumentObject* pcObject, const char* pObjectName, AddObjectOptions options, const char* viewType, const char* label)
 {
     // get unique name
     string ObjectName;
@@ -3641,7 +3643,8 @@ void Document::_addObject(DocumentObject* pcObject, const char* pObjectName, Add
     // If we are restoring, don't set the Label object now; it will be restored later. This is to
     // avoid potential duplicate label conflicts later.
     if (options.testFlag(AddObjectOption::SetNewStatus) && !d->StatusBits.test(Restoring)) {
-        const std::string labelName = Base::Tools::isNullOrEmpty(pObjectName)
+        const std::string labelName = !Base::Tools::isNullOrEmpty(label) ? label
+            : Base::Tools::isNullOrEmpty(pObjectName)
             ? ObjectName
             : Base::Tools::getIdentifier(pObjectName);
         pcObject->Label.setValue(labelName);

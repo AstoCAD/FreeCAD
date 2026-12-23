@@ -1049,6 +1049,14 @@ public:
                                    App::DocumentObject* linked,
                                    bool instanceLabelOnly = false);
     static void migrateLabelUtility(App::DocumentObject* link, App::DocumentObject* linked);
+    // The instance label ("<linked label> <instance>") that migrateLabelUtility() gives to a
+    // link labelled "label" when its document is opened. A new link that takes over the label of
+    // another object gets this one at once, so that it does not change when the file is reopened.
+    // ownLabel: the present label of the link, empty for a link that is not made yet
+    static std::string makeInstanceLabel(App::Document* doc,
+                                         const App::DocumentObject* linked,
+                                         const std::string& label,
+                                         const std::string& ownLabel = std::string());
 
 
 protected:

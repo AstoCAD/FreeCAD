@@ -549,15 +549,41 @@ void AssemblyLink::synchronizeComponents(bool scaleChanged)
         }
         if (!found) {
             // Add a link or a AssemblyLink to it in the AssemblyLink.
+            // It has its final label from the start, the one it would get when the document is
+            // opened again. A formula may have an unresolved reference to the plain name of the
+            // component: with that label, even for a moment, the component would take it over.
+            const auto addComponent = [&](const char* type, const std::string& label) {
+                return doc->addObject(
+                    type,
+                    obj->getNameInDocument(),
+                    true,
+                    nullptr,
+                    false,
+                    label.c_str()
+                );
+            };
+            // The label of the source object, for a component that is not named after its
+            // linked object. While the document is restoring, labels are not made unique.
+            const auto sourceLabel = [&]() {
+                std::string label = obj->Label.getValue();
+                if (doc->testStatus(App::Document::Restoring) && doc->containsLabel(label)) {
+                    label = doc->makeUniqueLabel(label);
+                }
+                return label;
+            };
             if (obj->isDerivedFrom<AssemblyLink>()) {
                 auto* asmLink = static_cast<AssemblyLink*>(obj);
 
-                App::DocumentObject* newObj
-                    = doc->addObject("Assembly::AssemblyLink", obj->getNameInDocument());
+                const std::string label = App::Link::makeInstanceLabel(
+                    doc,
+                    asmLink->getLinkedObject2(),
+                    obj->Label.getStrValue()
+                );
+                App::DocumentObject* newObj = addComponent("Assembly::AssemblyLink", label);
                 auto* subAsmLink = static_cast<AssemblyLink*>(newObj);
                 subAsmLink->LinkedObject.setValue(obj);
                 subAsmLink->Rigid.setValue(asmLink->Rigid.getValue());
-                subAsmLink->Label.setValue(obj->Label.getValue());
+                subAsmLink->Label.setValue(label);
                 addObject(subAsmLink);
                 link = subAsmLink;
                 // A rigid sub-assembly is one component of the parent assembly. A flexible
@@ -569,12 +595,12 @@ void AssemblyLink::synchronizeComponents(bool scaleChanged)
             else if (obj->isDerivedFrom<App::Link>() && obj->isLinkGroup()) {
                 auto* srcLink = static_cast<App::Link*>(obj);
 
-                auto* newLink = static_cast<App::Link*>(
-                    doc->addObject("App::Link", obj->getNameInDocument())
-                );
+                // The label of a link array is not migrated
+                const std::string label = sourceLabel();
+                auto* newLink = static_cast<App::Link*>(addComponent("App::Link", label));
                 newLink->LinkedObject.setValue(srcLink->getTrueLinkedObject(false));
 
-                newLink->Label.setValue(obj->Label.getValue());
+                newLink->Label.setValue(label);
                 addObject(newLink);
 
                 newLink->ElementCount.setValue(srcLink->ElementCount.getValue());
@@ -613,10 +639,19 @@ void AssemblyLink::synchronizeComponents(bool scaleChanged)
                 link = newLink;
             }
             else {
-                App::DocumentObject* newObj = doc->addObject("App::Link", obj->getNameInDocument());
-                auto* newLink = static_cast<App::Link*>(newObj);
+                // A link whose linked object is missing cannot be named after it
+                const auto* sourceLink = freecad_cast<App::Link*>(obj);
+                const bool isBroken = sourceLink && !sourceLink->LinkedObject.getValue();
+                const std::string label = isBroken
+                    ? sourceLabel()
+                    : App::Link::makeInstanceLabel(
+                          doc,
+                          obj->getLinkedObject(),
+                          obj->Label.getStrValue()
+                      );
+                auto* newLink = static_cast<App::Link*>(addComponent("App::Link", label));
                 newLink->LinkedObject.setValue(obj);
-                newLink->Label.setValue(obj->Label.getValue());
+                newLink->Label.setValue(label);
                 addObject(newLink);
                 link = newLink;
                 placeNewComponent(obj, newLink);

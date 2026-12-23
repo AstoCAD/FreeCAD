@@ -2906,56 +2906,81 @@ void Link::migrateLabelUtility(App::DocumentObject* link, App::DocumentObject* l
         return;
     }
 
-    std::string currentLabel = link->Label.getValue();
+    const std::string currentLabel = link->Label.getValue();
+    const std::string migrated =
+        makeInstanceLabel(link->getDocument(), linked, currentLabel, currentLabel);
+    if (migrated != currentLabel) {
+        setMigratedLabel(link, migrated);
+    }
+}
+
+std::string Link::makeInstanceLabel(App::Document* doc,
+                                    const App::DocumentObject* linked,
+                                    const std::string& label,
+                                    const std::string& ownLabel)
+{
+    if (!doc || !linked) {
+        return label;
+    }
+    const std::string targetLabel = linked->Label.getValue();
+
+    // A link gets a number when its linked object is set
     std::string base, inst;
-    if (Base::UniqueNameManager::parseLabelInstance(currentLabel, base, inst)) {
-        return;
+    const bool isNumbered = Base::UniqueNameManager::parseLabelInstance(ownLabel, base, inst)
+        && base == targetLabel;
+
+    const bool isInstanceLabel = Base::UniqueNameManager::parseLabelInstance(label, base, inst);
+    // Handle identical labels (e.g., "SubAssembly" link to "SubAssembly")
+    // We want "SubAssembly <1>", "SubAssembly <2>", etc., not "SubAssembly <SubAssembly>"
+    if (label == targetLabel && !(isInstanceLabel && label == ownLabel)) {
+        return isNumbered ? ownLabel : doc->makeUniqueLinkLabel(targetLabel);
     }
 
-    std::string targetLabel = linked->Label.getValue();
-
-    // Case 1: Handle identical labels (e.g., "SubAssembly" link to "SubAssembly")
-    // We want "SubAssembly <1>", "SubAssembly <2>", etc., not "SubAssembly <SubAssembly>"
-    if (currentLabel == targetLabel) {
-        std::string migrated = link->getDocument()->makeUniqueLinkLabel(targetLabel);
-        setMigratedLabel(link, migrated);
-        return;
+    if (isInstanceLabel) {
+        if (label == ownLabel || !doc->containsLabel(label)) {
+            return label;
+        }
+        // The number is taken: the link has the next one already
+        if (isNumbered && base == targetLabel
+            && inst.find_first_not_of("0123456789") == std::string::npos) {
+            return ownLabel;
+        }
+        return doc->makeUniqueLabel(label);
     }
 
     std::string newInst;
     const std::string separators {" -_"};
 
-    // Case 2: Standard Numeric Uniqueness (e.g., "Cube001" -> "Cube <1>")
+    // Case 1: Standard Numeric Uniqueness (e.g., "Cube001" -> "Cube <1>")
     // We use decomposeLabel to see if the existing label is just the target + numbers.
-    auto [pref, suff, count, val] = link->getDocument()->decomposeLabel(currentLabel);
+    auto [pref, suff, count, val] = doc->decomposeLabel(label);
     if (count > 0 && pref == targetLabel && suff.empty()) {
         newInst = val.toString();
     }
-    else if (currentLabel.size() > targetLabel.size()
-             && currentLabel.compare(0, targetLabel.size(), targetLabel) == 0
-             && separators.find(currentLabel[targetLabel.size()]) != std::string::npos) {
-        // Case 3: Prefixed custom name, a separate word after the target label (e.g.,
+    else if (label.size() > targetLabel.size()
+             && label.compare(0, targetLabel.size(), targetLabel) == 0
+             && separators.find(label[targetLabel.size()]) != std::string::npos) {
+        // Case 2: Prefixed custom name, a separate word after the target label (e.g.,
         // "Cube left" -> "Cube <left>"). A label that only starts with the target label
-        // ("Bolts" or "Armrest" for "Bolt" or "Arm") is one word, kept whole (Case 4).
-        newInst = currentLabel.substr(targetLabel.size());
+        // ("Bolts" or "Armrest" for "Bolt" or "Arm") is one word, kept whole (Case 3).
+        newInst = label.substr(targetLabel.size());
         // Clean up separators like "Cube-left" or "Cube left"
         auto firstPos = newInst.find_first_not_of(separators);
-        newInst = (firstPos != std::string::npos) ? newInst.substr(firstPos) : currentLabel;
+        newInst = (firstPos != std::string::npos) ? newInst.substr(firstPos) : label;
     }
     else {
-        // Case 4: Totally custom name (e.g., "Coco" -> "Cube <Coco>")
-        newInst = currentLabel;
+        // Case 3: Totally custom name (e.g., "Coco" -> "Cube <Coco>")
+        newInst = label;
     }
 
-    // Apply the migrated label
-    if (!newInst.empty()) {
-        std::string migrated = targetLabel + " <" + newInst + ">";
-        if (link->getDocument()->containsLabel(migrated)) {
-            migrated = link->getDocument()->makeUniqueLabel(migrated);
-        }
-
-        setMigratedLabel(link, migrated);
+    if (newInst.empty()) {
+        return label;
     }
+    std::string instanceLabel = targetLabel + " <" + newInst + ">";
+    if (instanceLabel != ownLabel && doc->containsLabel(instanceLabel)) {
+        instanceLabel = doc->makeUniqueLabel(instanceLabel);
+    }
+    return instanceLabel;
 }
 
 void Link::updateLabelUtility(App::DocumentObject* link,

@@ -479,6 +479,8 @@ public:
      * callback (default is true)
      * @param[in] viewType    override the object's view provider name
      * @param[in] isPartial   indicate if this object is meant to be partially loaded
+     * @param[in] label       the first label of the object, if it is not to be made from
+     * @p pObjectName. It is made unique if necessary.
      *
      * @return The newly added object.
      */
@@ -487,7 +489,8 @@ public:
         const char* pObjectName = nullptr,
         bool isNew = true,
         const char* viewType = nullptr,
-        bool isPartial = false
+        bool isPartial = false,
+        const char* label = nullptr
     );
 
     /**
@@ -1337,8 +1340,9 @@ protected:
      * pcObject type, otherwise use this name.
      * @param[in] options A bitmask of AddObjectOptions.
      * @param[in] viewType Override object's view provider name.
+     * @param[in] label The first label of the object, by default made from its name.
      */
-    void _addObject(DocumentObject* pcObject, const char* pObjectName, AddObjectOptions options = AddObjectOption::ActivateObject, const char* viewType = nullptr);
+    void _addObject(DocumentObject* pcObject, const char* pObjectName, AddObjectOptions options = AddObjectOption::ActivateObject, const char* viewType = nullptr, const char* label = nullptr);
 
     /**
      * @brief Check if a valid transaction is open.

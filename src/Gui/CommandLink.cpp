@@ -53,6 +53,17 @@ using namespace Gui;
 static void setLinkLabel(App::DocumentObject* obj, const char* doc, const char* name)
 {
     std::string label = obj->Label.getValue();
+    // The label the link would get when its document is opened again, see
+    // App::Link::migrateLabelUtility()
+    auto* document = App::GetApplication().getDocument(doc);
+    if (const auto* link = document ? document->getObject(name) : nullptr) {
+        label = App::Link::makeInstanceLabel(
+            document,
+            link->getLinkedObject(),
+            label,
+            link->Label.getStrValue()
+        );
+    }
     label = Base::Tools::escapeEncodeString(label);
     Command::doCommand(
         Command::Doc,
@@ -549,7 +560,14 @@ static void linkConvert(bool unlink)
                     FC_THROWM(Base::RuntimeError, "Failed to create link");
                 }
                 link->setLink(-1, obj);
-                link->Label.setValue(obj->Label.getValue());
+                link->Label.setValue(
+                    App::Link::makeInstanceLabel(
+                        doc,
+                        link->getLinkedObject(),
+                        obj->Label.getStrValue(),
+                        link->Label.getStrValue()
+                    )
+                );
                 auto pla = freecad_cast<App::PropertyPlacement*>(obj->getPropertyByName("Placement"));
                 if (pla) {
                     link->Placement.setValue(pla->getValue());

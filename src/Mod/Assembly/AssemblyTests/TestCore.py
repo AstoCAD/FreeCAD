@@ -1387,6 +1387,256 @@ class TestCore(AssemblyTestBase):
         self.assertEqual(inner.Label, "Inner link")
         self.assertEqual(outer.Label, "First <2>")
 
+    def _openLabelDocuments(self):
+        """An assembly "Asm" in the file "LabelSource" and the empty files "LabelParent" and
+        "LabelUser", all in a folder that is removed after the test."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.addCleanup(self._closeLabelDocuments)
+        docs = []
+        for name in ("LabelSource", "LabelParent", "LabelUser"):
+            doc = App.newDocument(name)
+            doc.saveAs(str(Path(folder.name) / (name + ".FCStd")))
+            docs.append(doc)
+        source, parent, _ = docs
+        asm = source.addObject("Assembly::AssemblyObject", "Asm")
+        bracket = asm.newObject("Part::Box", "Bracket")
+        bracket.addProperty("App::PropertyFloat", "Val")
+        bracket.Val = 11
+        asm.newObject("App::Part", "Case")
+        source.recompute()
+        parent.addObject("Assembly::AssemblyObject", "Top")
+        return docs
+
+    def _closeLabelDocuments(self):
+        for name in ("LabelUser", "LabelParent", "LabelSource"):
+            if name in App.listDocuments():
+                App.closeDocument(name)
+
+    def _reopenLabelDocuments(self):
+        """Save, close and open the files again. Returns them in the same order."""
+        names = ("LabelSource", "LabelParent", "LabelUser")
+        files = []
+        for name in names:
+            App.getDocument(name).save()
+            files.append(App.getDocument(name).FileName)
+        self._closeLabelDocuments()
+        # the files that need the others first: they open them
+        for file in reversed(files):
+            App.openDocument(file)
+        return [App.getDocument(name) for name in names]
+
+    def _insertSubAssembly(self, asm, name="Sub"):
+        doc = App.getDocument("LabelParent")
+        link = doc.Top.newObject("Assembly::AssemblyLink", name)
+        link.LinkedObject = asm
+        doc.recompute()
+        return link
+
+    def _componentLabels(self, link):
+        return [obj.Label for obj in link.Group if hasattr(obj, "LinkedObject")]
+
+    def _addLabelUser(self, doc, expression):
+        user = doc.addObject("App::VarSet", "User")
+        user.addProperty("App::PropertyFloat", "X")
+        user.setExpression("X", expression)
+        doc.recompute()
+        return user
+
+    def test_formula_on_sub_assembly_component_keeps_its_part(self):
+        """The components of an inserted sub-assembly got their instance label only when the
+        file was opened again. A formula of another file kept the old label ("Bracket"), which
+        the next insertion gave to its own part: the formula silently read that one."""
+        source, parent, other = self._openLabelDocuments()
+        second = App.newDocument("LabelSecond")
+        self.addCleanup(App.closeDocument, "LabelSecond")
+        second.saveAs(str(Path(source.FileName).parent / "LabelSecond.FCStd"))
+        asm2 = second.addObject("Assembly::AssemblyObject", "Asm")
+        bracket = asm2.newObject("Part::Box", "Bracket")
+        bracket.addProperty("App::PropertyFloat", "Val")
+        bracket.Val = 99
+        second.recompute()
+
+        first = self._insertSubAssembly(source.Asm)
+        reference = "<<{}>>.Val".format(first.Group[0].Label.replace(">", "\\>"))
+        self._addLabelUser(parent, reference)
+        self._addLabelUser(other, "LabelParent#" + reference)
+        self.assertEqual((parent.User.X, other.User.X), (11, 11))
+
+        source, parent, other = self._reopenLabelDocuments()
+        self._insertSubAssembly(asm2)
+        for doc in (parent, other):
+            doc.User.touch()
+            doc.recompute()
+            self.assertEqual(doc.User.X, 11)
+            self.assertNotIn("Invalid", doc.User.State)
+
+    def test_broken_label_reference_ignores_new_sub_assembly_component(self):
+        """A formula whose object is gone, like one left behind by an older version, stays
+        broken as it is: a new component is never labelled "Bracket", even for a moment."""
+        source, parent, other = self._openLabelDocuments()
+        target = parent.addObject("App::VarSet", "Bracket")
+        target.addProperty("App::PropertyFloat", "Val")
+        target.Val = 5
+        self._addLabelUser(parent, "<<Bracket>>.Val")
+        self._addLabelUser(other, "LabelParent#<<Bracket>>.Val")
+        sheet = other.addObject("Spreadsheet::Sheet", "Sheet")
+        sheet.set("A1", "=LabelParent#<<Bracket>>.Val")
+        other.recompute()
+        self.assertEqual((parent.User.X, other.User.X, sheet.A1), (5, 5, 5))
+        parent.removeObject("Bracket")
+
+        for reopen in (False, True):
+            if reopen:
+                source, parent, other = self._reopenLabelDocuments()
+            self._insertSubAssembly(source.Asm)
+            for doc in (parent, other):
+                doc.User.touch()
+                doc.recompute()
+                self.assertIn("Invalid", doc.User.State)
+                self.assertTrue(doc.User.ExpressionEngine[0][1].endswith("<<Bracket>>.Val"))
+            self.assertEqual(other.Sheet.getContents("A1"), "=LabelParent#<<Bracket>>.Val")
+
+    def test_new_sub_assembly_component_keeps_formulas_with_duplicate_labels(self):
+        """With duplicate labels allowed, a formula stays on the object it refers to when a
+        component of the same name is inserted."""
+        params = App.ParamGet("User parameter:BaseApp/Preferences/Document")
+        self.addCleanup(params.SetBool, "DuplicateLabels", params.GetBool("DuplicateLabels"))
+        params.SetBool("DuplicateLabels", True)
+        source, parent, _ = self._openLabelDocuments()
+        target = parent.addObject("App::VarSet", "Bracket")
+        target.addProperty("App::PropertyFloat", "Val")
+        target.Val = 5
+        user = self._addLabelUser(parent, "<<Bracket>>.Val")
+        self._insertSubAssembly(source.Asm)
+        user.touch()
+        parent.recompute()
+        self.assertEqual(user.X, 5)
+        self.assertEqual(user.ExpressionEngine, [("X", "<<Bracket>>.Val")])
+
+    def test_sub_assembly_component_labels_survive_reopening(self):
+        """Saving and opening the file again changes no label, for several insertions."""
+        source, parent, _ = self._openLabelDocuments()
+        self._insertSubAssembly(source.Asm)
+        self._insertSubAssembly(source.Asm)
+        links = [obj for obj in parent.Top.Group if obj.isDerivedFrom("Assembly::AssemblyLink")]
+        before = [self._componentLabels(link) for link in links]
+        self.assertEqual(before, [["Bracket <1>", "Case <1>"], ["Bracket <2>", "Case <2>"]])
+        names = {obj.Name: obj.Label for obj in parent.Objects}
+
+        source, parent, _ = self._reopenLabelDocuments()
+        self.assertEqual({obj.Name: obj.Label for obj in parent.Objects}, names)
+
+    def test_nested_sub_assembly_component_labels(self):
+        """The labels are stable for a nested sub-assembly too, rigid or flexible, for link
+        arrays and for names given by the user."""
+        source, parent, _ = self._openLabelDocuments()
+        outer = source.addObject("Assembly::AssemblyObject", "Outer")
+        nested = outer.newObject("Assembly::AssemblyLink", "Nested")
+        nested.LinkedObject = source.Asm
+        array = outer.newObject("App::Link", "Array")
+        array.LinkedObject = source.Bracket
+        array.ElementCount = 2
+        named = outer.newObject("App::Link", "Named")
+        named.LinkedObject = source.Bracket
+        named.Label = "Bracket <Left>"
+        custom = outer.newObject("App::Link", "Custom")
+        custom.LinkedObject = source.Bracket
+        custom.Label = "Support"
+        foreign = outer.newObject("App::Link", "Foreign")
+        foreign.LinkedObject = source.Bracket
+        foreign.Label = "Handle <2>"
+        row = outer.newObject("App::Link", "Row")
+        row.LinkedObject = source.Bracket
+        row.ElementCount = 3
+        row.Label = "Row"
+        numbered = outer.newObject("Part::Box", "Numbered")
+        numbered.Label = "Foo <2>"
+        source.recompute()
+        for rigid in (True, False):
+            link = self._insertSubAssembly(outer)
+            link.Rigid = rigid
+            parent.recompute()
+        first, second = [
+            self._componentLabels(obj)
+            for obj in parent.Top.Group
+            if obj.isDerivedFrom("Assembly::AssemblyLink")
+        ]
+        self.assertIn("Asm <1>", first)
+        self.assertIn("Asm <2>", second)
+        self.assertIn("Bracket <Left>", first)
+        self.assertIn("Bracket <Support>", first)
+        self.assertIn("Handle <2>", first)
+        self.assertIn("Handle <3>", second)
+        self.assertIn("Row", first)
+        self.assertIn("Foo <2> <1>", first)
+        self.assertIn("Foo <2> <2>", second)
+        labels = [obj.Label for obj in parent.Objects]
+        self.assertEqual(len(labels), len(set(labels)), labels)
+        names = {obj.Name: obj.Label for obj in parent.Objects}
+
+        source, parent, _ = self._reopenLabelDocuments()
+        self.assertEqual({obj.Name: obj.Label for obj in parent.Objects}, names)
+
+    def test_undo_sub_assembly_insertion_keeps_labels(self):
+        """Undoing and redoing the insertion of a sub-assembly gives the same labels."""
+        source, parent, _ = self._openLabelDocuments()
+        parent.UndoMode = 1
+        self._insertSubAssembly(source.Asm)
+        parent.openTransaction("Insert")
+        second = self._insertSubAssembly(source.Asm)
+        parent.commitTransaction()
+        name = second.Name
+        labels = self._componentLabels(second)
+        self.assertEqual(labels, ["Bracket <2>", "Case <2>"])
+        parent.undo()
+        self.assertIsNone(parent.getObject(name))
+        parent.redo()
+        self.assertEqual(self._componentLabels(parent.getObject(name)), labels)
+        parent.undo()
+        again = self._insertSubAssembly(source.Asm)
+        self.assertEqual(self._componentLabels(again), labels)
+
+    def test_component_added_to_source_assembly_later_gets_instance_label(self):
+        """A component added to the source assembly gets its final label when the assembly
+        links are synchronized, in the open file or when it is opened."""
+        source, parent, _ = self._openLabelDocuments()
+        link = self._insertSubAssembly(source.Asm)
+        source.Asm.newObject("Part::Box", "Plate")
+        source.recompute()
+        link.touch()
+        parent.recompute()
+        self.assertEqual(self._componentLabels(link), ["Bracket <1>", "Case <1>", "Plate <1>"])
+
+        source, parent, _ = self._reopenLabelDocuments()
+        self.assertEqual(
+            self._componentLabels(parent.Sub), ["Bracket <1>", "Case <1>", "Plate <1>"]
+        )
+        # added while the file of the link is closed
+        parent.save()
+        App.closeDocument("LabelUser")
+        App.closeDocument("LabelParent")
+        source.Asm.newObject("Part::Box", "Cover")
+        source.recompute()
+        parent = App.openDocument(str(Path(source.FileName).parent / "LabelParent.FCStd"))
+        parent.recompute()
+        labels = self._componentLabels(parent.Sub)
+        self.assertEqual(labels, ["Bracket <1>", "Case <1>", "Plate <1>", "Cover <1>"])
+        # a link array and a link without its part, whose labels are in use here
+        parent.save()
+        App.closeDocument("LabelParent")
+        array = source.Asm.newObject("App::Link", "Array")
+        array.LinkedObject = source.Bracket
+        array.ElementCount = 2
+        self.assertEqual(array.Label, "Bracket <1>")
+        broken = source.Asm.newObject("App::Link", "Broken")
+        broken.Label = "Case <1>"
+        source.recompute()
+        parent = App.openDocument(str(Path(source.FileName).parent / "LabelParent.FCStd"))
+        parent.recompute()
+        labels += ["Bracket <2>", "Case <2>"]
+        self.assertEqual(self._componentLabels(parent.Sub), labels)
+
     def test_delete_linked_sub_assembly(self):
         """Deleting a sub-assembly used by a rigid assembly link crashed (access violation):
         the link synchronized while the document was breaking the links to the deleted
