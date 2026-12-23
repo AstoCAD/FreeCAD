@@ -94,6 +94,52 @@ class TestRevolve(unittest.TestCase):
         self.Doc.recompute()
         return groove
 
+    def _checkSecondAxisOnPadFace(self, featureType, volume):
+        # https://github.com/FreeCAD/FreeCAD/issues/24489
+        # Revolving a face of the Pad about one axis attached curves and surfaces to the edges
+        # of the Pad itself, and the revolution about the next axis then went wrong until the
+        # Pad was rebuilt.
+        body = self.Doc.addObject("PartDesign::Body", "Body")
+        sketch = body.newObject("Sketcher::SketchObject", "Sketch")
+        # the failure depends on the order of the lines
+        points = [FreeCAD.Vector(x, y, 0) for x, y in ((-5, -5), (5, -5), (5, 5), (-5, 5))]
+        for start, end in zip(points, points[1:] + points[:1]):
+            sketch.addGeometry(Part.LineSegment(start, end), False)
+        self.Doc.recompute()
+        pad = body.newObject("PartDesign::Pad", "Pad")
+        pad.Profile = sketch
+        pad.Length = 10
+        self.Doc.recompute()
+        padBrep = pad.Shape.exportBrepToString()
+        face = next(i for i, f in enumerate(pad.Shape.Faces, 1) if f.CenterOfMass.x > 4.99)
+        edge = next(
+            i
+            for i, e in enumerate(pad.Shape.Edges, 1)
+            if e.CenterOfMass.isEqual(FreeCAD.Vector(5, -5, 5), 1e-6)
+        )
+
+        feature = body.newObject(featureType, "Revolved")
+        feature.Profile = (pad, [f"Face{face}"])
+        feature.Angle = 360
+        feature.ReferenceAxis = (self.Doc.Z_Axis, [""])
+        self.Doc.recompute()
+        feature.ReferenceAxis = (pad, [f"Edge{edge}"])
+        self.Doc.recompute()
+
+        self.assertIn("Up-to-date", feature.State)
+        self.assertTrue(feature.Shape.isValid())
+        self.assertAlmostEqual(feature.Shape.Volume, volume, places=4)
+        self.assertEqual(pad.Shape.exportBrepToString(), padBrep)
+
+    def testRevolutionSecondAxisOnPadFace(self):
+        # a cylinder of radius 10 and the part of the Pad outside of it
+        self._checkSecondAxisOnPadFace(
+            "PartDesign::Revolution", 1000 * math.pi + 10 * (100 - 25 * math.pi)
+        )
+
+    def testGrooveSecondAxisOnPadFace(self):
+        self._checkSecondAxisOnPadFace("PartDesign::Groove", 10 * (100 - 25 * math.pi))
+
     def testGrooveWithoutBaseFails(self):
         # A Groove as first feature of a Body used to give the revolved tool itself as solid
         groove = self._makeGrooveOnSquare(False)

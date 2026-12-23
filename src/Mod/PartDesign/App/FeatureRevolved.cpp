@@ -925,6 +925,12 @@ void Revolved::generateRevolution(
         }
 
         TopoShape from = sketchshape;
+        if (!Profile.getValue()->isDerivedFrom<Part::Part2DObject>()) {
+            // A face of a solid shares its edges with that solid. What one revolution attaches
+            // to them can spoil the next one, e.g. about another axis (#24489). The revolutions
+            // up to a face are left alone: BRepFeat gives other results with a copied face.
+            from = from.makeElementCopy();
+        }
         if (method == RevolMethod::TwoAngles || midplane) {
             gp_Trsf mov;
             mov.SetRotation(revolAx, angleOffset);
