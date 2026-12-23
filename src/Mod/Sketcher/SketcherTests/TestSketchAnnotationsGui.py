@@ -122,7 +122,10 @@ class TestSketchAnnotationsGui(SketcherGuiTestCase):
 
     def testTypingAFontSizeKeepsTheSelectedText(self):
         self.enter()
-        viewport = Gui.activeDocument().activeView().graphicsView().viewport()
+        # Real keys go to the view, the focus proxy of its viewport. A Return sent to the viewport
+        # would reach the editor twice, as the size field ignores the event after using it.
+        view = Gui.activeDocument().activeView().graphicsView()
+        self.assertIs(view.viewport().focusProxy(), view)
         self.tree.itemDoubleClicked.emit(self.tree.item(0))
         self.flush_gui(150)
         editor = self.text_editor()
@@ -133,13 +136,16 @@ class TestSketchAnnotationsGui(SketcherGuiTestCase):
             w for w in QtGui.QApplication.allWidgets() if w.objectName() == "sketchTextSize"
         )
         size.setFocus()
-        size.window().graphicsProxyWidget().setFocus()
+        # PySide drops the wrapper of the proxy when that of its window dies: keep the window.
+        window = size.window()
+        window.graphicsProxyWidget().setFocus()
         size.selectAll()
         # The second digit must not go to the text, where it would replace the selection.
-        self.type_text(viewport, "24")
+        self.type_text(view, "24")
         self.assertEqual(editor.toPlainText(), "Note α")
-        self.key_click(viewport, QtCore.Qt.Key_Return)
-        self.key_click(viewport, QtCore.Qt.Key_Escape)
+        self.key_click(view, QtCore.Qt.Key_Return)
+        self.assertEqual(editor.toPlainText(), "Note α")
+        self.key_click(view, QtCore.Qt.Key_Escape)
         self.flush_gui(150)
         self.assertIn("Note α", self.s.Annotations[0]["Html"])
         self.assertIn("font-size:24pt", self.s.Annotations[0]["Html"])
@@ -156,7 +162,9 @@ class TestSketchAnnotationsGui(SketcherGuiTestCase):
             w for w in QtGui.QApplication.allWidgets() if w.objectName() == "sketchTextSize"
         )
         size.setFocus()
-        size.window().graphicsProxyWidget().setFocus()
+        # PySide drops the wrapper of the proxy when that of its window dies: keep the window.
+        window = size.window()
+        window.graphicsProxyWidget().setFocus()
         size.selectAll()
         self.type_text(viewport, "24")
         self.key_click(viewport, QtCore.Qt.Key_Escape)
