@@ -92,7 +92,9 @@ std::vector<App::Document*> getDocuments(const std::vector<App::DocumentT>& refs
     bool isVisible = false;
     for (const auto& ref : refs) {
         auto* doc = ref.getDocument();
-        if (doc && !doc->testStatus(App::Document::TempDoc)
+        // A file that is loaded partially first and then fully is restored twice
+        if (doc && std::ranges::find(docs, doc) == docs.end()
+            && !doc->testStatus(App::Document::TempDoc)
             && !doc->testStatus(App::Document::PartialDoc)) {
             docs.push_back(doc);
             // A file that was opened for the links of another one is hidden, too
@@ -136,7 +138,7 @@ void offerUpdate()
     }
     catch (const Base::Exception& e) {
         if (!isAsked) {
-            Base::Console().userWarning("Link names", "%s\n", e.what());
+            Base::Console().warning("{}\n", e.what());
             return;
         }
         QMessageBox box(getMainWindow());

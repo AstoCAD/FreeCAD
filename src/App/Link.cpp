@@ -2929,7 +2929,7 @@ namespace
     throw Base::RuntimeError(
         std::string("Cannot update the link names: a formula in the partially loaded file '")
         + doc->Label.getValue()
-        + "' uses them. Open that file fully, then open the file with the links again."
+        + "' uses them. Open that file fully, then close the file with the links and open it again."
     );
 }
 }  // namespace

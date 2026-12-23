@@ -172,11 +172,23 @@ class TestLinkLabelUpdateGui(unittest.TestCase):
         self.open("Update", name="LabelPart")
         self.assertTrue(App.getDocument("LabelUser").Partial)
         self.assertEqual(len(self.questions), 1)
+        # The file was loaded partially first, but its link counts once
+        self.assertIn(": 1.", self.questions[0][0])
         self.assertEqual(len(self.failures), 1)
         self.assertIn("LabelUser", self.failures[0])
         self.assertEqual(App.getDocument("LabelPart").Inner.Label, "Wheel001")
         self.assertEqual(App.getDocument("LabelUser").Values.ExpressionEngine, expressions)
         self.assertFalse(Gui.getDocument("LabelPart").Modified)
+        self.closeAll()
+
+        # "Always" is refused, too, with a warning instead of a message box
+        self.params.SetInt("UpdateLinkLabels", 1)
+        App.openDocument(os.path.join(self.folder.name, "LabelTop.FCStd"))
+        self.questions.clear()
+        self.failures.clear()
+        self.open("Update", name="LabelPart")
+        self.assertEqual((self.questions, self.failures), ([], []))
+        self.assertEqual(App.getDocument("LabelPart").Inner.Label, "Wheel001")
 
     def testNoQuestion(self):
         """Nothing is asked for hidden or temporary documents or without a user."""
