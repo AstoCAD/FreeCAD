@@ -53,6 +53,10 @@ class TestCopyPasteGui(unittest.TestCase):
         return {fmt: bytes(data.data(fmt)) for fmt in data.formats()}
 
     def _restore_clipboard(self):
+        if not self.saved_clipboard:
+            # Data made in Python must not stay: it would be deleted after Python has ended
+            QtWidgets.QApplication.clipboard().clear()
+            return
         mime = QtCore.QMimeData()
         for fmt, value in self.saved_clipboard.items():
             mime.setData(fmt, QtCore.QByteArray(value))
