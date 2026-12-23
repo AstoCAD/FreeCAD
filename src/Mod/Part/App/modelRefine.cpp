@@ -586,8 +586,12 @@ bool wireEncirclesAxis(const TopoDS_Wire& wire, const Handle(Geom_CylindricalSur
                     double dist = dv.Magnitude();
 
                     if (dist > 0) {
-                        // Check orientation of this piece in relation to cylinder axis
-                        if ((bv - cv).Crossed(dv).IsOpposite(av, Precision::Confusion())) {
+                        // Check orientation of this piece in relation to cylinder axis. It has none
+                        // if it is radial, i.e. the edge runs along the cylinder and the projected
+                        // points differ by rounding only: IsOpposite() raises for a null vector.
+                        const gp_Vec normal = (bv - cv).Crossed(dv);
+                        if (normal.Magnitude() > gp::Resolution()
+                            && normal.IsOpposite(av, Precision::Confusion())) {
                             dist = -dist;
                         }
 

@@ -2,6 +2,9 @@
 
 #include <gtest/gtest.h>
 
+#include <numbers>
+
+#include <BRepAdaptor_Surface.hxx>
 #include <BRepAlgoAPI_BuilderAlgo.hxx>
 #include <BRepAlgoAPI_Fuse.hxx>
 #include <BRepBuilderAPI_MakeVertex.hxx>
@@ -9,11 +12,23 @@
 #include <BRepGProp.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
+#include <BRep_Builder.hxx>
+#include <BRep_Tool.hxx>
 #include <GProp_GProps.hxx>
+#include <Geom_BSplineCurve.hxx>
+#include <Geom_Curve.hxx>
+#include <Precision.hxx>
+#include <TColStd_Array1OfInteger.hxx>
+#include <TColStd_Array1OfReal.hxx>
+#include <TColgp_Array1OfPnt.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopTools_ListOfShape.hxx>
 #include <TopoDS.hxx>
+#include <TopoDS_Edge.hxx>
+#include <gp.hxx>
+#include <gp_Ax2.hxx>
 #include <gp_Pnt.hxx>
+#include <gp_Pnt2d.hxx>
 
 #include <Mod/Part/App/modelRefine.h>
 
@@ -60,6 +75,69 @@ TopoDS_Shape imprintVertex(const TopoDS_Shape& shape, const gp_Pnt& point)
         return xp.Current();
     }
     return {};
+}
+
+/// Half a cylinder made of two parts, one on top of the other. A straight edge at (<radius>, 0)
+/// is a B-spline whose points are not all at the same distance from the axis, like in an
+/// approximation.
+TopoDS_Shape halfCylinderWithSplineEdge(double radius, double height)
+{
+    const gp_Ax2 lower(gp_Pnt(0.0, 0.0, 0.0), gp::DZ(), gp::DX());
+    const gp_Ax2 upper(gp_Pnt(0.0, 0.0, height), gp::DZ(), gp::DX());
+    const TopoDS_Shape shape
+        = BRepAlgoAPI_Fuse(
+              BRepPrimAPI_MakeCylinder(lower, radius, height, std::numbers::pi).Shape(),
+              BRepPrimAPI_MakeCylinder(upper, radius, height, std::numbers::pi).Shape()
+        )
+              .Shape();
+
+    constexpr int numPoles = 11;
+    constexpr double deviation = 1e-9;
+    for (TopExp_Explorer xp(shape, TopAbs_EDGE); xp.More(); xp.Next()) {
+        const TopoDS_Edge& edge = TopoDS::Edge(xp.Current());
+        double first {};
+        double last {};
+        const Handle(Geom_Curve) curve = BRep_Tool::Curve(edge, first, last);
+        if (curve.IsNull()) {
+            continue;
+        }
+        const gp_Pnt start = curve->Value(first);
+        const gp_Pnt end = curve->Value(last);
+        const gp_Pnt2d corner(radius, 0.0);
+        if (corner.Distance(gp_Pnt2d(start.X(), start.Y())) > Precision::Confusion()
+            || corner.Distance(gp_Pnt2d(end.X(), end.Y())) > Precision::Confusion()) {
+            continue;
+        }
+
+        TColgp_Array1OfPnt poles(1, numPoles);
+        TColStd_Array1OfReal knots(1, numPoles);
+        TColStd_Array1OfInteger multiplicities(1, numPoles);
+        multiplicities.Init(1);
+        multiplicities.SetValue(1, 2);
+        multiplicities.SetValue(numPoles, 2);
+        for (int i = 1; i <= numPoles; ++i) {
+            const double t = static_cast<double>(i - 1) / (numPoles - 1);
+            const double x = i % 2 == 0 ? radius + deviation : radius;
+            poles.SetValue(i, gp_Pnt(x, 0.0, start.Z() + t * (end.Z() - start.Z())));
+            knots.SetValue(i, first + t * (last - first));
+        }
+        // Only the 3D curve changes, the vertices and the curves on the faces stay
+        const Handle(Geom_Curve) spline = new Geom_BSplineCurve(poles, knots, multiplicities, 1);
+        BRep_Builder().UpdateEdge(edge, spline, Precision::Confusion());
+        return shape;
+    }
+    return {};
+}
+
+int countCylindricalFaces(const TopoDS_Shape& shape)
+{
+    int count = 0;
+    for (TopExp_Explorer xp(shape, TopAbs_FACE); xp.More(); xp.Next()) {
+        if (BRepAdaptor_Surface(TopoDS::Face(xp.Current())).GetType() == GeomAbs_Cylinder) {
+            ++count;
+        }
+    }
+    return count;
 }
 
 }  // namespace
@@ -120,4 +198,20 @@ TEST_F(ModelRefineTest, testRefineIsUnharmedByAVertexOffTheSeam)
 
     EXPECT_TRUE(BRepCheck_Analyzer(refined).IsValid());
     EXPECT_NEAR(volumeOf(refined), volumeOf(solid), 1e-6);
+}
+
+TEST_F(ModelRefineTest, testRefineMergesCylinderFacesWithAStraightSplineEdge)
+{
+    // https://github.com/FreeCAD/FreeCAD/issues/26815
+    const TopoDS_Shape shape = halfCylinderWithSplineEdge(5.0, 10.0);
+    ASSERT_FALSE(shape.IsNull());
+    ASSERT_TRUE(BRepCheck_Analyzer(shape).IsValid());
+    ASSERT_EQ(countCylindricalFaces(shape), 2);
+
+    TopoDS_Shape refined;
+    ASSERT_NO_THROW(refined = refine(shape));
+
+    EXPECT_EQ(countCylindricalFaces(refined), 1);
+    EXPECT_TRUE(BRepCheck_Analyzer(refined).IsValid());
+    EXPECT_NEAR(volumeOf(refined), volumeOf(shape), 1e-4);
 }
