@@ -89,12 +89,12 @@ private:
         if (state() == SelectMode::SeekSecond) {
             return {
                 {QObject::tr("%1 choose the end of the block's line handle"),
-                 {Gui::InputHint::UserInput::MouseLeft}}
+                 {{Gui::MouseInput::MouseLeft}}}
             };
         }
         return {
             {QObject::tr("%1 choose the block origin and start of its handle"),
-             {Gui::InputHint::UserInput::MouseLeft}}
+             {{Gui::MouseInput::MouseLeft}}}
         };
     }
 

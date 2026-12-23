@@ -453,30 +453,27 @@ private:
     {
         if (hasSourceHandle()) {
             if (state() == SelectMode::SeekFirst) {
-                return {{QObject::tr("%1 place block origin"), {Gui::InputHint::UserInput::MouseLeft}}};
+                return {{QObject::tr("%1 place block origin"), {{Gui::MouseInput::MouseLeft}}}};
             }
             return {
                 {fixedSize ? QObject::tr("%1 set orientation")
                            : QObject::tr("%1 place the end of the block handle"),
-                 {Gui::InputHint::UserInput::MouseLeft}}
+                 {{Gui::MouseInput::MouseLeft}}}
             };
         }
         if (state() == SelectMode::SeekFirst && fixedSize && !fixedOrientation) {
             return {
-                {QObject::tr("%1 place block origin"), {Gui::InputHint::UserInput::MouseLeft}},
+                {QObject::tr("%1 place block origin"), {{Gui::MouseInput::MouseLeft}}},
                 switchModeHint()
             };
         }
         if (state() == SelectMode::SeekFirst && fixedSize && fixedOrientation) {
-            return {
-                {QObject::tr("%1 place block"), {Gui::InputHint::UserInput::MouseLeft}},
-                switchModeHint()
-            };
+            return {{QObject::tr("%1 place block"), {{Gui::MouseInput::MouseLeft}}}, switchModeHint()};
         }
         if (state() == SelectMode::SeekSecond && (fixedSize || fixedOrientation)) {
             return {
                 {fixedSize ? QObject::tr("%1 set orientation") : QObject::tr("%1 set size"),
-                 {Gui::InputHint::UserInput::MouseLeft}},
+                 {{Gui::MouseInput::MouseLeft}}},
                 switchModeHint()
             };
         }
@@ -872,7 +869,7 @@ void DSHBlockController::addConstraints()
 
 Gui::InputHint DrawSketchHandlerBlock::switchModeHint()
 {
-    return {QObject::tr("%1 switch mode"), {Gui::InputHint::UserInput::KeyAlt}};
+    return {QObject::tr("%1 switch mode"), {{Qt::Key_Alt}}};
 }
 
 DrawSketchHandlerBlock::HintTable DrawSketchHandlerBlock::getBlockHintTable()
@@ -882,18 +879,16 @@ DrawSketchHandlerBlock::HintTable DrawSketchHandlerBlock::getBlockHintTable()
         // Structure: {constructionMethod, state, {hints...}}
         {static_cast<int>(ConstructionMethod::Height),
          0,
-         {{QObject::tr("%1 place block origin"), {Gui::InputHint::UserInput::MouseLeft}}, switchHint}},
+         {{QObject::tr("%1 place block origin"), {{Gui::MouseInput::MouseLeft}}}, switchHint}},
         {static_cast<int>(ConstructionMethod::Height),
          1,
-         {{QObject::tr("%1 set height and orientation"), {Gui::InputHint::UserInput::MouseLeft}},
-          switchHint}},
+         {{QObject::tr("%1 set height and orientation"), {{Gui::MouseInput::MouseLeft}}}, switchHint}},
         {static_cast<int>(ConstructionMethod::Width),
          0,
-         {{QObject::tr("%1 place block origin"), {Gui::InputHint::UserInput::MouseLeft}}, switchHint}},
+         {{QObject::tr("%1 place block origin"), {{Gui::MouseInput::MouseLeft}}}, switchHint}},
         {static_cast<int>(ConstructionMethod::Width),
          1,
-         {{QObject::tr("%1 set width and orientation"), {Gui::InputHint::UserInput::MouseLeft}},
-          switchHint}}
+         {{QObject::tr("%1 set width and orientation"), {{Gui::MouseInput::MouseLeft}}}, switchHint}}
     };
 }
 
