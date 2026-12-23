@@ -889,7 +889,12 @@ PropertyExpressionEngine::validateExpression(const ObjectIdentifier& path,
     DocumentObject* pathDocObj = usePath.getDocumentObject();
     assert(pathDocObj);
 
-    if (GetApplication().isFineGrainedRecomputeEnabled()) {
+    // A saved document can have a cycle between two objects, as a spreadsheet accepts a cell that
+    // closes one. Keep the expression as it was saved: dropping it here would lose it.
+    if (restoring) {
+        // no check of the dependencies between objects
+    }
+    else if (GetApplication().isFineGrainedRecomputeEnabled()) {
         // Fully mimics the else part except for taking into account input properties.
         auto inList = pathDocObj->getInListEx(true);
 

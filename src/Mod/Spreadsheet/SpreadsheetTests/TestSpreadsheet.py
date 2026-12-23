@@ -1419,6 +1419,33 @@ class SpreadsheetCases(unittest.TestCase):
         self.assertEqual(sheet.A1, Units.Quantity("-12 mm"))
         self.assertEqual(sheet.A3, -0.5)
 
+    def testRestoreExpressionOfCycle(self):
+        """An expression that a cell turned into a cycle later is not lost on reopening"""
+        sheet = self.doc.addObject("Spreadsheet::Sheet", "Spreadsheet")
+        sheet.set("A1", "10")
+        sheet.setAlias("A1", "x")
+        self.doc.recompute()
+        obj = self.doc.addObject("App::FeaturePython", "Feature")
+        obj.addProperty("App::PropertyFloat", "Driven")
+        obj.addProperty("App::PropertyFloat", "Other")
+        obj.setExpression("Driven", "Spreadsheet.x")
+        self.doc.recompute()
+        sheet.set("B1", "=Feature.Other")
+        self.doc.recompute()
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = os.path.join(temp_dir, "cycle.FCStd")
+            self.doc.saveAs(path)
+            FreeCAD.closeDocument(self.doc.Name)
+            self.doc = FreeCAD.openDocument(path)
+        sheet = self.doc.getObject("Spreadsheet")
+        obj = self.doc.getObject("Feature")
+        self.assertEqual(sheet.getContents("B1"), "=Feature.Other")
+        self.assertEqual(obj.ExpressionEngine, [("Driven", "Spreadsheet.x")])
+        # A new expression that closes a cycle is still refused
+        with self.assertRaises(RuntimeError):
+            obj.setExpression("Other", "Spreadsheet.x")
+
     def testRemoveRows(self):
         """Removing rows -- check renaming of internal cells"""
         sheet = self.doc.addObject("Spreadsheet::Sheet", "Spreadsheet")
