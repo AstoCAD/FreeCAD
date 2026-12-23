@@ -1589,6 +1589,64 @@ private Q_SLOTS:
         QCOMPARE(spy.takeFirst().at(0).toDouble(), 20.0);
     }
 
+    void test_PreferenceIsIndependentOfTheLocale()  // NOLINT
+    {
+        // https://github.com/FreeCAD/FreeCAD/issues/30509
+        const auto group = preferenceGroup();
+        {
+            tests::ScopedLocaleEnvironment german(localeConfig("de_DE"));
+            Gui::PrefQuantitySpinBox spinBox;
+            attachPreference(spinBox);
+            spinBox.setValue(12345.678);
+            spinBox.onSave();
+        }
+        for (const char* name : {"en_US", "de_DE"}) {
+            tests::ScopedLocaleEnvironment localeState(localeConfig(name));
+            Gui::PrefQuantitySpinBox spinBox;
+            attachPreference(spinBox);
+            spinBox.onRestore();
+            QCOMPARE(spinBox.value(), Base::Quantity(12345.678, "mm"));
+        }
+        group->RemoveASCII("Length");
+    }
+
+    void test_PreferenceSavedAsLocalizedText_data()  // NOLINT
+    {
+        QTest::addColumn<QString>("locale");
+        QTest::addColumn<QString>("entry");
+        QTest::addColumn<double>("expected");
+        QTest::newRow("comma read in en_US") << "en_US" << "10,000 mm" << 10.0;
+        QTest::newRow("point read in en_US") << "en_US" << "10.000 mm" << 10.0;
+        QTest::newRow("comma read in de_DE") << "de_DE" << "10,000 mm" << 10.0;
+        QTest::newRow("point read in de_DE") << "de_DE" << "10.000 mm" << 10.0;
+        QTest::newRow("other unit") << "en_US" << "1.5 cm" << 15.0;
+        QTest::newRow("wrong unit") << "en_US" << "30 deg" << 7.0;
+        QTest::newRow("no entry") << "en_US" << "" << 7.0;
+    }
+
+    void test_PreferenceSavedAsLocalizedText()  // NOLINT
+    {
+        QFETCH(QString, locale);
+        QFETCH(QString, entry);
+        QFETCH(double, expected);
+
+        const auto group = preferenceGroup();
+        group->RemoveASCII("Length");
+        if (!entry.isEmpty()) {
+            group->SetASCII("Length", entry.toUtf8().constData());
+        }
+
+        const std::string name = locale.toStdString();
+        tests::ScopedLocaleEnvironment localeState(localeConfig(name));
+        Gui::PrefQuantitySpinBox spinBox;
+        attachPreference(spinBox);
+        spinBox.setValue(7.0);
+        spinBox.onRestore();
+
+        QCOMPARE(spinBox.value(), Base::Quantity(expected, "mm"));
+        group->RemoveASCII("Length");
+    }
+
     void test_IncompatibleExpressionResultIsRejected()  // NOLINT
     {
         ScopedExpressionOwner owner;
@@ -1608,6 +1666,26 @@ private Q_SLOTS:
     }
 
 private:
+    static constexpr const char* preferencePath
+        = "User parameter:BaseApp/Preferences/Test/QuantitySpinBox";
+
+    static ParameterGrp::handle preferenceGroup()
+    {
+        return App::GetApplication().GetParameterGroupByPath(preferencePath);
+    }
+
+    static void attachPreference(Gui::PrefQuantitySpinBox& spinBox)
+    {
+        spinBox.setUnit(Base::Unit::Length);
+        spinBox.setEntryName("Length");
+        spinBox.setParamGrpPath(preferencePath);
+    }
+
+    static tests::LocaleEnvironmentConfig localeConfig(std::string_view name)
+    {
+        return {.qtLocale = name, .formattingLocale = name, .icuLocale = name, .useQtSeparators = true};
+    }
+
     /// Builds a length spin box holding the given input, entered the way the user types it.
     /// isNormalized() inspects the last input accepted by the validator, so callers have to
     /// check hasValidInput() as well, otherwise a rejected string silently leaves the

@@ -26,8 +26,11 @@
 
 
 #include <cstring>
+#include <format>
 
 #include <Base/Console.h>
+#include <Base/Exception.h>
+#include <Base/Quantity.h>
 #include <Base/Tools.h>
 #include <Base/Color.h>
 
@@ -796,9 +799,23 @@ void PrefQuantitySpinBox::restorePreferences()
         return;
     }
 
-    QString text = this->text();
-    text = QString::fromUtf8(getWindowParameter()->GetASCII(entryName(), text.toUtf8()).c_str());
-    lineEdit()->setText(text);
+    const std::string text = getWindowParameter()->GetASCII(entryName(), "");
+    if (!text.empty()) {
+        // The entry may have been written with another number format than the current one.
+        bool restored = false;
+        try {
+            const auto quantity = Base::Quantity::parse(text);
+            if (quantity.getUnit() == unit()) {
+                setValue(quantity.getValue());
+                restored = true;
+            }
+        }
+        catch (const Base::Exception&) {
+        }
+        if (!restored) {
+            lineEdit()->setText(QString::fromStdString(text));
+        }
+    }
 
     // Restore history
     auto hGrp = getWindowParameter()->GetGroup(d->getHistoryGroupName(entryName()));
@@ -813,7 +830,12 @@ void PrefQuantitySpinBox::savePreferences()
         return;
     }
 
-    getWindowParameter()->SetASCII(entryName(), text().toUtf8());
+    // Do not save text(): it depends on the number format, which the user can change.
+    const std::string unitText = value().getUnit().getString();
+    getWindowParameter()->SetASCII(
+        entryName(),
+        std::format("{}{}{}", rawValue(), unitText.empty() ? "" : " ", unitText)
+    );
 
     // Save history
     auto hGrp = getWindowParameter()->GetGroup(d->getHistoryGroupName(entryName()));
