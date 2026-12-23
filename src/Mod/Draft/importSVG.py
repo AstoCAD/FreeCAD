@@ -1518,12 +1518,24 @@ def export(exportList, filename):
 
 # function to replace use tag to it's referenced object
 def replace_use_with_reference(file_path):
+    from io import StringIO
+
     # function that replace use tag to freecad:used
-    def register_svg_namespaces(file_path):
-        # register the namespaces declared in the file
-        for _event, (prefix, uri) in ET.iterparse(file_path, events=("start-ns",)):
-            ns_prefix = "" if prefix == "svg" else prefix
-            ET.register_namespace(ns_prefix, uri)
+    def parse_svg(source):
+        # parse as xml and register the namespaces declared in the file
+        svg_uri = "http://www.w3.org/2000/svg"
+        uris = set()
+        parser = ET.iterparse(source, events=("start-ns",))
+        for _event, (prefix, uri) in parser:
+            if uri:  # empty for xmlns=""
+                ns_prefix = "" if prefix == "svg" else prefix
+                ET.register_namespace(ns_prefix, uri)
+                uris.add(uri)
+        if svg_uri in uris:
+            # The tags are recognized without prefix, also if a nested element
+            # declares another default namespace.
+            ET.register_namespace("", svg_uri)
+        return ET.ElementTree(parser.root)
 
     def used_ids(use, parent_map, expanded):
         # ids of the use tag, of its ancestors and of the elements already
@@ -1610,10 +1622,13 @@ def replace_use_with_reference(file_path):
 
     # The XML parser reads the file itself: it decodes it as its byte order
     # mark or encoding declaration says (UTF-8, UTF-16, ISO-8859-1...).
-    # register namespace before parsing
-    register_svg_namespaces(file_path)
-    # parse as xml.
-    tree = ET.parse(file_path)
+    try:
+        tree = parse_svg(file_path)
+    except (ET.ParseError, LookupError, ValueError):
+        # The declaration can be wrong, or name an encoding that the parser does
+        # not know: it is ignored when the text comes already decoded.
+        with pyopen(file_path, encoding="UTF-8") as svg_file:
+            tree = parse_svg(StringIO(svg_file.read()))
     root = tree.getroot()
 
     # create id dictionary.

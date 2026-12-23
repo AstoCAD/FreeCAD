@@ -791,6 +791,38 @@ class DraftSVGImportContentRegression(test_base.DraftTestCaseDoc):
                 self.assertEqual(len(shapes), 1)
                 self.assertAlmostEqual(shapes[0].Area, 100.0, places=6)
 
+    def _read_rectangle(self, svg):
+        """Write the text to a file as UTF-8 and check that its rectangle is imported."""
+        with tempfile.TemporaryDirectory() as temp_dir:
+            in_file = os.path.join(temp_dir, "rectangle.svg")
+            with open(in_file, "w", encoding="utf-8") as svg_file:
+                svg_file.write(svg)
+            shapes = importSVG.readShapes(in_file)
+        self.assertEqual(len(shapes), 1)
+        self.assertAlmostEqual(shapes[0].Area, 100.0, places=6)
+
+    def test_read_svg_unusable_encoding_declaration(self):
+        """A UTF-8 file is read if its declaration names a wrong or unknown encoding."""
+        body = (
+            '<svg xmlns="http://www.w3.org/2000/svg" '
+            'width="100mm" height="100mm" viewBox="0 0 100 100">'
+            '<desc>Café</desc><rect x="0" y="0" width="10" height="10"/></svg>\n'
+        )
+        for encoding in ("gb2312", "Shift_JIS", "UTF-16", "no-such-encoding"):
+            with self.subTest(encoding=encoding):
+                self._read_rectangle('<?xml version="1.0" encoding="%s"?>\n' % encoding + body)
+
+    def test_read_svg_nested_default_namespace(self):
+        """A nested element without namespace, or with another one, does not hide the rest."""
+        for uri in ("", "http://www.w3.org/1999/xhtml"):
+            with self.subTest(uri=uri):
+                self._read_rectangle(
+                    '<svg xmlns="http://www.w3.org/2000/svg" '
+                    'width="100mm" height="100mm" viewBox="0 0 100 100">'
+                    '<metadata><p xmlns="%s">x</p></metadata>'
+                    '<rect x="0" y="0" width="10" height="10"/></svg>\n' % uri
+                )
+
     def test_read_svg_text_with_entities(self):
         """A text with entities is one text object, a tspan still makes its own."""
         svg = (
