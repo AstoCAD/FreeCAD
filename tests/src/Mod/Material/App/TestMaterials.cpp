@@ -22,9 +22,11 @@
 
 #include <gtest/gtest.h>
 
+#include <QDir>
 #include <QLocale>
 #include <QMetaType>
 #include <QString>
+#include <QTemporaryDir>
 
 #include <App/Application.h>
 #include <Base/Interpreter.h>
@@ -33,6 +35,7 @@
 #include <src/App/InitApplication.h>
 
 #include <Mod/Material/App/Exceptions.h>
+#include <Mod/Material/App/Library.h>
 #include <Mod/Material/App/MaterialLibrary.h>
 #include <Mod/Material/App/MaterialManager.h>
 #include <Mod/Material/App/MaterialValue.h>
@@ -247,6 +250,35 @@ TEST_F(TestMaterial, TestValidateAppearanceModels)
         EXPECT_STREQ(e.what(),
                      "Material appearance model counts don't match (local 0, remote 1)");
     }
+}
+
+TEST_F(TestMaterial, TestLibraryNameInPath)
+{
+    QTemporaryDir directory;
+    ASSERT_TRUE(directory.isValid());
+    const Materials::Library library {QStringLiteral("User"), directory.path(), QString()};
+    const QString root = library.getDirectoryPath();
+
+    EXPECT_EQ(library.getRelativePath(QStringLiteral("/User/Folder/Card.FCMat")),
+              QStringLiteral("Folder/Card.FCMat"));
+    EXPECT_EQ(library.getRelativePath(QStringLiteral("/User")), QString());
+    EXPECT_EQ(library.getRelativePath(root + QStringLiteral("/Folder/Card.FCMat")),
+              QStringLiteral("Folder/Card.FCMat"));
+    EXPECT_EQ(QDir::cleanPath(library.getLocalPath(QStringLiteral("/User/Folder"))),
+              root + QStringLiteral("/Folder"));
+    EXPECT_TRUE(library.isRoot(QStringLiteral("/User")));
+
+    // A folder name that begins with the name of the library, as "/Users" on macOS
+    // https://github.com/FreeCAD/FreeCAD/issues/25802
+    EXPECT_EQ(library.getRelativePath(QStringLiteral("/Users/Folder/Card.FCMat")),
+              QStringLiteral("Users/Folder/Card.FCMat"));
+    EXPECT_EQ(QDir::cleanPath(library.getLocalPath(QStringLiteral("/Users/Folder"))),
+              root + QStringLiteral("/Users/Folder"));
+
+    // The same with the absolute path of a card (only paths without a drive begin with '/')
+    const Materials::Library shortName {root.mid(1, 1), directory.path(), QString()};
+    EXPECT_EQ(shortName.getRelativePath(root + QStringLiteral("/Folder/Card.FCMat")),
+              QStringLiteral("Folder/Card.FCMat"));
 }
 
 QString parseQuantity(const std::string& value)

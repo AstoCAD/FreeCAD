@@ -151,6 +151,16 @@ void Library::validate(const Library& remote) const
     }
 }
 
+QString Library::removeName(const QString& path) const
+{
+    // The name is a whole folder name: "/Users/..." is not a path in the library "User"
+    const QString prefix = QStringLiteral("/") + getName();
+    if (path == prefix || path.startsWith(prefix + QStringLiteral("/"))) {
+        return path.mid(prefix.length());
+    }
+    return path;
+}
+
 QString Library::getLocalPath(const QString& path) const
 {
     QString filePath = getDirectoryPath();
@@ -158,15 +168,7 @@ QString Library::getLocalPath(const QString& path) const
         filePath += QStringLiteral("/");
     }
 
-    QString clean = QDir::cleanPath(path);
-    QString prefix = QStringLiteral("/") + getName();
-    if (clean.startsWith(prefix)) {
-        // Remove the library name from the path
-        filePath += clean.right(clean.length() - prefix.length());
-    }
-    else {
-        filePath += clean;
-    }
+    filePath += removeName(QDir::cleanPath(path));
 
     return filePath;
 }
@@ -180,18 +182,9 @@ bool Library::isRoot(const QString& path) const
 
 QString Library::getRelativePath(const QString& path) const
 {
-    QString filePath;
-    QString clean = QDir::cleanPath(path);
-    QString prefix = QStringLiteral("/") + getName();
-    if (clean.startsWith(prefix)) {
-        // Remove the library name from the path
-        filePath = clean.right(clean.length() - prefix.length());
-    }
-    else {
-        filePath = clean;
-    }
+    QString filePath = removeName(QDir::cleanPath(path));
 
-    prefix = getDirectoryPath();
+    const QString prefix = getDirectoryPath();
     if (filePath.startsWith(prefix, caseSensitivity())) {
         // Remove the library root from the path
         filePath = filePath.right(filePath.length() - prefix.length());

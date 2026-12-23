@@ -118,6 +118,7 @@ private:
 
     QByteArray loadByteArrayFromFile(const QString& filePath) const;
     void setCaseSensitivity();
+    QString removeName(const QString& path) const;
 };
 
 class MaterialsExport LibraryObject
