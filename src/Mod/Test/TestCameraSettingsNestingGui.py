@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 """GUI regression test for restoring camera settings with deeply nested nodes."""
 
+import importlib
 import math
 import unittest
 
@@ -38,6 +39,8 @@ class TestCameraSettingsNestingGui(unittest.TestCase):
 
     def testZoomOutKeepsTheHeightFinite(self):
         # https://github.com/FreeCAD/FreeCAD/issues/29619
+        # Returning the camera node needs the loaded module
+        importlib.import_module("pivy.coin")
         self.view.setCameraType("Orthographic")
         camera = self.view.getCameraNode()
 
