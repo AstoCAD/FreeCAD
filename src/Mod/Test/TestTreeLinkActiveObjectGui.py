@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
-"""An active object reached through a link to another document is shown in the tree (issue #17904)."""
+"""Links in the tree: the active object reached through a link to another document (issue #17904),
+and editing the label of a link."""
 
 import os
 import shutil
@@ -10,7 +11,70 @@ import FreeCAD as App
 
 if App.GuiUp:
     import FreeCADGui as Gui
-    from PySide import QtCore, QtWidgets
+    from PySide import QtCore, QtGui, QtWidgets
+
+
+@unittest.skipUnless(App.GuiUp, "Requires the document tree")
+class TestTreeLinkLabelEditGui(unittest.TestCase):
+    """Editing the instance label of a link ("Wheel <1>") in the tree."""
+
+    def setUp(self):
+        params = App.ParamGet("User parameter:BaseApp/Preferences/TreeView")
+        previous = params.GetBool("LabelExpression", False)
+        params.SetBool("LabelExpression", False)
+        self.addCleanup(params.SetBool, "LabelExpression", previous)
+
+        self.doc = App.newDocument("TreeLinkLabelEdit")
+        self.addCleanup(App.closeDocument, self.doc.Name)
+        self.wheel = self.doc.addObject("App::Part", "Wheel")
+        self.link = self.doc.addObject("App::Link", "Link")
+        self.link.LinkedObject = self.wheel
+        self.doc.recompute()
+
+    @staticmethod
+    def _events(milliseconds=200):
+        loop = QtCore.QEventLoop()
+        QtCore.QTimer.singleShot(milliseconds, loop.quit)
+        loop.exec_()
+
+    def _edit(self, text=None):
+        """Edit the label in the tree and press Enter, return the text offered to edit"""
+        self._events()
+        flags = QtCore.Qt.MatchExactly | QtCore.Qt.MatchRecursive
+        for tree in Gui.getMainWindow().findChildren(QtWidgets.QTreeWidget):
+            items = tree.findItems(self.link.Label, flags, 0)
+            if tree.inherits("Gui::TreeWidget") and items:
+                break
+        else:
+            self.fail("The link is not in the tree")
+        tree.editItem(items[0], 0)
+        editor = tree.viewport().findChild(QtWidgets.QLineEdit)
+        self.assertIsNotNone(editor)
+        offered = editor.text()
+        if text is not None:
+            editor.setText(text)
+        enter = QtGui.QKeyEvent(
+            QtCore.QEvent.KeyPress, QtCore.Qt.Key_Return, QtCore.Qt.NoModifier, "\r"
+        )
+        QtWidgets.QApplication.sendEvent(editor, enter)
+        self._events()
+        return offered
+
+    def testEditsTheInstance(self):
+        self.assertEqual(self.link.Label, "Wheel <1>")
+        self.assertEqual(self._edit("left"), "1")
+        self.assertEqual(self.link.Label, "Wheel <left>")
+
+    def testUnchangedInstanceKeepsAnotherBaseName(self):
+        self.link.Label = "Left wheel <1>"
+        self.assertEqual(self._edit(), "1")
+        self.assertEqual(self.link.Label, "Left wheel <1>")
+
+    def testLinkWithoutTargetEditsTheWholeLabel(self):
+        self.link.LinkedObject = None
+        self.assertEqual(self.link.Label, "Wheel <1>")
+        self.assertEqual(self._edit(), "Wheel <1>")
+        self.assertEqual(self.link.Label, "Wheel <1>")
 
 
 @unittest.skipUnless(App.GuiUp, "Requires the document tree")

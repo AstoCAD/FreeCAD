@@ -1301,6 +1301,13 @@ class TestCore(AssemblyTestBase):
         # a relabel of the inner link alone changes no label
         inner.Label = "Inner link"
         self.assertEqual(outer.Label, "Second <2>")
+        # a name given by the user is kept when the assembly is relabeled or replaced
+        second.Label = "Renamed"
+        self.assertEqual(inner.Label, "Inner link")
+        self.assertEqual(outer.Label, "Renamed <2>")
+        inner.LinkedObject = first
+        self.assertEqual(inner.Label, "Inner link")
+        self.assertEqual(outer.Label, "First <2>")
 
     def test_delete_linked_sub_assembly(self):
         """Deleting a sub-assembly used by a rigid assembly link crashed (access violation):

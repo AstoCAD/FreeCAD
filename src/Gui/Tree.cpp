@@ -579,6 +579,23 @@ QSize TreeWidgetItemDelegate::sizeHint(const QStyleOptionViewItem& option, const
     return size;
 }
 
+namespace
+{
+/// The object a link is labelled after when its label is "Base <instance>", else null.
+/// Only the instance of such a label is edited in the tree.
+App::DocumentObject* instanceLabelTarget(App::DocumentObject* obj, std::string& instance)
+{
+    auto* prop = obj->getPropertyByName<App::PropertyLink>("LinkedObject");
+    App::DocumentObject* linked = prop ? prop->getValue() : nullptr;
+    std::string base;
+    if (!linked || linked == obj
+        || !Base::UniqueNameManager::parseLabelInstance(obj->Label.getStrValue(), base, instance)) {
+        return nullptr;
+    }
+    return linked;
+}
+}  // namespace
+
 void TreeWidgetItemDelegate::setEditorData(QWidget* editor, const QModelIndex& index) const
 {
     if (TreeParams::getLabelExpression() || (index.column() != 0)) {
@@ -591,21 +608,14 @@ void TreeWidgetItemDelegate::setEditorData(QWidget* editor, const QModelIndex& i
         auto item = static_cast<DocumentObjectItem*>(ti);
         App::DocumentObject* obj = item->object()->getObject();
 
-        // Check if Link
-        if (obj->getPropertyByName("LinkedObject")) {
-            std::string label = obj->Label.getValue();
-            std::string base, inst;
-
-            // Check pattern
-            if (Base::UniqueNameManager::parseLabelInstance(label, base, inst)) {
-                // Pattern matches: "Base <Inst>".
-                // We show only "Inst" in the editor.
-                auto* lineEdit = static_cast<DynamicQLineEdit*>(editor);
-                if (lineEdit) {
-                    lineEdit->setText(QString::fromStdString(inst));
-                }
-                return;
+        std::string inst;
+        if (instanceLabelTarget(obj, inst)) {
+            // We show only "Inst" in the editor.
+            auto* lineEdit = static_cast<DynamicQLineEdit*>(editor);
+            if (lineEdit) {
+                lineEdit->setText(QString::fromStdString(inst));
             }
+            return;
         }
 
         // Default behavior for non-links or broken patterns
@@ -647,30 +657,25 @@ void TreeWidgetItemDelegate::setModelData(
         auto item = static_cast<DocumentObjectItem*>(ti);
         App::DocumentObject* obj = item->object()->getObject();
 
-        if (auto* prop = obj->getPropertyByName<App::PropertyLink>("LinkedObject")) {
-            App::DocumentObject* linked = prop->getValue();
-
-            // Only reconstruct if we are actually linked
-            if (linked && linked != obj) {
-                std::string currentLabel = obj->Label.getValue();
-                std::string base, oldInst;
-
-                // We only reconstruct if the previous label was also in the valid pattern.
-                if (Base::UniqueNameManager::parseLabelInstance(currentLabel, base, oldInst)) {
-
-                    std::string linkedLabel = linked->Label.getValue();
-
-                    // Reconstruct: LinkedLabel <UserInput>
-                    // Use QStringLiteral for literals to avoid runtime allocation/conversion
-                    QString newLabel = QString::fromStdString(linkedLabel) + QStringLiteral(" <")
-                        + text + QStringLiteral(">");
-
-                    if (newLabel.toStdString() != currentLabel) {
-                        model->setData(index, newLabel, Qt::EditRole);
-                    }
-                    return;
-                }
+        std::string oldInst;
+        if (auto* linked = instanceLabelTarget(obj, oldInst)) {
+            // Nothing was edited: the label may have another base than the linked object
+            if (text.toStdString() == oldInst) {
+                return;
             }
+
+            std::string currentLabel = obj->Label.getValue();
+            std::string linkedLabel = linked->Label.getValue();
+
+            // Reconstruct: LinkedLabel <UserInput>
+            // Use QStringLiteral for literals to avoid runtime allocation/conversion
+            QString newLabel = QString::fromStdString(linkedLabel) + QStringLiteral(" <") + text
+                + QStringLiteral(">");
+
+            if (newLabel.toStdString() != currentLabel) {
+                model->setData(index, newLabel, Qt::EditRole);
+            }
+            return;
         }
     }
 

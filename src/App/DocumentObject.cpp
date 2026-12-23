@@ -26,6 +26,7 @@
 #include <set>
 #include <vector>
 #include <string>
+#include <utility>
 
 #include <Base/Console.h>
 #include <Base/Matrix.h>
@@ -1217,6 +1218,18 @@ void DocumentObject::onEarlyChange(const Property* prop)
     signalEarlyChanged(*this, *prop);
 }
 
+void DocumentObject::notifyParentLabelChanged(const std::string& previousLabel)
+{
+    for (auto* obj : getInListRecursive()) {
+        // An object that links to itself (directly or through a dependency loop) is in
+        // its own in-list. It is not its own parent, and notifying it would let a link
+        // relabel itself from inside this handler again and again (stack overflow).
+        if (obj != this) {
+            obj->onParentLabelChanged(this, previousLabel);
+        }
+    }
+}
+
 /// get called by the container when a Property was changed
 void DocumentObject::onChanged(const Property* prop)
 {
@@ -1250,16 +1263,7 @@ void DocumentObject::onChanged(const Property* prop)
 
     if (prop == &Label && _pDoc && oldLabel != Label.getStrValue()) {
         _pDoc->signalRelabelObject(*this);
-        oldLabel = Label.getStrValue();
-
-        for (auto* obj : getInListRecursive()) {
-            // An object that links to itself (directly or through a dependency loop) is in
-            // its own in-list. It is not its own parent, and notifying it would let a link
-            // relabel itself from inside this handler again and again (stack overflow).
-            if (obj != this) {
-                obj->onParentLabelChanged(this);
-            }
-        }
+        notifyParentLabelChanged(std::exchange(oldLabel, Label.getStrValue()));
     }
 
     bool fineGrained = GetApplication().isFineGrainedRecomputeEnabled();

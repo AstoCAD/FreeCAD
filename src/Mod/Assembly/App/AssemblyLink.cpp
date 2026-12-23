@@ -282,7 +282,17 @@ void AssemblyLink::onChanged(const App::Property* prop)
             LinkedObject.setValue(nullptr);
             throw Base::ValueError("An assembly link cannot link to an object that depends on it");
         }
-        App::Link::updateLabelUtility(this, getLinkedObject2());
+        // Keep a label given by the user
+        auto* target = getLinkedObject2();
+        const bool reopened = LinkedObject.testFlag(App::PropertyLinkBase::LinkRestoring);
+        const bool replace = (!reopened && App::Link::hasInitialLabel(this))
+            || (target && App::Link::repeatsLabel(this, target->Label.getStrValue()));
+        const std::string label = Label.getStrValue();
+        App::Link::updateLabelUtility(this, target, !replace);
+        // As in App::Link::onChanged(): the assembly links to this one follow its assembly
+        if (target && !isRestoring() && label == Label.getStrValue()) {
+            notifyParentLabelChanged(label);
+        }
     }
     App::Part::onChanged(prop);
 }
@@ -1045,14 +1055,14 @@ bool AssemblyLink::isEmpty() const
     return numberOfComponents() == 0;
 }
 
-void AssemblyLink::onParentLabelChanged(App::DocumentObject* parent)
+void AssemblyLink::onParentLabelChanged(App::DocumentObject* parent, const std::string& oldParentLabel)
 {
     auto* linked = getLinkedObject2();
     if (!linked) {
         return;
     }
     if (linked == parent) {
-        App::Link::updateLabelUtility(this, linked);
+        App::Link::updateLabelUtility(this, linked, !App::Link::repeatsLabel(this, oldParentLabel));
     }
     // An assembly link to the same assembly, like the one this link links to, was relabeled.
     // It is relabeled when it is linked to another assembly, which is then the assembly of

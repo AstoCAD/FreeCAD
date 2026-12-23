@@ -1483,8 +1483,11 @@ protected:
      * @param[in] oldStatus The old status of the property.
      */
     void onPropertyStatusChanged(const Property& prop, unsigned long oldStatus) override;
-    /// get called when a parent object had its Label updated
-    virtual void onParentLabelChanged(App::DocumentObject* /*parent*/) {};
+    /// get called when a parent object had its Label updated, with its label before that
+    virtual void onParentLabelChanged(App::DocumentObject* /*parent*/,
+                                      const std::string& /*oldParentLabel*/) {};
+    /// call onParentLabelChanged() of the objects that depend on this one
+    void notifyParentLabelChanged(const std::string& previousLabel);
 
 private:
     void moveExpressionTargetingProp(Property* prop, Property* newProp,

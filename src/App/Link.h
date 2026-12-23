@@ -1035,7 +1035,13 @@ public:
 
     bool isLinkGroup() const override;
 
-    void onParentLabelChanged(App::DocumentObject* parent) override;
+    void onParentLabelChanged(App::DocumentObject* parent, const std::string& oldParentLabel) override;
+
+    // Whether the link still has the label that Document::addObject() gave it
+    static bool hasInitialLabel(const App::DocumentObject* link);
+    // Whether the label of the link only repeats linkedLabel, the label of its linked object,
+    // maybe with a number that made it unique
+    static bool repeatsLabel(const App::DocumentObject* link, const std::string& linkedLabel);
 
     // instanceLabelOnly: rename only an instance label ("<linked label> <instance>") after
     // the linked object, keep any other label
@@ -1046,7 +1052,12 @@ public:
 
 
 protected:
+    void onBeforeChange(const Property* prop) override;
     void onChanged(const Property* prop) override;
+
+private:
+    // Set while LinkedObject changes: the label was not given by the user
+    bool replaceLabel {false};
 };
 
 using LinkPython = App::FeaturePythonT<Link>;

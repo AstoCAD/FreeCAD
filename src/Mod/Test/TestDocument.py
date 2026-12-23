@@ -1649,6 +1649,79 @@ class DocumentLinkLabelCases(unittest.TestCase):
         self.assertEqual(custom.Label, "Custom")
         second.Label = "Renamed"
         self.assertEqual(outer.Label, "Renamed <2>")
+        # The inner link keeps its custom label, the outer link still follows
+        inner.LinkedObject = first
+        self.assertEqual(inner.Label, "Inner link")
+        self.assertEqual(outer.Label, "First <2>")
+
+    def testCustomLabelKeptWhenTargetIsRelabeled(self):
+        # Only an instance label follows the label of the linked object. A name given by the
+        # user was replaced ("Left" became "Rim <1>").
+        wheel = self.Doc.addObject("App::FeatureTest", "Wheel")
+        left = self.Doc.addObject("App::Link", "Link")
+        left.setLink(wheel)
+        left.Label = "Left"
+        second = self.Doc.addObject("App::Link", "Link")
+        second.setLink(wheel)
+        second.Label = "Wheel 2"
+        instance = self.Doc.addObject("App::Link", "Link")
+        instance.setLink(wheel)
+        label = instance.Label
+        self.assertTrue(label.startswith("Wheel <"), label)
+        wheel.Label = "Rim"
+        self.assertEqual(left.Label, "Left")
+        self.assertEqual(second.Label, "Wheel 2")
+        self.assertEqual(instance.Label, label.replace("Wheel", "Rim"))
+
+    def testCustomLabelKeptWhenLinkedObjectIsSet(self):
+        # A label given before the link was linked, or linked to another object, was replaced
+        wheel = self.Doc.addObject("App::FeatureTest", "Wheel")
+        other = self.Doc.addObject("App::FeatureTest", "Other")
+        link = self.Doc.addObject("App::Link", "Link")
+        link.Label = "Left"
+        link.LinkedObject = wheel
+        self.assertEqual(link.Label, "Left")
+        link.LinkedObject = other
+        self.assertEqual(link.Label, "Left")
+
+    def testCustomLabelKeptWhenExternalDocumentIsReopened(self):
+        # Opening the document of the linked object again sets the linked object of the link
+        with tempfile.TemporaryDirectory() as directory:
+            resname = os.path.join(directory, "LinkLabelTestRes.FCStd")
+            res = FreeCAD.newDocument("LinkLabelTestRes")
+            try:
+                res.addObject("App::FeatureTest", "Wheel")
+                res.saveAs(resname)
+                self.Doc.saveAs(os.path.join(directory, "LinkLabelTest.FCStd"))
+                link = self.Doc.addObject("App::Link", "Link")
+                link.setLink(res.getObject("Wheel"))
+                link.Label = "Left"
+                named = self.Doc.addObject("App::Link", "Wheel")
+                named.setLink(res.getObject("Wheel"))
+                named.Label = "Wheel2"
+                FreeCAD.closeDocument(res.Name)
+                self.assertIsNone(link.LinkedObject)
+                res = FreeCAD.openDocument(resname)
+                self.assertEqual(link.LinkedObject, res.getObject("Wheel"))
+                self.assertEqual(link.Label, "Left")
+                self.assertEqual(named.Label, "Wheel2")
+            finally:
+                if "LinkLabelTestRes" in FreeCAD.listDocuments():
+                    FreeCAD.closeDocument("LinkLabelTestRes")
+
+    def testLabelRepeatingLinkedLabelIsReplaced(self):
+        # The commands that make links label them like the linked object, which the document
+        # makes unique ("Wheel001"). Such a label is not a name given by the user.
+        wheel = self.Doc.addObject("App::FeatureTest", "Wheel")
+        other = self.Doc.addObject("App::FeatureTest", "Other")
+        link = self.Doc.addObject("App::Link", "Link")
+        link.setLink(wheel)
+        link.Label = wheel.Label
+        wheel.Label = "Rim"
+        self.assertEqual(link.Label, "Rim <1>")
+        link.Label = wheel.Label
+        link.LinkedObject = other
+        self.assertEqual(link.Label, "Other <1>")
 
     def testCopyOnChangeLinkLabelNamesSource(self):
         # A copy-on-change link that made its private copy links to that copy, which is

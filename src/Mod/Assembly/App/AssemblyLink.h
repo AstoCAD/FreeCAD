@@ -67,7 +67,7 @@ public:
     App::DocumentObject* getLinkedObject2(bool recurse = true) const;
 
     void onDocumentRestored()override;
-    void onParentLabelChanged(App::DocumentObject* parent) override;
+    void onParentLabelChanged(App::DocumentObject* parent, const std::string& oldParentLabel) override;
 
     bool isRigid() const;
 

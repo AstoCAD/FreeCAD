@@ -21,6 +21,7 @@
 
 #include <limits>
 #include <set>
+#include <utility>
 
 #include <boost/algorithm/string/predicate.hpp>
 #include <boost/range.hpp>
@@ -2794,21 +2795,74 @@ App::DocumentObject* getLabelTarget(const App::Link& link)
 }
 }  // namespace
 
+void Link::onBeforeChange(const Property* prop)
+{
+    if (prop == &LinkedObject && !isRestoring()) {
+        // getLinkedObject() returns the link itself when it has no linked object
+        auto target = getLabelTarget(*this);
+        // A link whose document is opened again was linked before: its label is not the initial one
+        const bool reopened = LinkedObject.testFlag(App::PropertyLinkBase::LinkRestoring);
+        replaceLabel = (!target || target == this)
+            ? !reopened && hasInitialLabel(this)
+            : repeatsLabel(this, target->Label.getStrValue());
+    }
+    inherited::onBeforeChange(prop);
+}
+
 void Link::onChanged(const Property* prop)
 {
+    if (prop != &LinkedObject) {
+        inherited::onChanged(prop);
+        return;
+    }
+    // Taken first, as the link extension may change LinkedObject again
+    bool replace = std::exchange(replaceLabel, false);
     inherited::onChanged(prop);
     // After the link extension has handled the change, which makes the new linked object the
     // copy-on-change source unless it is the link's own copy
-    if (prop == &LinkedObject && !isRestoring()) {
-        updateLabelUtility(this, getLabelTarget(*this));
+    if (!isRestoring()) {
+        auto target = getLabelTarget(*this);
+        replace = replace || (target && repeatsLabel(this, target->Label.getStrValue()));
+        const std::string label = Label.getStrValue();
+        updateLabelUtility(this, target, !replace);
+        // The links to this link have a new object at the end of their chain too. They are
+        // notified when this link is relabeled, but not when it keeps its label.
+        if (target && target != this && label == Label.getStrValue()) {
+            notifyParentLabelChanged(label);
+        }
     }
 }
 
-void Link::onParentLabelChanged(App::DocumentObject* parent)
+bool Link::hasInitialLabel(const App::DocumentObject* link)
+{
+    return link->isAttachedToDocument()
+        && link->getDocument()->haveSameBaseName(link->getNameInDocument(), link->Label.getStrValue());
+}
+
+bool Link::repeatsLabel(const App::DocumentObject* link, const std::string& linkedLabel)
+{
+    const std::string& label = link->Label.getStrValue();
+    if (label.empty() || label == linkedLabel) {
+        return true;
+    }
+    if (!link->isAttachedToDocument()) {
+        return false;
+    }
+    // Document::makeUniqueLabel() adds at least three digits. Fewer are a name of the user, like
+    // "Bolt 2" for a link to "Bolt 1".
+    const auto* doc = link->getDocument();
+    const auto [prefix, suffix, digits, number] = doc->decomposeLabel(label);
+    const auto [linkedPrefix, linkedSuffix, linkedDigits, linkedNumber] = doc->decomposeLabel(
+        linkedLabel
+    );
+    return digits >= 3 && prefix == linkedPrefix && suffix == linkedSuffix;
+}
+
+void Link::onParentLabelChanged(App::DocumentObject* parent, const std::string& oldParentLabel)
 {
     auto target = getLabelTarget(*this);
     if (target == parent) {
-        updateLabelUtility(this, target);
+        updateLabelUtility(this, target, !repeatsLabel(this, oldParentLabel));
     }
     // A link to the same object, like a link between this link and its linked object
     // (this -> parent -> ... -> target), was relabeled. A link is relabeled when it is linked
@@ -2964,7 +3018,7 @@ void Link::updateLabelUtility(App::DocumentObject* link,
         }
     }
     else if (!instanceLabelOnly) {
-        // Pattern broken or new link: generate fresh label
+        // New link, or its label only repeats the one of the linked object: generate fresh label
         link->Label.setValue(link->getDocument()->makeUniqueLinkLabel(targetLabel));
     }
 }
