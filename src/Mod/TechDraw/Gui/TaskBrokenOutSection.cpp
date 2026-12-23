@@ -16,6 +16,7 @@
 #include <QPainterPath>
 #include <QPainterPathStroker>
 #include <QPen>
+#include <QPointer>
 #include <QPushButton>
 #include <QPolygonF>
 #include <QTimer>
@@ -177,6 +178,7 @@ public:
         if (!viewPage || !m_task) {
             return;
         }
+        dropDeletedBase();
         if (m_mode == Mode::FindView) {
             QGIViewPart* hovered = findView(event->pos());
             if (hovered != m_baseItem) {
@@ -208,6 +210,7 @@ public:
 
     void mousePressEvent(QMouseEvent* event) override
     {
+        dropDeletedBase();
         if (event->button() != Qt::LeftButton || !m_baseItem || !m_base) {
             return;
         }
@@ -279,8 +282,7 @@ public:
                 }
             }
             else if (m_mode == Mode::FindView) {
-                QTimer::singleShot(0, Gui::getMainWindow(),
-                                   []() { Gui::Control().closeDialog(); });
+                QTimer::singleShot(0, Gui::getMainWindow(), []() { Gui::Control().reject(); });
             }
             event->accept();
             return;
@@ -299,6 +301,7 @@ public:
 
     void keyPressEvent(QKeyEvent* event) override
     {
+        dropDeletedBase();
         if ((event->key() == Qt::Key_Delete || event->key() == Qt::Key_Backspace)
             && m_mode == Mode::Adjust && m_selectedIndex >= 0
             && m_points.size() > 3) {
@@ -314,8 +317,7 @@ public:
                 resetDrawing();
             }
             else {
-                QTimer::singleShot(0, Gui::getMainWindow(),
-                                   []() { Gui::Control().closeDialog(); });
+                QTimer::singleShot(0, Gui::getMainWindow(), []() { Gui::Control().reject(); });
             }
             event->accept();
         }
@@ -459,7 +461,7 @@ private:
 
     void makeGraphics()
     {
-        if (m_outline || !viewPage || !viewPage->getScene()) {
+        if (m_outline || !m_baseItem || !viewPage || !viewPage->getScene()) {
             return;
         }
         QPen pen(QColor(35, 95, 210), 2.0, Qt::SolidLine,
@@ -511,7 +513,10 @@ private:
 
     void clearGraphics()
     {
-        delete m_outline;
+        // the outline is a child of the base item: it is gone if that was deleted
+        if (m_baseItem) {
+            delete m_outline;
+        }
         m_outline = nullptr;
         for (auto* handle : m_handles) {
             delete handle;
@@ -565,6 +570,7 @@ private:
 
     void updateDepth(double depth)
     {
+        dropDeletedBase();
         if (!m_section) {
             return;
         }
@@ -595,6 +601,7 @@ private:
 
     void resetOutline()
     {
+        dropDeletedBase();
         if (m_section && m_editingExisting) {
             m_section->Outline.setValues(std::vector<Base::Vector3d>{});
             m_points.clear();
@@ -621,8 +628,23 @@ private:
         }
     }
 
+    //! forget the base view if its graphics item was deleted: the view was deleted, or
+    //! removed from the page, while the task is open (it allows document changes)
+    void dropDeletedBase()
+    {
+        // nothing depends on the base before the first point is placed
+        if (m_baseItem || !m_base || m_mode == Mode::FindView) {
+            return;
+        }
+        m_section = nullptr;
+        m_editingExisting = false;
+        m_task->setOutlineComplete(false);
+        resetDrawing();
+    }
+
     TaskBrokenOutSection* m_task{nullptr};
-    QGIViewPart* m_baseItem{nullptr};
+    // a QGIView is a QObject: the pointer is cleared when the scene deletes the item
+    QPointer<QGIViewPart> m_baseItem;
     DrawViewPart* m_base{nullptr};
     DrawViewBrokenOutSection* m_section{nullptr};
     QGraphicsPathItem* m_outline{nullptr};
@@ -680,6 +702,8 @@ TaskDlgBrokenOutSection::TaskDlgBrokenOutSection(DrawPage* page, QGVPage* graphi
         m_widget->windowTitle(), true, nullptr);
     m_taskBox->groupLayout()->addWidget(m_widget);
     Content.push_back(m_taskBox);
+    // Undo ends the open transaction and can remove the section or its view.
+    setAutoCloseOnTransactionChange(true);
 }
 
 TaskDlgBrokenOutSection::TaskDlgBrokenOutSection(
@@ -763,6 +787,17 @@ bool TaskDlgBrokenOutSection::reject()
         m_base->requestPaint();
     }
     return true;
+}
+
+void TaskDlgBrokenOutSection::autoClosedOnTransactionChange()
+{
+    // Undo has ended this task's transaction and rolled it back: only the view is left to update.
+    m_transactionOpen = false;
+    App::Document* document = m_base ? m_base->getDocument()
+                                     : (m_page ? m_page->getDocument() : nullptr);
+    if (document) {
+        document->recompute();
+    }
 }
 
 #include <Mod/TechDraw/Gui/moc_TaskBrokenOutSection.cpp>

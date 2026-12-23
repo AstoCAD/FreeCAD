@@ -211,6 +211,38 @@ class DrawSectionResetCancelGuiTest(unittest.TestCase):
         self._assert_cancelled()
         self.assertAlmostEqual(detail.Radius.Value, 3)
 
+    def test_escape_cancels_broken_out_section_edit(self):
+        section = self.doc.addObject("TechDraw::DrawViewBrokenOutSection", "BrokenOutSection")
+        section.Outline = [
+            App.Vector(2, 2, 0),
+            App.Vector(8, 2, 0),
+            App.Vector(8, 8, 0),
+            App.Vector(2, 8, 0),
+        ]
+        section.Depth = 4
+        uncut = len(self.base.getVisibleEdges())
+        self.base.BrokenOutSections = [section]
+        self.doc.recompute()
+        self.assertTrue(
+            self._wait(lambda: len(self.base.getVisibleEdges()) > uncut), "The view was not cut"
+        )
+        self._edit(section)
+        section.Suppressed = True
+        self.doc.recompute()
+        self.assertTrue(
+            self._wait(lambda: len(self.base.getVisibleEdges()) == uncut),
+            "The view was not restored",
+        )
+
+        self._press_escape_on_page()
+
+        self._assert_cancelled()
+        self.assertFalse(section.Suppressed)
+        self.assertTrue(
+            self._wait(lambda: len(self.base.getVisibleEdges()) > uncut),
+            "The view must show the section again",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

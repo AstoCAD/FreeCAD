@@ -275,6 +275,38 @@ class DrawTaskUndoGuiTest(unittest.TestCase):
     def test_deleted_view_under_detail_tool(self):
         self._delete_hovered_view("TechDraw_DetailView")
 
+    def test_undo_closes_broken_out_section_edit_task(self):
+        base = self._base_view()
+        self.doc.openTransaction("Create broken-out section")
+        section = self.doc.addObject("TechDraw::DrawViewBrokenOutSection", "BrokenOut")
+        section.Outline = [
+            App.Vector(2, 2, 0),
+            App.Vector(8, 2, 0),
+            App.Vector(8, 8, 0),
+            App.Vector(2, 8, 0),
+        ]
+        section.Depth = 4
+        base.BrokenOutSections = [section]
+        self.doc.commitTransaction()
+        self.doc.recompute()
+        self._pump(1000)
+        Gui.ActiveDocument.setEdit(section.Name, 0)
+        self.assertTrue(self._wait(Gui.Control.activeDialog), "The edit task did not open")
+        self._pump(300)
+
+        # Undo ends the task's transaction: Cancel could no longer revert later changes.
+        Gui.runCommand("Std_Undo")
+        self._pump(300)
+
+        self.assertFalse(Gui.Control.activeDialog(), "The task must close on undo")
+        self.assertFalse(self.doc.HasPendingTransaction)
+
+    def test_undo_removes_view_under_broken_out_section_tool(self):
+        self._undo_hovered_view("TechDraw_BrokenOutSectionView")
+
+    def test_deleted_view_under_broken_out_section_tool(self):
+        self._delete_hovered_view("TechDraw_BrokenOutSectionView")
+
 
 if __name__ == "__main__":
     unittest.main()

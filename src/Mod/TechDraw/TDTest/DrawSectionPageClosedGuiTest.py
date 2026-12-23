@@ -166,6 +166,18 @@ class DrawSectionPageClosedGuiTest(unittest.TestCase):
         detail.Radius = 3
         self._cancel_after_closing_page_tab(detail)
 
+    def test_cancel_broken_out_section_after_closing_page_tab(self):
+        section = self.doc.addObject("TechDraw::DrawViewBrokenOutSection", "BrokenOutSection")
+        section.Outline = [
+            App.Vector(2, 2, 0),
+            App.Vector(8, 2, 0),
+            App.Vector(8, 8, 0),
+            App.Vector(2, 8, 0),
+        ]
+        section.Depth = 4
+        self.base.BrokenOutSections = [section]
+        self._cancel_after_closing_page_tab(section)
+
 
 if __name__ == "__main__":
     unittest.main()

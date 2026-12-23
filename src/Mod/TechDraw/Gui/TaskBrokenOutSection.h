@@ -7,6 +7,7 @@
 #pragma once
 
 #include <QDialogButtonBox>
+#include <QPointer>
 #include <QWidget>
 
 #include <memory>
@@ -67,6 +68,7 @@ public:
     void open() override;
     bool accept() override;
     bool reject() override;
+    void autoClosedOnTransactionChange() override;
     void modifyStandardButtons(QDialogButtonBox* buttonBox) override;
     QDialogButtonBox::StandardButtons getStandardButtons() const override
     {
@@ -79,7 +81,8 @@ private:
     TechDraw::DrawPage* m_page{nullptr};
     TechDraw::DrawViewBrokenOutSection* m_section{nullptr};
     TechDraw::DrawViewPart* m_base{nullptr};
-    QGVPage* m_graphicsView{nullptr};
+    // the page view is deleted when its tab is closed, the task can stay open
+    QPointer<QGVPage> m_graphicsView;
     TaskBrokenOutSection* m_widget{nullptr};
     Gui::TaskView::TaskBox* m_taskBox{nullptr};
     bool m_transactionOpen{false};
