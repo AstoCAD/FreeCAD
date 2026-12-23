@@ -842,7 +842,8 @@ public:
                     if (mode == OverlayManager::OverlayMode::DisableAll) {
                         toggleOverlay(dock, ToggleMode::Unset);
                     }
-                    else {
+                    else if (dock->toggleViewAction()->isChecked()) {
+                        // a closed panel stays closed: adding it to an overlay would show it
                         toggleOverlay(dock, ToggleMode::Set);
                     }
                 }

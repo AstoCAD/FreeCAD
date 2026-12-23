@@ -210,6 +210,26 @@ class TestDockParameterVisibilityGui(unittest.TestCase):
             self.assertEqual(self._parameter("Boolean", "Std_PythonView"), (True, False))
         self._document_state_unchanged()
 
+    def test_overlay_for_all_panels_keeps_closed_panels_closed(self):
+        # https://github.com/FreeCAD/FreeCAD/issues/22683
+        if any(dock.parent() != self.window for dock in self.all_docks):
+            self.skipTest("Panels are already in an overlay in this GUI session")
+        self.addCleanup(self.window.restoreState, self.window.saveState())
+        self._via_action(self.python, True)
+        self.assertFalse(self.report.isVisible())
+
+        Gui.runCommand("Std_DockOverlayAll")
+        self._pump(300)
+        self.assertNotEqual(self.python.parent(), self.window)
+        self.assertEqual(self.report.parent(), self.window)
+        self.assertFalse(self.report.isVisible())
+
+        Gui.runCommand("Std_DockOverlayAll")
+        self._pump(300)
+        self.assertEqual(self.python.parent(), self.window)
+        self.assertFalse(self.report.isVisible())
+        self.assertFalse(self.report.toggleViewAction().isChecked())
+
     def test_nonbool_cursor_margin_change_preserves_visibility_control(self):
         self._via_action(self.python, True)
         # A normal QWidget hide does not trigger the toggle action's persistence
