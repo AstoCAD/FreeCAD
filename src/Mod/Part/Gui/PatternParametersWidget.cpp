@@ -37,6 +37,7 @@
 #include <App/PropertyUnits.h>
 #include <Base/Parameter.h>
 #include <Base/Rotation.h>
+#include <Base/StringUtils.h>
 #include <Base/Tools.h>
 #include <Gui/ComboLinks.h>
 #include <Gui/QuantitySpinBox.h>
@@ -562,14 +563,13 @@ unsigned PatternParametersWidget::getOccurrences() const
 std::string PatternParametersWidget::getSpacingPatternsAsString() const
 {
     // Build the Python list string for SpacingPattern
-    std::stringstream ss;
-    ss << "[";
+    std::string list = "[";
     const auto& spacingValues = m_spacingPatternProp->getValues();
     for (size_t i = 0; i < spacingValues.size(); ++i) {
-        ss << (i > 0 ? ", " : "") << spacingValues[i];
+        list += (i > 0 ? ", " : "") + Base::StringUtils::formatDouble(spacingValues[i]);
     }
-    ss << "]";
-    return ss.str();
+    list += "]";
+    return list;
 }
 
 void PatternParametersWidget::applyQuantitySpinboxes() const

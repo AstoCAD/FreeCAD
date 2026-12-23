@@ -166,3 +166,24 @@ class TestTransformedModeGui(unittest.TestCase):
         items[0].setCheckState(QtCore.Qt.Checked)
         self.pump()
         self.assertEqual(pattern.Originals, [self.box, other])
+
+    def spacingPattern(self, spacings):
+        pattern = self.body.newObject("PartDesign::LinearPattern", "LinearPattern")
+        pattern.Originals = [self.box]
+        x_axis = [f for f in self.body.Origin.OriginFeatures if f.Role == "X_Axis"][0]
+        pattern.Direction = (x_axis, [""])
+        pattern.Mode = "Spacing"
+        pattern.Offset = spacings[0]
+        pattern.SpacingPattern = spacings
+        pattern.Occurrences = len(spacings) + 1
+        self.doc.recompute()
+        self.gui_doc.setEdit(pattern.Name)
+        self.pump()
+        return pattern
+
+    def testAcceptKeepsAllDigitsOfTheSpacings(self):
+        # OK wrote the list with 6 significant digits
+        pattern = self.spacingPattern([123.45678, 0.1234567])
+        Gui.Control.activeTaskDialog().accept()
+        self.pump()
+        self.assertEqual(pattern.SpacingPattern, [123.45678, 0.1234567])
