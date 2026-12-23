@@ -1459,6 +1459,12 @@ public:
         : Gui::ExpLineEdit(parent, expressionOnly)
     {}
 
+    void resizeEvent(QResizeEvent* event) override
+    {
+        Gui::ExpLineEdit::resizeEvent(event);
+        setReadOnly(true);
+    }
+
     bool apply(const std::string& propName) override
     {
         // NOLINTNEXTLINE
@@ -1486,6 +1492,15 @@ public:
         }
 
         return false;
+    }
+
+protected:
+    void onChange() override
+    {
+        // The base class makes the text editable when there is no expression, but text typed
+        // here is never applied: the components have their own rows.
+        Gui::ExpLineEdit::onChange();
+        setReadOnly(true);
     }
 };
 }  // namespace Gui::PropertyEditor

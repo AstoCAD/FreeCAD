@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
+#include <QApplication>
 #include <QDebug>
 #include <QLineEdit>
+#include <QResizeEvent>
 #include <QtTest/QTest>
 
 #include <App/Application.h>
@@ -51,6 +53,18 @@ public:
     TestPropertyUnitItem()
         : PropertyUnitItem()
     {}
+};
+
+class TestPropertyVectorItem final: public Gui::PropertyEditor::PropertyVectorItem
+{
+public:
+    TestPropertyVectorItem() = default;
+};
+
+class TestPropertyVectorDistanceItem final: public Gui::PropertyEditor::PropertyVectorDistanceItem
+{
+public:
+    TestPropertyVectorDistanceItem() = default;
 };
 
 class testPropertyItem: public QObject
@@ -196,6 +210,44 @@ private Q_SLOTS:
         QVERIFY(spinBox->hasValidInput());
 
         close();
+    }
+
+    /*
+     * The text of a whole vector is only shown, what is typed there cannot be applied.
+     * See https://github.com/FreeCAD/FreeCAD/issues/30841.
+     */
+    void test_vectorEditorStaysReadOnly()  // NOLINT
+    {
+        std::string docName = App::GetApplication().getUniqueDocumentName("test");
+        App::Document* doc = App::GetApplication().newDocument(docName.c_str(), "testUser");
+        App::DocumentObject* obj = doc->addObject("App::VarSet", "VarSet");
+
+        const auto isEditable = [](Gui::PropertyEditor::PropertyItem& vectorItem,
+                                   const App::Property* prop) {
+            vectorItem.bind(*prop);
+            QWidget parent;
+            auto* lineEdit = qobject_cast<QLineEdit*>(vectorItem.createEditor(&parent, [] {}));
+            if (!lineEdit) {
+                return true;
+            }
+            const bool afterBind = !lineEdit->isReadOnly();
+            QResizeEvent resize(QSize(200, 20), QSize(100, 20));
+            QApplication::sendEvent(lineEdit, &resize);
+            return afterBind || !lineEdit->isReadOnly();
+        };
+
+        TestPropertyVectorItem vectorItem;
+        const bool vectorEditable
+            = isEditable(vectorItem, obj->addDynamicProperty("App::PropertyVector", "Vector"));
+        TestPropertyVectorDistanceItem distanceItem;
+        const bool distanceEditable = isEditable(
+            distanceItem,
+            obj->addDynamicProperty("App::PropertyVectorDistance", "Distance")
+        );
+        App::GetApplication().closeDocument(docName.c_str());
+
+        QVERIFY(!vectorEditable);
+        QVERIFY(!distanceEditable);
     }
 
 private:

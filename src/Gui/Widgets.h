@@ -622,8 +622,10 @@ public:
 private Q_SLOTS:
     void finishFormulaDialog();
     void openFormulaDialog();
-    void onChange() override;
     void stashExpression();
+
+protected Q_SLOTS:
+    void onChange() override;
 
 private:
     bool isValueTouched() const;
