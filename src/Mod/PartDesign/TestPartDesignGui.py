@@ -321,6 +321,20 @@ class PartDesignGuiTestCases(unittest.TestCase):
         return [tuple(path.getTail().getField("translation").getValue().getValue())
                 for path in search.getPaths()]
 
+    def visiblePanelWidget(self, kind, name):
+        """The task panel can appear a moment after the edit has started (task overlay)."""
+        found = []
+        for _ in range(60):
+            found = [widget for widget in Gui.getMainWindow().findChildren(kind, name)
+                     if widget.isVisible()]
+            if found:
+                break
+            loop = QtCore.QEventLoop()
+            QtCore.QTimer.singleShot(50, loop.quit)
+            loop.exec_()
+        self.assertEqual(len(found), 1, name)
+        return found[0]
+
     def checkDressUpGizmoRecovery(self, initially_valid, enabled):
         Gui.activateWorkbench("PartDesignWorkbench")
         preferences = App.ParamGet("User parameter:BaseApp/Preferences/Gui/Gizmos")
@@ -351,10 +365,7 @@ class PartDesignGuiTestCases(unittest.TestCase):
                         switch = switches[0] if enabled else None
                         if switch is not None:
                             self.assertEqual(bool(switch.getField("on").getValue()), initially_valid)
-                        editors = [widget for widget in Gui.getMainWindow().findChildren(
-                            QtGui.QAbstractSpinBox, editor_name) if widget.isVisible()]
-                        self.assertEqual(len(editors), 1)
-                        editor = editors[0]
+                        editor = self.visiblePanelWidget(QtGui.QAbstractSpinBox, editor_name)
 
                         def change_size(size):
                             self.assertTrue(editor.setProperty("rawValue", size))
@@ -447,17 +458,13 @@ class PartDesignGuiTestCases(unittest.TestCase):
                         switch = switches[0]
                         self.assertFalse(switch.getField("on").getValue())
                         if changed == "type":
-                            combos = [widget for widget in Gui.getMainWindow().findChildren(
-                                QtGui.QComboBox, "chamferType") if widget.isVisible()]
-                            self.assertEqual(len(combos), 1)
-                            combos[0].setCurrentIndex(0)  # Equal distance: Size2 is not used.
+                            combo = self.visiblePanelWidget(QtGui.QComboBox, "chamferType")
+                            combo.setCurrentIndex(0)  # Equal distance: Size2 is not used.
                         else:
                             name = "chamferAngle" if changed == "angle" else "chamferSize2"
-                            editors = [widget for widget in Gui.getMainWindow().findChildren(
-                                QtGui.QAbstractSpinBox, name) if widget.isVisible()]
-                            self.assertEqual(len(editors), 1)
+                            editor = self.visiblePanelWidget(QtGui.QAbstractSpinBox, name)
                             value = 45 if changed == "angle" else 0.2
-                            self.assertTrue(editors[0].setProperty("rawValue", value))
+                            self.assertTrue(editor.setProperty("rawValue", value))
                         Gui.updateGui()
                         self.assertTrue(feature.isValid(), feature.State)
                         self.assertTrue(feature.Shape.isValid())
@@ -510,10 +517,8 @@ class PartDesignGuiTestCases(unittest.TestCase):
                         self.assertEqual(len(switches), 1)
                         switch = switches[0]
                         self.assertFalse(switch.getField("on").getValue())
-                        boxes = [widget for widget in Gui.getMainWindow().findChildren(
-                            QtGui.QCheckBox, "checkBoxUseAllEdges") if widget.isVisible()]
-                        self.assertEqual(len(boxes), 1)
-                        boxes[0].setChecked(False)
+                        check_box = self.visiblePanelWidget(QtGui.QCheckBox, "checkBoxUseAllEdges")
+                        check_box.setChecked(False)
                         Gui.updateGui()
                         self.assertFalse(feature.UseAllEdges)
                         self.assertTrue(feature.isValid(), feature.State)
