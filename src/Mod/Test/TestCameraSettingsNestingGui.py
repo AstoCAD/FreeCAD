@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 """GUI regression test for restoring camera settings with deeply nested nodes."""
 
+import math
 import unittest
 
 import FreeCAD as App
@@ -34,3 +35,24 @@ class TestCameraSettingsNestingGui(unittest.TestCase):
         self.assertIn("{", settings)
         self.view.setCamera(settings)
         self.assertTrue(self.view.getCameraOrientation().isSame(orientation, 1e-7))
+
+    def testZoomOutKeepsTheHeightFinite(self):
+        # https://github.com/FreeCAD/FreeCAD/issues/29619
+        self.view.setCameraType("Orthographic")
+        camera = self.view.getCameraNode()
+
+        camera.height = 100.0
+        self.view.zoomOut()
+        self.assertGreater(camera.height.getValue(), 100.0)
+
+        camera.height = 1e18
+        for _ in range(1000):
+            self.view.zoomOut()
+        height = camera.height.getValue()
+        self.assertTrue(math.isfinite(height))
+        self.assertGreater(height, 1e18)
+        self.assertLess(height, 1e20)
+
+        # it is still possible to go back
+        self.view.zoomIn()
+        self.assertLess(camera.height.getValue(), height)

@@ -999,8 +999,13 @@ void NavigationStyle::zoom(SoCamera* cam, float diffvalue)
         // or decrease the field-of-view values of the camera instead, to
         // "shrink" the projection size of the model / scene.
 
+        // As for the perspective camera below, do not zoom out to a size where the calculations
+        // with the view volume give Inf or NaN values.
         auto oc = static_cast<SoOrthographicCamera*>(cam);
-        oc->height = oc->height.getValue() * multiplicator;
+        const float newHeight = oc->height.getValue() * multiplicator;
+        if (multiplicator <= 1.0F || newHeight <= std::sqrt(std::numeric_limits<float>::max())) {
+            oc->height = newHeight;
+        }
     }
     else {
         // FrustumCamera can be found in the SmallChange CVS module (it's
