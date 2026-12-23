@@ -756,6 +756,7 @@ endif(BUILD_FEM_VTK_PYTHON)
 
 SET(FemGuiTests_SRCS
     femtest/gui/__init__.py
+    femtest/gui/test_mesh_node_values.py
     femtest/gui/test_open.py
 )
 
