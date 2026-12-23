@@ -32,6 +32,7 @@ class DrawWeldSymbolOnePointLeaderGuiTest(unittest.TestCase):
         import TechDraw  # noqa: F401
         import TechDrawGui  # noqa: F401
 
+        self._delete_closed_views()  # page tabs of earlier tests
         workbench = Gui.activeWorkbench()
         self.previous_workbench = workbench.name() if workbench else None
         self.previous_document = App.ActiveDocument.Name if App.ActiveDocument else None
@@ -79,10 +80,18 @@ class DrawWeldSymbolOnePointLeaderGuiTest(unittest.TestCase):
             Gui.activateWorkbench(self.previous_workbench)
 
     @staticmethod
-    def _pump(milliseconds=50):
+    def _delete_closed_views():
+        # The tests run inside FreeCAD's event loop. A nested loop skips the deleteLater()
+        # calls made outside it, so a closed page tab would live on until the test run ends.
+        QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.DeferredDelete)
+
+    @classmethod
+    def _pump(cls, milliseconds=50):
+        cls._delete_closed_views()
         loop = QtCore.QEventLoop()
         QtCore.QTimer.singleShot(milliseconds, loop.quit)
         loop.exec_()
+        cls._delete_closed_views()
 
     def _wait(self, predicate, seconds=20):
         deadline = time.monotonic() + seconds
@@ -100,8 +109,10 @@ class DrawWeldSymbolOnePointLeaderGuiTest(unittest.TestCase):
             if view.objectName() != "PageView" or view.scene() is None:
                 continue
             for item in view.scene().items():
-                if isinstance(item, QtWidgets.QGraphicsTextItem) and item.toPlainText() == TAIL:
-                    result.append(item)
+                # PySide only knows FreeCAD's text items by their QObject side
+                text = item.toGraphicsObject()
+                if isinstance(text, QtWidgets.QGraphicsTextItem) and text.toPlainText() == TAIL:
+                    result.append(text)
         return result
 
     def test_tail_text_is_horizontal_on_one_point_leader(self):
