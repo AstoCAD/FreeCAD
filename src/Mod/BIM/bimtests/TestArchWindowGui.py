@@ -20,7 +20,11 @@
 #                                                                              #
 ################################################################################
 
+import os
+import tempfile
+
 import FreeCAD as App
+import FreeCADGui as Gui
 import Arch
 import ArchSectionPlane
 import ArchVRM
@@ -110,3 +114,33 @@ class TestArchWindowGui(TestArchBaseGui.TestArchBaseGui):
         self.assertNotEqual(frame[:3], glass[:3])
         svg = ArchSectionPlane.getSVG(section, renderMode="Solid")
         self.assertIn("fill:" + ArchVRM.Renderer().getFill(glass), svg)
+
+    def test_library_preset_without_window(self):
+        """Tests if a library file that holds no window ends the command normally"""
+        import __main__
+        from bimcommands.BimWindow import Arch_Window
+
+        path = os.path.join(tempfile.mkdtemp(), "no_window.FCStd").replace("\\", "/")
+        library = App.newDocument("NoWindowLibrary")
+        library.addObject("Part::Box", "Box")
+        library.recompute()
+        library.saveAs(path)
+        App.closeDocument(library.Name)
+        App.setActiveDocument(self.document.Name)
+
+        # The commands run in __main__: a "win" of an earlier test must not hide the problem
+        vars(__main__).pop("win", None)
+        Gui.Selection.clearSelection()
+        cmd = Arch_Window()
+        cmd.Activated()
+        try:
+            cmd.librarypresets = [["No window", path]]
+            cmd.Preset = len(cmd.BasePresets)
+            Gui.draftToolBar.pointcallback(App.Vector(0, 0, 0), True, False)
+        finally:
+            if Gui.draftToolBar.cancel:
+                Gui.draftToolBar.escape()
+            App.activeDraftCommand = None
+
+        self.assertEqual([o.TypeId for o in self.document.Objects], ["Part::Box"])
+        self.assertFalse(self.document.HasPendingTransaction)

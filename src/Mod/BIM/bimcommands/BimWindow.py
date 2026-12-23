@@ -201,6 +201,7 @@ class Arch_Window:
         from draftutils.messages import _wrn
 
         SketchArch = False
+        window_made = True  # False if a library file did not give a window to work on
 
         self.wp._restore()
         FreeCAD.activeDraftCommand = None
@@ -251,6 +252,7 @@ class Arch_Window:
 
         if self.Preset >= len(self.BasePresets):
             # library object
+            window_made = False
             col = self.doc.Objects
             path = self.librarypresets[self.Preset - len(self.BasePresets)][1]
             FreeCADGui.doCommand("FreeCADGui.ActiveDocument.mergeProject(" + repr(path) + ")")
@@ -267,6 +269,7 @@ class Arch_Window:
                         self.Include = False
                         break
                     FreeCADGui.doCommand("win = FreeCAD.ActiveDocument.getObject('" + o.Name + "')")
+                    window_made = True
                     FreeCADGui.doCommand("win.Base.Placement = pl")
                     # Historically, this normal was deduced by the orientation of the Base Sketch and hardcoded in the Normal property.
                     # Now with the new AutoNormalReversed property/flag, set True as default, the auto Normal previously in opposite direction to is now consistent with that previously hardcoded.
@@ -356,7 +359,8 @@ class Arch_Window:
             if SketchArch:
                 ArchSketchObject.attachToHost(w, target=host, pl=wPl)
 
-        FreeCADGui.doCommand("Draft.autogroup(win)")
+        if window_made:
+            FreeCADGui.doCommand("Draft.autogroup(win)")
         self.doc.commitTransaction()
         self.doc.recompute()
         # gui_utils.end_all_events()  # Causes a crash on Linux.
