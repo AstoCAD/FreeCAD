@@ -117,9 +117,8 @@ class TestRemoveAxesAlignment(unittest.TestCase):
         self.assertEqual([c.Value for c in constraints], [5, 20, 10, 7])
         self._assertSolvedWithoutMoving(geometry)
 
-    def testRectangleStaysRectangular(self):
-        # Regression from upstream #27451: the horizontal and vertical references lost the
-        # Perpendicular constraint that keeps their angle.
+    def _addRectangle(self):
+        # The constraints 4 to 7 are Horizontal, Horizontal, Vertical, Vertical.
         points = [(0, 0), (10, 0), (10, 5), (0, 5)]
         for i in range(4):
             self._addLine(points[i], points[(i + 1) % 4])
@@ -130,6 +129,11 @@ class TestRemoveAxesAlignment(unittest.TestCase):
         self.sketch.addConstraint(Sketcher.Constraint("Vertical", 1))
         self.sketch.addConstraint(Sketcher.Constraint("Vertical", 3))
         self.assertEqual(self.sketch.solve(), 0)
+
+    def testRectangleStaysRectangular(self):
+        # Regression from upstream #27451: the horizontal and vertical references lost the
+        # Perpendicular constraint that keeps their angle.
+        self._addRectangle()
 
         self.sketch.removeAxesAlignment([0, 1, 2, 3])
 
@@ -146,6 +150,30 @@ class TestRemoveAxesAlignment(unittest.TestCase):
         edges = [g.EndPoint - g.StartPoint for g in self.sketch.Geometry]
         for i in range(4):
             self.assertAlmostEqual(edges[i].dot(edges[(i + 1) % 4]), 0.0, places=6)
+
+    def testHiddenConstraintsStayHidden(self):
+        # FreeCAD#34004. The first Horizontal and the first Vertical become the Perpendicular,
+        # which is hidden only if both were.
+        for hidden, expected in (
+            ([], [False, False, False]),
+            ([4, 5, 6, 7], [True, True, True]),
+            ([4, 7], [False, True, False]),
+        ):
+            with self.subTest(hidden=hidden):
+                self.sketch = self.doc.addObject("Sketcher::SketchObject", "Hidden")
+                self._addRectangle()
+                for index in hidden:
+                    self.sketch.setVisibility(index, False)
+                    self.sketch.setVirtualSpace(index, True)
+
+                self.sketch.removeAxesAlignment([0, 1, 2, 3])
+
+                created = self.sketch.Constraints[4:]
+                self.assertEqual(
+                    [c.Type for c in created], ["Parallel", "Parallel", "Perpendicular"]
+                )
+                self.assertEqual(['IsVisible="0"' in c.Content for c in created], expected)
+                self.assertEqual([c.InVirtualSpace for c in created], expected)
 
 
 if __name__ == "__main__":

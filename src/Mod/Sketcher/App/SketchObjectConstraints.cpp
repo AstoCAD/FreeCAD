@@ -1981,11 +1981,11 @@ int SketchObject::removeAxesAlignment(const std::vector<int>& geoIdList)
 
     bool changed = false;
 
-    // Track reference geometry for converting multiple H/V constraints into Parallel constraints.
-    // Maps ConstraintType (H or V) -> Geometry ID.
-    std::map<Sketcher::ConstraintType, int> referenceGeoIds = {
-        {Sketcher::Horizontal, GeoEnum::GeoUndef},
-        {Sketcher::Vertical,   GeoEnum::GeoUndef}
+    // Track the reference for converting multiple H/V constraints into Parallel constraints.
+    // Maps ConstraintType (H or V) -> removed constraint.
+    std::map<Sketcher::ConstraintType, const Constraint*> references = {
+        {Sketcher::Horizontal, nullptr},
+        {Sketcher::Vertical,   nullptr}
     };
 
     // Whether a DistanceX/DistanceY can become a Distance with the same value without moving the
@@ -2043,16 +2043,18 @@ int SketchObject::removeAxesAlignment(const std::vector<int>& geoIdList)
 
                 // The first H/V constraint found acts as the "reference" and is effectively removed.
                 // Subsequent H/V constraints are converted to be 'Parallel' to that first reference.
-                if (referenceGeoIds[constr->Type] == GeoEnum::GeoUndef) {
-                    referenceGeoIds[constr->Type] = constr->First;
+                if (!references[constr->Type]) {
+                    references[constr->Type] = constr;
                     // We do NOT add the constraint to newConstraints, effectively deleting it.
                 }
                 else {
                     // Convert to Parallel
                     Constraint* newConstr = new Constraint();
                     newConstr->Type = Sketcher::Parallel;
-                    newConstr->First = referenceGeoIds[constr->Type];
+                    newConstr->First = references[constr->Type]->First;
                     newConstr->Second = constr->First;
+                    newConstr->isVisible = constr->isVisible;
+                    newConstr->isInVirtualSpace = constr->isInVirtualSpace;
                     newConstraints.push_back(newConstr);
                 }
             }
@@ -2128,12 +2130,16 @@ int SketchObject::removeAxesAlignment(const std::vector<int>& geoIdList)
 
     // Keep the removed horizontal and vertical references at a right angle, or a rectangle
     // would become a parallelogram.
-    if (referenceGeoIds[Sketcher::Horizontal] != GeoEnum::GeoUndef
-        && referenceGeoIds[Sketcher::Vertical] != GeoEnum::GeoUndef) {
+    const Constraint* horizontal = references[Sketcher::Horizontal];
+    const Constraint* vertical = references[Sketcher::Vertical];
+    if (horizontal && vertical) {
         Constraint* newConstr = new Constraint();
         newConstr->Type = Sketcher::Perpendicular;
-        newConstr->First = referenceGeoIds[Sketcher::Horizontal];
-        newConstr->Second = referenceGeoIds[Sketcher::Vertical];
+        newConstr->First = horizontal->First;
+        newConstr->Second = vertical->First;
+        // It replaces both references: hide it only if both were hidden.
+        newConstr->isVisible = horizontal->isVisible || vertical->isVisible;
+        newConstr->isInVirtualSpace = horizontal->isInVirtualSpace && vertical->isInVirtualSpace;
         newConstraints.push_back(newConstr);
     }
 
