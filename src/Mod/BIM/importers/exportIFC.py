@@ -605,6 +605,7 @@ def export(exportList, filename, colors=None, preferences=None):
             group = Arch.pruneIncluded(group, strict=True, silent=True)
             if preferences.get("EXCLUDE_HIDDEN", False):
                 group = _remove_hidden_objects(group, exportList)
+            group = _add_export_components(group)
             assemblyElements.extend(subobj.Name for subobj in group)
             # the content of an App::Part was not collected above: export it too
             objectslist.extend([o for o in group if o not in collected and o not in objectslist])

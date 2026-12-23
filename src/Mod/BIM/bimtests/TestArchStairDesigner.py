@@ -5570,6 +5570,28 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
             storeys = [r.RelatingStructure.Name for r in product.ContainedInStructure]
             self.assertEqual(storeys, [lower.Label], ifc_class)
 
+    def test_ifc_railing_is_exported_from_an_app_part(self):
+        try:
+            import ifcopenshell
+        except ImportError:
+            self.skipTest("IfcOpenShell is not installed")
+        from importers import exportIFC
+
+        stair = make_stair(floor_height=600.0, flight_length=1000.0, steps=4)
+        get_flights(stair)[0].LeftHandrailEnabled = True
+        container = self.document.addObject("App::Part", "Container")
+        container.addObject(stair)
+        self.document.recompute()
+        with tempfile.TemporaryDirectory() as directory:
+            filename = os.path.join(directory, "app_part.ifc")
+            exportIFC.export([container], filename)
+            model = ifcopenshell.open(filename)
+        for ifc_class in ("IfcStair", "IfcRailing"):
+            (product,) = model.by_type(ifc_class)
+            owners = [r.RelatingObject.Name for r in product.Decomposes]
+            self.assertEqual(owners, [container.Label], ifc_class)
+            self.assertEqual(len(product.ContainedInStructure), 0, ifc_class)
+
     def test_component_group_icons_are_available(self):
         import_module("Arch_rc")
         from PySide import QtCore
