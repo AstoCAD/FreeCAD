@@ -569,8 +569,16 @@ class GenericSheetCutting(PostProcessor):
             for item in sublist:
                 if getattr(item, "Path", None):
                     new_commands = []
+                    position = {}  # Last commanded value of each axis but Z
                     for cmd in item.Path.Commands:
                         new_cmd = cmd
+                        target = {
+                            axis: CompValue(value)
+                            for axis, value in cmd.Parameters.items()
+                            if axis in "XYABCUVW" and cmd.Name in Constants.GCODE_MOVE_ALL
+                        }
+                        moved = any(position.get(axis) != value for axis, value in target.items())
+                        position.update(target)
                         # Remove Z parameter from all movement commands
                         if (
                             cmd.Name in Constants.GCODE_MOVE + Constants.GCODE_MOVE_RAPID
@@ -580,6 +588,14 @@ class GenericSheetCutting(PostProcessor):
                             new_params = dict(cmd.Parameters)
                             del new_params["Z"]
                             if set(new_params).issubset({"F"}):  # skip empty and only F parameters
+                                continue
+                            # A plunge may repeat X and Y. Without Z it goes nowhere, and
+                            # controllers reject its feed rate if that is zero.
+                            if (
+                                cmd.Name in Constants.GCODE_MOVE_STRAIGHT
+                                and not moved
+                                and new_params.get("F") == 0
+                            ):
                                 continue
                             new_cmd = Path.Command(cmd.Name, new_params)
                         new_commands.append(new_cmd)

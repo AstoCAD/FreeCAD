@@ -778,6 +778,32 @@ class TestGenericSheetCutting(PathTestUtils.PathTestBase):
             m3_cmd.Parameters["S"], 1000.0, msg="M3 S parameter should be unchanged"
         )
 
+    def test_strip_z_drops_plunge_without_feed(self):
+        """A plunge that repeats X and Y leaves no G1 with a zero feed behind (issue 33582)."""
+        self.profile_op.Path = Path.Path(
+            [
+                Path.Command("G0", {"X": 0.0, "Y": -2.5}),
+                Path.Command("G0", {"Z": 3.0}),
+                Path.Command("G1", {"X": -3.5e-15, "Y": -2.5, "Z": -1.0, "F": 0}),
+                Path.Command("G1", {"X": 20.0, "Y": -2.5, "Z": -1.0, "F": 1000}),
+                Path.Command("G1", {"X": 20.0, "Y": -2.5, "Z": -2.0, "F": 500}),
+                Path.Command("G1", {"X": 30.0, "Y": -2.5, "Z": -2.0, "F": 0}),
+                Path.Command("G2", {"X": 30.0, "Y": -2.5, "Z": -2.0, "I": 5.0, "F": 0}),
+            ]
+        )
+        self._set_postprocessor_properties(STRIP_Z=True)
+        self.post._strip_z_parameterts([("section", [self.profile_op])])
+        self.assertEqual(
+            [(cmd.Name, cmd.x, cmd.Parameters.get("F")) for cmd in self.profile_op.Path.Commands],
+            [
+                ("G0", 0.0, None),
+                ("G1", 20.0, 1000.0),
+                ("G1", 20.0, 500.0),  # a feed that later moves may rely on
+                ("G1", 30.0, 0.0),  # moves, so it is not dropped
+                ("G2", 30.0, 0.0),  # full circle
+            ],
+        )
+
     def test12_reset_cutter_state_active_torch_and_clearance_move(self):
         """
         Test that _reset_cutter_state() extinguishes an active torch and
