@@ -184,6 +184,17 @@ void QGIViewSection::basePositionChanged()
     updatePlacementConnector();
 }
 
+void QGIViewSection::restoreLockedPosition(const QGIView* baseItem)
+{
+    auto* section =
+        dynamic_cast<TechDraw::DrawViewSection*>(getViewObject());
+    if (m_followingBasePosition && section
+        && section->getBaseDVP() == baseItem->getViewObject()) {
+        updatePositionFromFeatureXY();
+        m_followingBasePosition = false;
+    }
+}
+
 void QGIViewSection::basePositionChangeFinished()
 {
     if (m_followingBasePosition) {
@@ -206,7 +217,7 @@ void QGIViewSection::dragFinished()
                 section->Y.getValue(), Rez::appX(-pos().y()), 0.001));
     App::Document* document = section ? section->getDocument() : nullptr;
     const bool ownTransaction = positionChanged && document
-        && document->getTransactionID(true) == 0;
+        && document->getBookedTransactionID() == App::NullTransaction;
     if (ownTransaction) {
         document->openTransaction("Drag section view");
     }

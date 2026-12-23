@@ -50,6 +50,10 @@ public:
     enum {Type = UserType::QGIViewSection};
     int type() const override { return Type; }
 
+    /// Go back to the stored position if the section followed this item, which was not moved by
+    /// the user.
+    void restoreLockedPosition(const QGIView* baseItem);
+
 protected:
     void drawSectionFace();
     QVariant itemChange(GraphicsItemChange change,

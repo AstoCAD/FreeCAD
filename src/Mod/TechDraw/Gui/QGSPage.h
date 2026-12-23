@@ -122,6 +122,7 @@ public:
 
     void addItemToScene(QGIView* item);
     void addItemToParent(QGIView* item, QGIView* parent);
+    void restoreLockedSections(const QGIView* baseItem);
 
     std::vector<QGIView*> getViews() const;
     std::vector<QGISketch*> getSketches() const;

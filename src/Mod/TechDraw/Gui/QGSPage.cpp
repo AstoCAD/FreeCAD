@@ -508,6 +508,7 @@ bool QGSPage::attachView(App::DocumentObject* obj)
 
     if (qview) {
         qview->updatePositionFromFeatureXY();
+        restoreLockedSections(qview);
     }
 
     return (qview != nullptr);
@@ -602,10 +603,26 @@ void QGSPage::addItemToParent(QGIView* item, QGIView* parent)
     //
     QPointF itemPosition {item->getViewObject()->X.getValue(),  // millimetres on page
                           -item->getViewObject()->Y.getValue()};
+    const bool joins = item->group() != parent;
     parent->addToGroup(item);
     item->setPos(Rez::guiX(itemPosition));
 
     item->setZValue(ZVALUE::DIMENSION);
+
+    if (joins) {
+        restoreLockedSections(item);
+    }
+}
+
+//! the graphics item of a view was made or put into a group, which can shift it without a move
+//! by the user: sections that followed go back to their stored position.
+void QGSPage::restoreLockedSections(const QGIView* baseItem)
+{
+    for (auto* view : getViews()) {
+        if (auto* section = dynamic_cast<QGIViewSection*>(view)) {
+            section->restoreLockedPosition(baseItem);
+        }
+    }
 }
 
 QGIView* QGSPage::addViewPart(TechDraw::DrawViewPart* partFeat)
