@@ -429,12 +429,38 @@ void QGIFace::buildPixHatch()
     clipper.translate(offset);
     painter2.setClipPath(clipper);
 
+    // turn the tiles about the center of the face, as buildSvgHatch() does. The turned field needs
+    // more tiles to reach the corners of the face.
+    const bool isRotated = m_hatchRotation != 0.0;
+    int extraWide = 0;
+    int extraHigh = 0;
+    if (isRotated) {
+        painter2.translate(fieldCenter);
+        painter2.rotate(m_hatchRotation);
+        painter2.translate(-fieldCenter);
+        const double faceRadius = std::hypot(faceWidth, faceHeight) / 2.0;
+        extraWide = std::max(0, int(ceil((faceRadius - overlayWidth / 2.0) / wTile)));
+        extraHigh = std::max(0, int(ceil((faceRadius - overlayHeight / 2.0) / hTile)));
+    }
+    const QTransform tileTransform = painter2.transform();
+    const QRectF faceRect = clipper.boundingRect();
+
     long int tileCount = 0;
-    for (int iw = 0; iw < int(tilesWide); iw++) {
-        for (int ih = 0; ih < int(tilesHigh); ih++) {
-            painter2.drawPixmap(QRectF(iw * wTile, ih * hTile, wTile, hTile),   //target rect
-                               tilePixmap,
-                               QRectF(0, 0, wTile, hTile));  //source rect
+    for (int iw = -extraWide; iw < int(tilesWide) + extraWide; iw++) {
+        for (int ih = -extraHigh; ih < int(tilesHigh) + extraHigh; ih++) {
+            const QRectF tileRect(iw * wTile, ih * hTile, wTile, hTile);
+            if (isRotated) {
+                if (!tileTransform.mapRect(tileRect).intersects(faceRect)) {
+                    continue;
+                }
+                // a turned pixmap breaks up thin lines, so draw the svg itself
+                m_sharedRender->render(&painter2, tileRect);
+            }
+            else {
+                painter2.drawPixmap(tileRect,   //target rect
+                                    tilePixmap,
+                                    QRectF(0, 0, wTile, hTile));  //source rect
+            }
             tileCount++;
             if (tileCount > m_maxTile) {
                 Base::Console().warning("Pixmap tile count exceeded: {}\n",tileCount);
@@ -450,11 +476,7 @@ void QGIFace::buildPixHatch()
     QPixmap fieldPixmap(overlayWidth, overlayHeight);
     fieldPixmap = QPixmap::fromImage(tileField);
 
-    // TODO: figure out how to rotate the pixmap without it looking terrible - far worse than the unrotated pixmap.  svg hatch exported to svg will not be shown rotated
-    // QTransform xFormPixmap;
-    // xFormPixmap.rotate(m_hatchRotation);
-    // xFormPixmap.translate(getHatchOffset().x, getHatchOffset().y);
-    // m_imageSvgHatchArea->load(fieldPixmap.transformed(xFormPixmap));
+    // TODO: the hatch offset is not applied here
 
     QPixmap nothing;
     m_imageSvgHatchArea->setPixmap(nothing);

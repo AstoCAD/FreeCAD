@@ -188,6 +188,84 @@ class DrawHatchTest(unittest.TestCase):
                 message for message in messages if "Incorrect use of TexturePattern" in message
             ])
 
+    def testRotatedSvgHatchIsExportedRotated(self):
+        """https://github.com/FreeCAD/FreeCAD/issues/29989"""
+        if not FreeCAD.GuiUp:
+            self.skipTest("Exporting a page requires the GUI")
+        import base64
+        import tempfile
+        import time
+        import xml.etree.ElementTree as ET
+        from pathlib import Path
+        import FreeCADGui
+        import TechDrawGui
+        from PySide import QtCore, QtGui
+
+        def process_events(milliseconds=100):
+            loop = QtCore.QEventLoop()
+            QtCore.QTimer.singleShot(milliseconds, loop.quit)
+            loop.exec_()
+
+        self.view.Direction = FreeCAD.Vector(0, 0, 1)
+        self.view.ScaleType = "Custom"
+        self.view.Scale = 2
+        self.view.X = 50
+        self.view.Y = 50
+        FreeCAD.ActiveDocument.recompute()
+        deadline = time.monotonic() + 10
+        while not self.view.getVisibleEdges() and time.monotonic() < deadline:
+            process_events()
+        self.assertTrue(self.view.getVisibleEdges())
+        FreeCADGui.activeDocument().getObject(self.page.Name).show()
+        process_events()
+
+        def line_direction(svg_path):
+            """The direction in which the dark pixels of the hatch image follow each other"""
+            images = []
+            for element in ET.parse(svg_path).getroot().iter():
+                href = element.get("{http://www.w3.org/1999/xlink}href", element.get("href", ""))
+                if element.tag.rsplit("}", 1)[-1] == "image" and ";base64," in href:
+                    images.append(QtGui.QImage.fromData(base64.b64decode(href.split(",", 1)[1])))
+            self.assertEqual(len(images), 1)
+            image = images[0]
+            left, top = image.width() // 2 - 40, image.height() // 2 - 40
+            dark = {
+                (x, y)
+                for x in range(80)
+                for y in range(80)
+                if image.pixelColor(left + x, top + y).alpha() > 200
+                and image.pixelColor(left + x, top + y).lightness() < 100
+            }
+            self.assertTrue(dark)
+            across = sum((x + 1, y) in dark for x, y in dark)
+            down = sum((x, y + 1) in dark for x, y in dark)
+            return "horizontal" if across > down else "vertical"
+
+        with tempfile.TemporaryDirectory() as directory:
+            pattern = Path(directory) / "lines.svg"
+            lines = "".join(
+                f'<path d="M 0,{y} L 64,{y}" stroke="#000000" stroke-width="2"/>'
+                for y in range(8, 64, 16)
+            )
+            pattern.write_text(
+                '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" '
+                f'viewBox="0 0 64 64">{lines}</svg>'
+            )
+            hatch = FreeCAD.ActiveDocument.addObject("TechDraw::DrawHatch", "SvgHatch")
+            hatch.Source = (self.view, ["Face0"])
+            hatch.HatchPattern = str(pattern)
+            hatch.ViewObject.HatchScale = 1.0
+            hatch.ViewObject.HatchColor = (0.0, 0.0, 0.0)
+            FreeCAD.ActiveDocument.recompute()
+            for rotation, expected in ((0.0, "horizontal"), (90.0, "vertical")):
+                hatch.ViewObject.HatchRotation = rotation
+                self.view.requestPaint()
+                process_events(300)
+                svg_path = Path(directory) / f"hatch_{int(rotation)}.svg"
+                TechDrawGui.exportPageAsSvg(self.page, str(svg_path))
+                process_events()
+                self.assertEqual(line_direction(svg_path), expected, rotation)
+
 
 if __name__ == "__main__":
     unittest.main()
