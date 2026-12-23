@@ -1864,6 +1864,8 @@ std::string PropertyLinkBase::tryImportSubName(const App::DocumentObject* obj,
         sub = dot + 1;
     }
     if (sub != subname.c_str()) {
+        // keep what follows the last renamed object, e.g. the element name
+        ss << sub;
         return ss.str();
     }
     return {};
@@ -4524,6 +4526,10 @@ PropertyXLink::CopyOnImportExternal(const std::map<std::string, std::string>& na
     auto linked = tryImport(owner->getDocument(), _pcLink, nameMap);
     if (subs.empty() && linked == _pcLink) {
         return nullptr;
+    }
+    if (subs.empty()) {
+        // no object is renamed inside the paths, e.g. a link to an element of the object itself
+        subs = _SubList;
     }
 
     std::unique_ptr<PropertyXLink> p(new PropertyXLink);

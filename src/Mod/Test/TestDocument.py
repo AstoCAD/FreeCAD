@@ -5886,6 +5886,41 @@ class DocumentPathCases(unittest.TestCase):
         self.assertFalse((other / "Loaded.FCStd").exists())
 
 
+class DocumentImportLinksCases(unittest.TestCase):
+    def testImportedLinkKeepsElementName(self):
+        # The path of a link was cut after the last object that was imported: a link to
+        # Part.Child.Face1 linked the whole imported child
+        with tempfile.TemporaryDirectory() as directory:
+            docs = []
+            try:
+                for name in ("ImportLinksSource", "ImportLinksOwner"):
+                    doc = FreeCAD.newDocument(name)
+                    docs.append(doc.Name)
+                    part = doc.addObject("App::Part", "Part")
+                    part.addObject(doc.addObject("App::FeaturePython", "Child"))
+                    doc.addObject("App::FeaturePython", "Alone")
+                    doc.saveAs(os.path.join(directory, name + ".FCStd"))
+                source = FreeCAD.getDocument(docs[0])
+                owner = FreeCAD.getDocument(docs[1])
+                links = {}
+                for sub in ("Child.Face1", "Child."):
+                    links[sub] = owner.addObject("App::Link", "Link")
+                    links[sub].setLink(source.Part, sub)
+                alone = owner.addObject("App::Link", "Link")
+                alone.setLink(source.Alone, "Face1")
+                owner.importLinks()
+                self.assertEqual(alone.LinkedObject, (owner.Alone001, "Face1"))
+                for sub, link in links.items():
+                    with self.subTest(sub=sub):
+                        linked, path = link.LinkedObject
+                        self.assertEqual(linked.Document, owner)
+                        self.assertNotEqual(linked, owner.Part)
+                        self.assertEqual(path, sub.replace("Child", "Child001"))
+            finally:
+                for name in reversed(docs):
+                    FreeCAD.closeDocument(name)
+
+
 class DocumentXLinkStampCases(unittest.TestCase):
     """External links must notice a linked document saved after them."""
 
