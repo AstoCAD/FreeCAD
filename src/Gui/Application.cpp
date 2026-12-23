@@ -1972,7 +1972,9 @@ bool Application::activateWorkbench(const char* name)
         // now get the newly activated workbench
         Workbench* newWb = WorkbenchManager::instance()->active();
         if (newWb) {
-            if (!Instance->d->startingUp) {
+            // While quitting, closing the documents activates the tabs that are left and with them
+            // their workbench (SaveWBbyTab): that is not the last one the user chose.
+            if (!Instance->d->startingUp && !Instance->d->isClosing) {
                 std::string nameWb = newWb->name();
                 App::GetApplication()
                     .GetParameterGroupByPath("User parameter:BaseApp/Preferences/General")
