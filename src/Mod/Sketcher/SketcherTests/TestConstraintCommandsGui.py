@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 # SPDX-FileNotice: Part of the FreeCAD project.
 
+import math
+
 import FreeCAD as App
 import Part
 import Sketcher
@@ -380,6 +382,27 @@ class TestConstraintCommandsGui(SketcherGuiTestCase):
                     self.assertEqual(self.viewport.cursor().shape(), QtCore.Qt.ArrowCursor)
         finally:
             notifications.SetBool("NonIntrusiveNotificationsEnabled", saved)
+
+    def test_angle_label_distance_follows_the_zoom(self):
+        # https://github.com/FreeCAD/FreeCAD/issues/31319
+        corner = App.Vector(-500, -500, 0)
+        first = self.sketch.addGeometry(
+            Part.LineSegment(corner, corner + App.Vector(1000, 0, 0)), False
+        )
+        second = self.sketch.addGeometry(
+            Part.LineSegment(corner, corner + App.Vector(0, 1000, 0)), False
+        )
+        self.doc.recompute()
+        self.view.fitAll()
+        self.flush_gui(150)
+        distance = self.sketch.addConstraint(Sketcher.Constraint("Distance", first, 1000.0))
+        angle = self.sketch.addConstraint(
+            Sketcher.Constraint("Angle", first, 1, second, 1, math.pi / 2)
+        )
+        self.assertGreater(self.sketch.getLabelDistance(angle), 20)
+        self.assertAlmostEqual(
+            self.sketch.getLabelDistance(angle), self.sketch.getLabelDistance(distance), places=3
+        )
 
     def test_switching_continuous_commands_preserves_sketch(self):
         for name in (

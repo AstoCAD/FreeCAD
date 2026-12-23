@@ -4183,7 +4183,8 @@ void ViewProviderSketch::slotConstraintAdded(Sketcher::Constraint* constraint)
     }
 
     // Auto-scale label distance for dimensional constraints
-    if (constraint->Type == Distance || constraint->Type == DistanceX || constraint->Type == DistanceY) {
+    if (constraint->Type == Distance || constraint->Type == DistanceX || constraint->Type == DistanceY
+        || constraint->Type == Angle) {
         // If label distance is default (10.0), scale it based on view.
         // We use a small epsilon for float comparison.
         if (std::abs(constraint->LabelDistance - 10.f) < 1e-5) {
