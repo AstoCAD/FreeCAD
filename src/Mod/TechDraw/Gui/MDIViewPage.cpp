@@ -161,6 +161,11 @@ MDIViewPage::MDIViewPage(ViewProviderPage* pageVp, Gui::Document* doc, QWidget* 
 MDIViewPage::~MDIViewPage()
 {
     connectDeletedObject.disconnect();
+    // The scene outlives this view. A tool that is destroyed with the page widget, after this
+    // destructor, can still change the selection of the scene.
+    if (m_scene) {
+        QObject::disconnect(m_scene, nullptr, this, nullptr);
+    }
 }
 
 void MDIViewPage::setScene(QGSPage* scene, QGVPage* viewWidget)
@@ -329,6 +334,8 @@ bool MDIViewPage::onMsg(const char* pMsg)
 
 bool MDIViewPage::onHasMsg(const char* pMsg) const
 {
+    // there is no document any more when the view waits for its deletion
+    const auto* doc = getAppDocument();
     if (strcmp("ViewFit", pMsg) == 0) {
         return true;
     }
@@ -338,10 +345,10 @@ bool MDIViewPage::onHasMsg(const char* pMsg) const
     else if (strcmp("CanPan",pMsg) == 0) {
         return true;
     }
-    else if (strcmp("Redo", pMsg) == 0 && getAppDocument()->getAvailableRedos() > 0) {
+    else if (strcmp("Redo", pMsg) == 0 && doc && doc->getAvailableRedos() > 0) {
         return true;
     }
-    else if (strcmp("Undo", pMsg) == 0 && getAppDocument()->getAvailableUndos() > 0) {
+    else if (strcmp("Undo", pMsg) == 0 && doc && doc->getAvailableUndos() > 0) {
         return true;
     }
     else if (strcmp("Print", pMsg) == 0) {

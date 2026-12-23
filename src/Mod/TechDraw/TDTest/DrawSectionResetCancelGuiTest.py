@@ -33,6 +33,7 @@ class DrawSectionResetCancelGuiTest(unittest.TestCase):
         import TechDraw  # noqa: F401
         import TechDrawGui  # noqa: F401
 
+        self._delete_closed_views()  # page tabs of earlier tests
         workbench = Gui.activeWorkbench()
         self.previous_workbench = workbench.name() if workbench else None
         self.previous_document = App.ActiveDocument.Name if App.ActiveDocument else None
@@ -78,10 +79,18 @@ class DrawSectionResetCancelGuiTest(unittest.TestCase):
             Gui.activateWorkbench(self.previous_workbench)
 
     @staticmethod
-    def _pump(milliseconds=50):
+    def _delete_closed_views():
+        # The tests run inside FreeCAD's event loop. A nested loop skips the deleteLater()
+        # calls made outside it, so a closed page tab would live on until the test run ends.
+        QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.DeferredDelete)
+
+    @classmethod
+    def _pump(cls, milliseconds=50):
+        cls._delete_closed_views()
         loop = QtCore.QEventLoop()
         QtCore.QTimer.singleShot(milliseconds, loop.quit)
         loop.exec_()
+        cls._delete_closed_views()
 
     def _wait(self, predicate, seconds=20):
         deadline = time.monotonic() + seconds
@@ -209,7 +218,7 @@ class DrawSectionResetCancelGuiTest(unittest.TestCase):
         self._press_escape_on_page()
 
         self._assert_cancelled()
-        self.assertAlmostEqual(detail.Radius.Value, 3)
+        self.assertAlmostEqual(detail.Radius, 3)
 
     def test_escape_cancels_broken_out_section_edit(self):
         section = self.doc.addObject("TechDraw::DrawViewBrokenOutSection", "BrokenOutSection")

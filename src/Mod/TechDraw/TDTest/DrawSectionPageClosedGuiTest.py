@@ -31,6 +31,7 @@ class DrawSectionPageClosedGuiTest(unittest.TestCase):
         import TechDraw  # noqa: F401
         import TechDrawGui  # noqa: F401
 
+        self._delete_closed_views()  # page tabs of earlier tests
         workbench = Gui.activeWorkbench()
         self.previous_workbench = workbench.name() if workbench else None
         self.previous_document = App.ActiveDocument.Name if App.ActiveDocument else None
@@ -77,10 +78,18 @@ class DrawSectionPageClosedGuiTest(unittest.TestCase):
             Gui.activateWorkbench(self.previous_workbench)
 
     @staticmethod
-    def _pump(milliseconds=50):
+    def _delete_closed_views():
+        # The tests run inside FreeCAD's event loop. A nested loop skips the deleteLater()
+        # calls made outside it, so a closed page tab would live on until the test run ends.
+        QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.DeferredDelete)
+
+    @classmethod
+    def _pump(cls, milliseconds=50):
+        cls._delete_closed_views()
         loop = QtCore.QEventLoop()
         QtCore.QTimer.singleShot(milliseconds, loop.quit)
         loop.exec_()
+        cls._delete_closed_views()
 
     def _wait(self, predicate, seconds=20):
         deadline = time.monotonic() + seconds
