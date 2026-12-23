@@ -3945,6 +3945,29 @@ class SpreadsheetCases(unittest.TestCase):
         # Restore the original fine-grained recompute preference
         ParamGroup.SetBool("FineGrainedRecompute", fineGrainedPref)
 
+    def testDependencyGraphQuotesNames(self):
+        """The dependency graph of a configuration table was not valid for Graphviz: the cell
+        range "A2:|" that its list depends on was written without quotes (issue #34873)."""
+        params = FreeCAD.ParamGet("User parameter:BaseApp/Preferences/General")
+        self.addCleanup(
+            params.SetBool, "FineGrainedRecompute", params.GetBool("FineGrainedRecompute", True)
+        )
+        params.SetBool("FineGrainedRecompute", True)
+
+        sheet = self.doc.addObject("Spreadsheet::Sheet", "Sheet")
+        sheet.set("A2", "Item1")
+        sheet.set("A3", "Item2")
+        body = self.doc.addObject("App::FeaturePython", "Body")
+        body.Label = 'a "b" \\'
+        body.addProperty("App::PropertyEnumeration", "Configuration")
+        body.setExpression("Configuration.Enum", "Sheet.cells[<<A2:|>>]")
+        self.doc.recompute()
+
+        lines = [line.strip() for line in self.doc.exportGraphviz().splitlines()]
+        self.assertIn('"Sheet_A2:|" [label="A2:|"];', lines)
+        self.assertIn('"Body_ExpressionEngine" -> "Sheet_A2:|";', lines)
+        self.assertIn(r'label = "Body (a \"b\" \\)";', lines)
+
 
 #############################################################################################
 class SpreadsheetEditing(unittest.TestCase):

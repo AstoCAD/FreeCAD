@@ -21,6 +21,7 @@
 
 
 #include <algorithm>
+#include <iomanip>
 #include <random>
 
 // GCC reports boost::detail::write_graphviz_subgraph's edge iterators as
@@ -101,11 +102,17 @@ static PropType getPropType(DocumentObject* obj, const std::string& propName)
     return PropType::PROP_REGULAR;
 }
 
-static void exportProp(const char* objName, const char* propName, PropType propType, std::ostream& out)
+// Spreadsheet ranges ("A3:|") and labels are only valid in the DOT language as quoted strings
+static void exportProp(
+    const std::string& objName,
+    const std::string& propName,
+    PropType propType,
+    std::ostream& out
+)
 {
     const char* color = propType == PropType::PROP_INPUT ? ", color=blue, fontcolor=blue" : "";
-    out << "    " << objName << "_" << propName <<
-        " [label=\"" << propName << "\"" << color << "];\n";
+    out << "    " << std::quoted(objName + "_" + propName) << " [label=" << std::quoted(propName)
+        << color << "];\n";
 }
 
 static std::map<std::string, PropType> getSubGraphNodes(DocumentObject* obj)
@@ -133,15 +140,15 @@ static void exportSubGraphNodes(DocumentObject* obj, std::ostream& out)
     const char* name = obj->getNameInDocument();
     std::map<std::string, PropType> nodes = getSubGraphNodes(obj);
     for (const auto& [propName, propType] : nodes) {
-        exportProp(name, propName.c_str(), propType, out);
+        exportProp(name, propName, propType, out);
     }
 }
 
 static void exportSubGraph(DocumentObject* obj, std::ostream& out)
 {
-    const char* name = obj->getNameInDocument();
+    const std::string name = obj->getNameInDocument();
     out << "  subgraph cluster_" << name << " {\n";
-    out << "    label = \"" << name << " (" << obj->Label.getValue() << ")\";\n";
+    out << "    label = " << std::quoted(name + " (" + obj->Label.getStrValue() + ")") << ";\n";
     out << "    style=dashed;\n\n";
 
     exportSubGraphNodes(obj, out);
@@ -150,7 +157,7 @@ static void exportSubGraph(DocumentObject* obj, std::ostream& out)
 
 static void exportEdge(std::string& from, std::string& to, std::ostream& out)
 {
-    out << "  " << from << " -> " << to << ";\n";
+    out << "  " << std::quoted(from) << " -> " << std::quoted(to) << ";\n";
 }
 
 static void exportEdges(DocumentObject* objTo, std::ostream& out)
