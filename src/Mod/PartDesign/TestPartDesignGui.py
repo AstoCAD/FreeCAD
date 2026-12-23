@@ -850,6 +850,18 @@ class SprocketPanel(unittest.TestCase):
         self.assertEqual(self.sprocket.SprocketReference, references[6])
         self.assertValues(25.4, 15.875, 14.605)
 
+    def testLargeValuesAreKept(self):
+        # https://github.com/FreeCAD/FreeCAD/issues/34779
+        self.sprocket.NumberOfTeeth = 20
+        self.setValues(2500, 1500, 70)
+        Gui.getDocument(self.doc.Name).setEdit(self.sprocket.Name)
+        Gui.updateGui()
+        self.assertValues(2500, 1500, 70)
+        fields = {"Quantity_Pitch": 2500, "Quantity_RollerDiameter": 1500, "Quantity_Thickness": 70}
+        for name, value in fields.items():
+            field = Gui.getMainWindow().findChild(QtGui.QLineEdit, name)
+            self.assertAlmostEqual(field.property("rawValue"), value, delta=0.01, msg=name)
+
 
 # class PartDesignGuiTestCases(unittest.TestCase):
 #   def setUp(self):

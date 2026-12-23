@@ -56,6 +56,14 @@ class TestSprocket(unittest.TestCase):
                 other = edges[EDGES_PER_TOOTH * tooth : EDGES_PER_TOOTH * (tooth + 1)]
                 self.assertToothMatches(first, other, -360.0 * tooth / teeth)
 
+    def testPanelHasNoUpperLimits(self):
+        """The properties have no upper limit, so the fields of the task panel have none either"""
+        ui = ElementTree.parse(pathlib.Path(SprocketFeature.__file__).with_suffix(".ui"))
+        for name in ("Quantity_Pitch", "Quantity_RollerDiameter", "Quantity_Thickness"):
+            field = ui.find(f".//widget[@name='{name}']")
+            self.assertIsNotNone(field, name)
+            self.assertIsNone(field.find("property[@name='maximum']"), name)
+
     def testMakeSprocket(self):
         """A script creates a sprocket feature, also without the GUI"""
         doc = FreeCAD.newDocument("PartDesignTestSprocket")

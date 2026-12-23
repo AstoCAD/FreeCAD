@@ -243,9 +243,6 @@
      <property name="singleStep">
       <double>0.001000000000000</double>
      </property>
-     <property name="maximum">
-      <double>2000.000000000000000</double>
-     </property>
      <property name="minimum">
       <double>0.010000000000000</double>
      </property>
@@ -287,9 +284,6 @@
      <property name="singleStep">
       <double>0.010000000000000</double>
      </property>
-     <property name="maximum">
-      <double>50.000000000000000</double>
-     </property>
      <property name="minimum">
       <double>0.010000000000000</double>
      </property>
@@ -330,9 +324,6 @@
      </property>
      <property name="singleStep">
       <double>0.010000000000000</double>
-     </property>
-     <property name="maximum">
-      <double>50.000000000000000</double>
      </property>
      <property name="minimum">
       <double>0.010000000000000</double>
