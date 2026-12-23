@@ -186,8 +186,12 @@ class TestLinkLabelUpdateGui(unittest.TestCase):
         App.openDocument(os.path.join(self.folder.name, "LabelTop.FCStd"))
         self.questions.clear()
         self.failures.clear()
+        report = Gui.getMainWindow().findChild(QtWidgets.QTextEdit, "Report view")
+        self.assertIsNotNone(report)
+        report.clear()
         self.open("Update", name="LabelPart")
         self.assertEqual((self.questions, self.failures), ([], []))
+        self.assertIn("LabelUser", report.toPlainText())
         self.assertEqual(App.getDocument("LabelPart").Inner.Label, "Wheel001")
 
     def testNoQuestion(self):
