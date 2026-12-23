@@ -409,12 +409,13 @@ class DynapathPost(PostProcessor):
     def _convert_comment(self, command: Path.Command) -> str:
         """A text event: (T)TEXT$. A $ in the text would close the event early
         and the control would read the rest of the line as a new event, so $ and
-        parentheses are removed: the control has no escape for them."""
+        parentheses are removed: the control has no escape for them. A line break
+        in the text becomes a space."""
         if not self.values["OUTPUT_COMMENTS"]:
             return None
         name = command.Name
         text = name[1:-1] if name.startswith("(") and name.endswith(")") else name[1:]
-        text = re.sub(r"[()$]", "", text).strip()
+        text = re.sub(r"[()$]", "", " ".join(text.splitlines())).strip()
         block_delete = "/" if command.Annotations.get("blockdelete") else ""
         return f"{block_delete}(T){self._upper(text)}$"
 

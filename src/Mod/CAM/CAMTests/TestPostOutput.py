@@ -2876,6 +2876,37 @@ G1 X20.000 Y10.000 F6000.000
                         line.count(")"), 1, f"Should have exactly 1 closing paren in: {line}"
                     )
 
+    def test152b_line_breaks_in_comments(self):
+        """
+        Test that a comment with line breaks, e.g. from a pasted tool name, stays on one line.
+
+        Expected:
+            INPUT:  (T14=TC: 14mm, flat\\nG0 X50\\n)
+            OUTPUT: (T14=TC: 14mm, flat G0 X50)
+        """
+        for symbol, expected in (
+            ("(", "(T14=TC: 14mm, flat G0 X50)"),
+            (";", "; T14=TC: 14mm, flat G0 X50"),
+        ):
+            with self.subTest(symbol=symbol), self._modify_operation_path(
+                [
+                    Path.Command("(T14=TC: 14mm, flat\nG0 X50\n)"),
+                    Path.Command("G1", {"X": 10.0, "Y": 10.0, "F": 100.0}),
+                ]
+            ):
+                machine = self._create_machine(
+                    comment_symbol=symbol,
+                    comments_enabled=True,
+                    output_header=False,
+                    line_numbers=False,
+                )
+                gcode = self._get_all_gcode(self._run_export2(machine))
+                lines = [line.strip() for line in gcode.split("\n")]
+
+                self.assertIn(expected, lines)
+                self.assertNotIn("G0 X50", lines)
+                self.assertNotIn(")", lines)
+
     def test153_drill_cycles_to_translate_property(self):
         """
         Test that drill_cycles_to_translate postprocessor property is stored correctly.

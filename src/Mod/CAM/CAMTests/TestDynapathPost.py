@@ -215,6 +215,11 @@ class TestDynapathPost(PathTestUtils.PathTestBase):
         lines = self.lines([Path.Command("(Begin profile (pass 2) $5)")])
         self.assert_line("(T)BEGIN PROFILE PASS 2 5$", lines)
 
+    def test_comment_with_line_break_is_one_text_event(self):
+        self.post._machine.output.comments.enabled = True
+        lines = self.lines([Path.Command("(Begin\nprofile\n)")])
+        self.assert_line("(T)BEGIN PROFILE$", lines)
+
     def test_comments_keep_case_when_asked(self):
         self.post._machine.output.comments.enabled = True
         self.post._machine.postprocessor_properties["uppercase_comments"] = False

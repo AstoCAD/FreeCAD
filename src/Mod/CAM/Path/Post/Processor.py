@@ -4148,6 +4148,9 @@ class PostProcessor:
             else command.Name[1:]
         )
 
+        # A label can contain line breaks, and the next line would be read as G-code
+        comment_text = " ".join(comment_text.splitlines())
+
         # Sanitize nested parentheses when using parenthesis comment symbol
         # Note: Path.Command truncates at first ) after opening (, so (text (nested)) becomes (text nested))
         # We can't recover the lost opening (, but we can clean up what remains
