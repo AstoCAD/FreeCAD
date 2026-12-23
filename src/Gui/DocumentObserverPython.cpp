@@ -34,6 +34,17 @@ namespace sp = std::placeholders;
 
 std::vector<DocumentObserverPython*> DocumentObserverPython::_instances;
 
+namespace
+{
+/* The first call of getPyObject() fixes the class of the Python object. While a view provider is
+ * being constructed, it would be the class of a base view provider. */
+bool isUnderConstruction(const Gui::ViewProvider& vp)
+{
+    auto* provider = freecad_cast<const Gui::ViewProviderDocumentObject*>(&vp);
+    return provider && !provider->getObject();
+}
+}  // namespace
+
 void DocumentObserverPython::addObserver(const Py::Object& obj)
 {
     _instances.push_back(new DocumentObserverPython(obj));
@@ -196,6 +207,9 @@ void DocumentObserverPython::slotBeforeChangeObject(
     const App::Property& Prop
 )
 {
+    if (isUnderConstruction(Obj)) {
+        return;
+    }
     Base::PyGILStateLocker lock;
     try {
         Py::Tuple args(2);
@@ -216,6 +230,9 @@ void DocumentObserverPython::slotBeforeChangeObject(
 
 void DocumentObserverPython::slotChangedObject(const Gui::ViewProvider& Obj, const App::Property& Prop)
 {
+    if (isUnderConstruction(Obj)) {
+        return;
+    }
     Base::PyGILStateLocker lock;
     try {
         Py::Tuple args(2);

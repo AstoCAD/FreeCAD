@@ -56,6 +56,56 @@ class TestSelectionGateGui(unittest.TestCase):
         FreeCADGui.Selection.removeSelectionGate()
 
 
+class TestViewObjectClassGui(unittest.TestCase):
+    """An observer is told about properties set while a view provider is being constructed. The
+    Python object made for it then had the class of the base view provider, for good."""
+
+    class Observer:
+        def __init__(self):
+            self.changes = []
+
+        def slotBeforeChangeObject(self, view, prop):
+            self.changes.append(("before", type(view).__name__, prop))
+
+        def slotChangedObject(self, view, prop):
+            self.changes.append(("changed", type(view).__name__, prop))
+
+    def view_classes(self):
+        doc = FreeCAD.newDocument("TestViewObjectClass")
+        try:
+            result = {}
+            for kind in ("Part::Box", "PartDesign::Body", "Assembly::AssemblyObject"):
+                result[kind] = type(doc.addObject(kind, "Object").ViewObject)
+            return result
+        finally:
+            FreeCAD.closeDocument(doc.Name)
+
+    def test_observer_does_not_change_the_class(self):
+        import Assembly  # noqa: F401
+        import AssemblyGui  # noqa: F401
+        import Part  # noqa: F401
+        import PartDesignGui  # noqa: F401
+
+        expected = self.view_classes()
+        observer = self.Observer()
+        FreeCADGui.addDocumentObserver(observer)
+        try:
+            self.assertEqual(self.view_classes(), expected)
+            doc = FreeCAD.newDocument("TestViewObjectClassChange")
+            try:
+                box = doc.addObject("Part::Box", "Box")
+                observer.changes.clear()
+                box.ViewObject.Transparency = 40
+                name = type(box.ViewObject).__name__
+                self.assertIn(("before", name, "Transparency"), observer.changes)
+                self.assertIn(("changed", name, "Transparency"), observer.changes)
+                self.assertTrue(hasattr(box.ViewObject, "DiffuseColor"))
+            finally:
+                FreeCAD.closeDocument(doc.Name)
+        finally:
+            FreeCADGui.removeDocumentObserver(observer)
+
+
 class TestToggleTreeItemGui(unittest.TestCase):
     def setUp(self):
         self.doc = FreeCAD.newDocument("TestToggleTreeItem")
