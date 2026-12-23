@@ -1282,18 +1282,20 @@ bool MeshInput::LoadNastran(std::istream& input)
         index += 2;
     }
 
-    // Applying the nodes
+    // Applying the nodes. Node IDs may have gaps, so map them to the positions in the array.
+    std::map<int, PointIndex> pointIndex;
     vVertices.reserve(mNode.size());
     for (const auto& MI : mNode) {
+        pointIndex[MI.first] = vVertices.size();
         vVertices.push_back(Base::Vector3f(MI.second.x, MI.second.y, MI.second.z));
     }
 
     // Converting data to Mesh. Negative conversion for right orientation of normal-vectors.
     vTriangle.reserve(mTria.size());
     for (const auto& MI : mTria) {
-        clMeshFacet._aulPoints[0] = MI.second.iV[1];
-        clMeshFacet._aulPoints[1] = MI.second.iV[0];
-        clMeshFacet._aulPoints[2] = MI.second.iV[2];
+        clMeshFacet._aulPoints[0] = pointIndex.at(MI.second.iV[1]);
+        clMeshFacet._aulPoints[1] = pointIndex.at(MI.second.iV[0]);
+        clMeshFacet._aulPoints[2] = pointIndex.at(MI.second.iV[2]);
         vTriangle.push_back(clMeshFacet);
     }
 
