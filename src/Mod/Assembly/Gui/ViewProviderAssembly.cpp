@@ -355,6 +355,8 @@ void ViewProviderAssembly::unsetEdit(int mode)
             clearIsolate();
         }
 
+        QObject::disconnect(workbenchConnection);
+
         // Check if the view is still active before trying to deactivate the assembly.
         auto activeView = getDocument()->getActiveView();
         if (!activeView) {

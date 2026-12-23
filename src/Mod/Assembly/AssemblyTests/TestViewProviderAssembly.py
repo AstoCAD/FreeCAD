@@ -266,3 +266,32 @@ class TestViewProviderAssembly(unittest.TestCase):
         self.assertNotEqual(after, before)
         outer.Proxy.redrawJointPlacements(outer)
         self.assertEqual(after, self._markers(outer), "The markers must be at the joint")
+
+    def test_only_edited_assembly_shows_solver_messages(self):
+        # https://github.com/FreeCAD/FreeCAD/issues/34492
+        # An assembly that is no longer edited showed its solver messages again when the
+        # Assembly workbench was activated.
+        import FreeCADGui as Gui
+        from PySide import QtCore, QtWidgets
+
+        def panel_count():
+            QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.DeferredDelete)
+            return sum(
+                widget.metaObject().className() == "AssemblyGui::TaskAssemblyMessages"
+                for widget in QtWidgets.QApplication.allWidgets()
+            )
+
+        self.addCleanup(Gui.activateWorkbench, Gui.activeWorkbench().name())
+        Gui.activateWorkbench("AssemblyWorkbench")
+        other = self.doc.addObject("Assembly::AssemblyObject", "Other")
+        before = panel_count()
+
+        Gui.ActiveDocument.setEdit(other)
+        Gui.ActiveDocument.resetEdit()
+        Gui.ActiveDocument.setEdit(self.assembly)
+        self.assertEqual(panel_count() - before, 1)
+
+        Gui.activateWorkbench("PartWorkbench")
+        self.assertEqual(panel_count() - before, 0)
+        Gui.activateWorkbench("AssemblyWorkbench")
+        self.assertEqual(panel_count() - before, 1)
