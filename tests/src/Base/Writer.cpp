@@ -2,6 +2,9 @@
 
 #include <gtest/gtest.h>
 
+#include <cerrno>
+#include <sstream>
+
 #include "Base/Exception.h"
 #include "Base/Writer.h"
 
@@ -128,4 +131,33 @@ TEST_F(WriterTest, charStreamBase64Encoded)
     // Assert
     // Conversion done using https://www.base64encode.org for testing purposes
     EXPECT_EQ(std::string("RnJlZUNBRCByb2NrcyEg8J+qqPCfqqjwn6qo\n"), _writer.getString());
+}
+
+TEST_F(WriterTest, zipWriterIgnoresErrnoFromBefore)
+{
+    // Arrange
+    std::ostringstream stream;
+    errno = EACCES;
+
+    // Act
+    Base::ZipWriter writer(stream);
+    writer.putNextEntry("Document.xml");
+    writer.writeFiles();
+
+    // Assert
+    EXPECT_FALSE(writer.hasErrors());
+}
+
+TEST_F(WriterTest, zipWriterReportsErrnoOfWrite)
+{
+    // Arrange
+    std::ostringstream stream;
+    Base::ZipWriter writer(stream);
+
+    // Act
+    errno = ENOSPC;
+    writer.putNextEntry("Document.xml");
+
+    // Assert
+    EXPECT_TRUE(writer.hasErrors());
 }

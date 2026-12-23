@@ -23,6 +23,7 @@
  ***************************************************************************/
 
 
+#include <cerrno>
 #include <memory>
 #include <set>
 #include <vector>
@@ -341,8 +342,16 @@ void Writer::putNextEntry(const char* file, const char* obj)
 
 // ----------------------------------------------------------------------------
 
+// No library function clears errno, so checkErrNo() would also report an error from before the
+// writer existed. Each writer to a device starts with a cleared errno.
+static const char* clearErrNo(const char* name)
+{
+    errno = 0;
+    return name;
+}
+
 ZipWriter::ZipWriter(const char* FileName)
-    : ZipStream(FileName)
+    : ZipStream(clearErrNo(FileName))  // before the file is opened, to keep an error of that
 {
     ZipStream.imbue(std::locale::classic());
     ZipStream.precision(std::numeric_limits<double>::digits10 + 1);
@@ -352,6 +361,7 @@ ZipWriter::ZipWriter(const char* FileName)
 ZipWriter::ZipWriter(std::ostream& os)
     : ZipStream(os)
 {
+    errno = 0;
     ZipStream.imbue(std::locale::classic());
     ZipStream.precision(std::numeric_limits<double>::digits10 + 1);
     ZipStream.setf(std::ios::fixed, std::ios::floatfield);
@@ -389,7 +399,7 @@ ZipWriter::~ZipWriter()
 // ----------------------------------------------------------------------------
 
 FileWriter::FileWriter(const char* DirName)
-    : DirName(DirName)
+    : DirName(clearErrNo(DirName))
 {}
 
 FileWriter::~FileWriter() = default;
