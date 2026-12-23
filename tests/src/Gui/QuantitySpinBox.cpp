@@ -12,6 +12,8 @@
 #include <QSignalSpy>
 #include <QWheelEvent>
 
+#include <memory>
+
 #include <App/Application.h>
 #include <Base/UnitsApi.h>
 #include <App/Document.h>
@@ -1474,6 +1476,30 @@ private Q_SLOTS:
 
         QCOMPARE(spinBox.value(), Base::Quantity(10.0, "mm"));
         QCOMPARE(spinBox.valueFromText(QStringLiteral("10")), Base::Quantity(254.0, "mm"));
+    }
+
+    void test_DeleteFocusedSpinBoxAfterDiscardingItsExpression()  // NOLINT
+    {
+        // see: https://github.com/freecad/freecad/issues/35139
+        // Closing a task panel deletes the focused spin box, which then loses the focus. A memory
+        // checker shows the access to the destroyed expression; without one it may go unnoticed.
+        ScopedExpressionOwner owner;
+        auto spinBox = std::make_unique<QuantitySpinBoxWithExpression>();
+        spinBox->bind(owner.getPath());
+        spinBox->setUnit(Base::Unit::Length);
+        spinBox->setExpression(
+            std::shared_ptr<App::Expression>(App::Expression::parse(owner.getObject(), "5 mm"))
+        );
+        spinBox->show();
+        spinBox->setFocus();
+        QTRY_VERIFY(spinBox->hasFocus());
+
+        spinBox->stashExpression();
+        QVERIFY(spinBox->isTentativeDiscard());
+        QTest::keyClicks(spinBox->findChild<QLineEdit*>(), QStringLiteral("20"));
+        spinBox.reset();
+
+        QVERIFY(!owner.getObject()->getExpression(owner.getPath()).expression);
     }
 
     void test_NameTypedOverTheShownNumberStartsAnAssignment()  // NOLINT

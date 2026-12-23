@@ -49,9 +49,8 @@ namespace SpinBoxPrivate
 class ExpressionResetDoubleClickFilter: public QObject
 {
 public:
-    explicit ExpressionResetDoubleClickFilter(ExpressionSpinBox& binding, QObject* parent)
-        : QObject(parent)
-        , m_binding(binding)
+    explicit ExpressionResetDoubleClickFilter(ExpressionSpinBox& binding)
+        : m_binding(binding)
     {}
 
     bool eventFilter(QObject*, QEvent* event) override
@@ -71,9 +70,8 @@ private:
 class ExpressionFocusOutFilter: public QObject
 {
 public:
-    explicit ExpressionFocusOutFilter(ExpressionSpinBox& binding, QObject* parent)
-        : QObject(parent)
-        , m_binding(binding)
+    explicit ExpressionFocusOutFilter(ExpressionSpinBox& binding)
+        : m_binding(binding)
     {}
 
     bool eventFilter(QObject*, QEvent* event) override
@@ -90,7 +88,9 @@ private:
 }  // namespace SpinBoxPrivate
 
 ExpressionSpinBox::ExpressionSpinBox(QAbstractSpinBox* sb)
-    : spinbox(sb)
+    : m_doubleClickFilter(std::make_unique<SpinBoxPrivate::ExpressionResetDoubleClickFilter>(*this))
+    , m_focusOutFilter(std::make_unique<SpinBoxPrivate::ExpressionFocusOutFilter>(*this))
+    , spinbox(sb)
 {
     lineedit = spinbox->findChild<QLineEdit*>();
     // Set Margins
@@ -103,10 +103,10 @@ ExpressionSpinBox::ExpressionSpinBox(QAbstractSpinBox* sb)
     makeLabel(lineedit);
     QObject::connect(iconLabel, &ExpressionLabel::clicked, [this]() { this->openFormulaDialog(); });
 
-    lineedit->installEventFilter(new SpinBoxPrivate::ExpressionResetDoubleClickFilter(*this, spinbox));
+    lineedit->installEventFilter(m_doubleClickFilter.get());
     // FocusOut filter goes on the spinbox, not lineedit
     // QAbstractSpinBox handles focus at the spinbox level.
-    spinbox->installEventFilter(new SpinBoxPrivate::ExpressionFocusOutFilter(*this, spinbox));
+    spinbox->installEventFilter(m_focusOutFilter.get());
 }
 
 ExpressionSpinBox::~ExpressionSpinBox() = default;

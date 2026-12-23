@@ -22,6 +22,9 @@
 
 #pragma once
 
+#include <memory>
+
+#include <QObject>
 #include <QSpinBox>
 #include <QValidator>
 #include "ExpressionBinding.h"
@@ -84,6 +87,9 @@ private:
     bool m_tentativeDiscard {false};
     std::shared_ptr<App::Expression> m_savedExpr;
     QString m_textAtDiscard;
+    // Not children of the spin box: ~QWidget clears the focus when this base is already gone
+    std::unique_ptr<QObject> m_doubleClickFilter;
+    std::unique_ptr<QObject> m_focusOutFilter;
 
 protected:
     QLineEdit* lineedit;
