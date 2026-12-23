@@ -5,6 +5,11 @@ import FreeCAD
 import Part
 from PySide import QtCore, QtGui
 
+try:
+    from PySide6 import QtTest
+except ImportError:
+    from PySide2 import QtTest
+
 from SketcherTests.GuiTestCase import FreeCADGui, SketcherGuiTestCase
 
 GENERAL_PATH = "User parameter:BaseApp/Preferences/Mod/Sketcher/General"
@@ -56,12 +61,7 @@ class TestElementsExternalFilterGui(SketcherGuiTestCase):
             result[int(item.data(QtCore.Qt.UserRole))] = item.isHidden()
         return result
 
-    def testExternalFilterHidesDefiningAndConstructionExternals(self):
-        FreeCADGui.ActiveDocument.setEdit(self.sketch.Name)
-        self.flush_gui(100)
-        mw = FreeCADGui.getMainWindow()
-        elements = mw.findChild(QtGui.QListWidget, "listWidgetElements")
-        self.assertIsNotNone(elements)
+    def filterItem(self, name):
         # The filter list lives in the filter button's menu (a QWidgetAction), which has
         # no parent widget until the menu is shown for the first time.
         filters = [
@@ -70,11 +70,19 @@ class TestElementsExternalFilterGui(SketcherGuiTestCase):
             if w.metaObject().className().endswith("ElementFilterList")
         ]
         self.assertEqual(len(filters), 1)
-        external = next(
+        return next(
             filters[0].item(row)
             for row in range(filters[0].count())
-            if filters[0].item(row).text() == "External"
+            if filters[0].item(row).text() == name
         )
+
+    def testExternalFilterHidesDefiningAndConstructionExternals(self):
+        FreeCADGui.ActiveDocument.setEdit(self.sketch.Name)
+        self.flush_gui(100)
+        mw = FreeCADGui.getMainWindow()
+        elements = mw.findChild(QtGui.QListWidget, "listWidgetElements")
+        self.assertIsNotNone(elements)
+        external = self.filterItem("External")
 
         self.assertEqual(self.hiddenByGeoId(elements), {0: False, -3: False, -4: False})
 
@@ -85,3 +93,46 @@ class TestElementsExternalFilterGui(SketcherGuiTestCase):
         external.setCheckState(QtCore.Qt.Checked)
         self.flush_gui()
         self.assertEqual(self.hiddenByGeoId(elements), {0: False, -3: False, -4: False})
+
+    def testShiftClickSkipsFilteredElements(self):
+        # https://github.com/FreeCAD/FreeCAD/issues/24934
+        V = FreeCAD.Vector
+        self.sketch.addGeometry(Part.LineSegment(V(0, 5, 0), V(20, 5, 0)), True)
+        self.sketch.addGeometry(Part.LineSegment(V(0, 10, 0), V(20, 10, 0)))
+        self.doc.recompute()
+        FreeCADGui.ActiveDocument.setEdit(self.sketch.Name)
+        self.flush_gui(100)
+        elements = FreeCADGui.getMainWindow().findChild(QtGui.QListWidget, "listWidgetElements")
+        self.assertIsNotNone(elements)
+
+        def click(geoId, modifier):
+            item = next(
+                elements.item(row)
+                for row in range(elements.count())
+                if int(elements.item(row).data(QtCore.Qt.UserRole)) == geoId
+            )
+            elements.scrollToItem(item)
+            # right of the icons that select the end points of an element
+            rect = elements.visualItemRect(item)
+            pos = QtCore.QPoint(rect.right() - 5, rect.center().y())
+            QtTest.QTest.mouseMove(elements.viewport(), pos)
+            QtTest.QTest.mouseClick(elements.viewport(), QtCore.Qt.LeftButton, modifier, pos)
+            self.flush_gui(300)
+
+        def selectedEdges():
+            selection = FreeCADGui.Selection.getSelectionEx()
+            names = selection[0].SubElementNames if selection else ()
+            return {name.split(".")[-1] for name in names}
+
+        # all rows are visible: the range has every element between the two clicks
+        click(0, QtCore.Qt.NoModifier)
+        click(2, QtCore.Qt.ShiftModifier)
+        self.assertEqual(selectedEdges(), {"Edge1", "Edge2", "Edge3"})
+
+        # the construction line is hidden: it is not part of the range
+        self.filterItem("Construction").setCheckState(QtCore.Qt.Unchecked)
+        self.flush_gui()
+        self.assertTrue(self.hiddenByGeoId(elements)[1])
+        click(0, QtCore.Qt.NoModifier)
+        click(2, QtCore.Qt.ShiftModifier)
+        self.assertEqual(selectedEdges(), {"Edge1", "Edge3"})

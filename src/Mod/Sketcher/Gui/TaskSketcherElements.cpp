@@ -1837,7 +1837,7 @@ void TaskSketcherElements::onListWidgetElementsItemPressed(QListWidgetItem* it)
                 item->clickedOn = SubElementType::none;
             }
             else if (multipleconsecutiveselection && previouslySelectedItemIndex >= 0
-                     && !rightClickOnSelected
+                     && !rightClickOnSelected && !item->isHidden()
                      && ((i > focusItemIndex && i < previouslySelectedItemIndex)
                          || (i < focusItemIndex && i > previouslySelectedItemIndex))) {
                 if (item->GeometryType == Part::GeomPoint::getClassTypeId()) {
