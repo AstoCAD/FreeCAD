@@ -65,6 +65,8 @@ class TestBimPreferencesGui(unittest.TestCase):
         doc = FreeCAD.newDocument("BimTextDefaults")
         self.addCleanup(FreeCAD.closeDocument, doc.Name)
         page = doc.addObject("TechDraw::DrawPage", "Page")
+        # A page needs a template to place a view on it.
+        page.Template = doc.addObject("TechDraw::DrawSVGTemplate", "Template")
 
         class View:
             def getPage(self):
