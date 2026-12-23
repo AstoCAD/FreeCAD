@@ -31,6 +31,7 @@ import Sketcher
 import Part
 import PartDesign
 import PartDesignGui
+import SprocketFeature
 import tempfile
 
 from PySide import QtGui, QtCore
@@ -809,6 +810,45 @@ class CreateBody(unittest.TestCase):
             self.assertEqual(bodies[0].BaseFeature, box)
         finally:
             App.closeDocument(doc.Name)
+
+
+class SprocketPanel(unittest.TestCase):
+    def setUp(self):
+        self.doc = App.newDocument("SprocketPanel")
+        self.sprocket = SprocketFeature.makeSprocket("Sprocket")
+        self.doc.recompute()
+
+    def tearDown(self):
+        if Gui.getDocument(self.doc.Name).getInEdit():
+            Gui.getDocument(self.doc.Name).resetEdit()
+        App.closeDocument(self.doc.Name)
+
+    def setValues(self, pitch, roller, thickness):
+        self.sprocket.Pitch = pitch
+        self.sprocket.RollerDiameter = roller
+        self.sprocket.Thickness = thickness
+
+    def assertValues(self, pitch, roller, thickness):
+        self.assertAlmostEqual(self.sprocket.Pitch.Value, pitch, delta=0.01)
+        self.assertAlmostEqual(self.sprocket.RollerDiameter.Value, roller, delta=0.01)
+        self.assertAlmostEqual(self.sprocket.Thickness.Value, thickness, delta=0.01)
+
+    def testOpeningKeepsCustomValues(self):
+        # https://github.com/FreeCAD/FreeCAD/issues/34780
+        # The reference must not be the first one, which is the initial one of the combo box
+        references = self.sprocket.getEnumerationsOfProperty("SprocketReference")
+        self.sprocket.SprocketReference = references[3]  # ANSI 40
+        self.setValues(13, 8, 6)
+        Gui.getDocument(self.doc.Name).setEdit(self.sprocket.Name)
+        Gui.updateGui()
+        self.assertValues(13, 8, 6)
+
+        # Choosing another reference still applies its table values
+        combo = Gui.getMainWindow().findChild(QtGui.QComboBox, "comboBox_SprocketReference")
+        self.assertEqual(combo.currentIndex(), 3)
+        combo.setCurrentIndex(6)  # ANSI 80
+        self.assertEqual(self.sprocket.SprocketReference, references[6])
+        self.assertValues(25.4, 15.875, 14.605)
 
 
 # class PartDesignGuiTestCases(unittest.TestCase):
