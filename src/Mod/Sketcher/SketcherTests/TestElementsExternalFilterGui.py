@@ -115,7 +115,16 @@ class TestElementsExternalFilterGui(SketcherGuiTestCase):
             # right of the icons that select the end points of an element
             rect = elements.visualItemRect(item)
             pos = QtCore.QPoint(rect.right() - 5, rect.center().y())
-            QtTest.QTest.mouseMove(elements.viewport(), pos)
+            # QTest.mouseMove() moves the cursor, which not every platform has
+            move = QtGui.QMouseEvent(
+                QtCore.QEvent.MouseMove,
+                QtCore.QPointF(pos),
+                QtCore.QPointF(elements.viewport().mapToGlobal(pos)),
+                QtCore.Qt.NoButton,
+                QtCore.Qt.NoButton,
+                modifier,
+            )
+            QtGui.QApplication.sendEvent(elements.viewport(), move)
             QtTest.QTest.mouseClick(elements.viewport(), QtCore.Qt.LeftButton, modifier, pos)
             self.flush_gui(300)
 
