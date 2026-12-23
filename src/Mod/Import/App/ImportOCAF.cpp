@@ -54,12 +54,6 @@
 #include "Tools.h"
 
 
-#ifdef HAVE_TBB
-# include <tbb/blocked_range.h>
-# include <tbb/parallel_for.h>
-# include <tbb/task_group.h>
-#endif
-
 using namespace Import;
 
 #define OCAF_KEEP_PLACEMENT
@@ -125,10 +119,6 @@ void ImportOCAF::loadShapes(
 )
 {
     int hash = 0;
-#ifdef HAVE_TBB
-    using namespace tbb;
-    task_group g;
-#endif
     TopoDS_Shape aShape;
 
     std::vector<App::DocumentObject*> localValue;
@@ -275,10 +265,6 @@ void ImportOCAF::createShape(
 )
 {
     const TopoDS_Shape& aShape = aShapeTool->GetShape(label);
-#ifdef HAVE_TBB
-    using namespace tbb;
-    task_group g;
-#endif
 
     // The compound handling below takes its solids and shells apart (or merges
     // them). A compound without any, e.g. the free faces of a surface model or
