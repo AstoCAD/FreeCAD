@@ -122,6 +122,7 @@ public:
 
     void addItemToScene(QGIView* item);
     void addItemToParent(QGIView* item, QGIView* parent);
+    void joinProjectionGroup(QGIView* item);
     void restoreLockedSections(const QGIView* baseItem);
 
     std::vector<QGIView*> getViews() const;

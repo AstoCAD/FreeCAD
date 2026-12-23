@@ -124,8 +124,11 @@ QVariant QGIProjGroup::itemChange(GraphicsItemChange change, const QVariant &val
             TechDraw::DrawView *fView = gView->getViewObject();
             auto dvp = freecad_cast<TechDraw::DrawViewPart*>(fView);
             if (dvp && TechDraw::DrawView::isProjGroupItem(dvp)) {
-                auto *projItemPtr = static_cast<TechDraw::DrawProjGroupItem *>(fView);
-                QString type = QString::fromUtf8(projItemPtr->Type.getValueAsString());
+                // the front view can be a plain DrawViewPart, which has no type
+                auto* projItemPtr = freecad_cast<TechDraw::DrawProjGroupItem*>(fView);
+                QString type = projItemPtr
+                    ? QString::fromUtf8(projItemPtr->Type.getValueAsString())
+                    : QStringLiteral("Front");
 
                 if (type == QStringLiteral("Front")) {
                     gView->alignTo(m_origin, QStringLiteral("None"));

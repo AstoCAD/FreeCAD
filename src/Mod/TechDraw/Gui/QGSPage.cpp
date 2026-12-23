@@ -508,10 +508,33 @@ bool QGSPage::attachView(App::DocumentObject* obj)
 
     if (qview) {
         qview->updatePositionFromFeatureXY();
+        joinProjectionGroup(qview);
         restoreLockedSections(qview);
     }
 
     return (qview != nullptr);
+}
+
+//! put a new projection into the graphics group of its projection group, or the existing
+//! projections into a new group: either one can get its graphics item first.
+void QGSPage::joinProjectionGroup(QGIView* item)
+{
+    auto* feature = item->getViewObject();
+    if (auto* group = freecad_cast<TechDraw::DrawProjGroup*>(feature)) {
+        for (auto* view : group->Views.getValues()) {
+            auto* viewItem = findQViewForDocObj(view);
+            if (viewItem && !viewItem->group()) {
+                addItemToParent(viewItem, item);
+            }
+        }
+        return;
+    }
+    auto* part = freecad_cast<TechDraw::DrawViewPart*>(feature);
+    if (part && TechDraw::DrawView::isProjGroupItem(part)) {
+        if (auto* parent = findParent(item)) {
+            addItemToParent(item, parent);
+        }
+    }
 }
 
 bool QGSPage::attachSketch(App::DocumentObject* obj)

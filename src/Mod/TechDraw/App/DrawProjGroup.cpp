@@ -474,12 +474,13 @@ App::DocumentObject* DrawProjGroup::addProjection(const char* viewProjType)
         // somewhere deep in DocumentObject, duplicate Labels have a numeric suffix applied,
         // so we need to wait until that happens before building the translated label
         view->translateLabel("DrawProjGroupItem", viewProjType, view->Label.getValue());
+        // The graphics group aligns a view by its type when the view is added.
+        view->Type.setValue(viewProjType);
         addView(view);//from DrawViewCollection
         view->Source.setValues(Source.getValues());
         view->XSource.setValues(XSource.getValues());
 
         // the Scale is already set by DrawView
-        view->Type.setValue(viewProjType);
         if (strcmp(viewProjType, "Front") != 0) {//not Front!
             vecs = getDirsFromFront(view);
             view->Direction.setValue(vecs.first);
