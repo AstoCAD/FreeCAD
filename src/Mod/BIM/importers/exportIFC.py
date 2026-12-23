@@ -1148,7 +1148,7 @@ def export(exportList, filename, colors=None, preferences=None):
 
     sites = []
     buildings = []
-    floors = []
+    floors = {}  # { Name: IfcBuildingStorey, ... } storeys that are not in a building yet
     defaulthost = []
 
     # buildingParts can be exported as any "normal" IFC type. In that case, gather their elements first
@@ -1176,7 +1176,7 @@ def export(exportList, filename, colors=None, preferences=None):
             hasattr(floor, "IfcType") and floor.IfcType == "Building Storey"
         ):
             f = products[floor.Name]
-            floors.append(f)
+            floors[floor.Name] = f
             defaulthost = f
             treated.append(floor.Name)
 
@@ -1220,7 +1220,7 @@ def export(exportList, filename, colors=None, preferences=None):
             objs = Draft.get_group_contents(building, walls=True, addgroups=True)
             objs = _add_export_components(Arch.pruneIncluded(objs))
             children = []
-            childfloors = []
+            childfloors = [floors.pop(c.Name) for c in objs if c.Name in floors]
             for c in objs:
                 if c.Name not in treated and c.Name in products:
                     if Draft.getType(c) in ["Floor", "BuildingPart", "Space"]:
@@ -1309,7 +1309,12 @@ def export(exportList, filename, colors=None, preferences=None):
         )
     if floors and buildings:
         ifcfile.createIfcRelAggregates(
-            ifcopenshell.guid.new(), history, "BuildingLink", "", buildings[0], floors
+            ifcopenshell.guid.new(),
+            history,
+            "BuildingLink",
+            "",
+            buildings[0],
+            list(floors.values()),
         )
     if sites and buildings:
         ifcfile.createIfcRelAggregates(

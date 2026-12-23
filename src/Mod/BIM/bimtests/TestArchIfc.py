@@ -460,6 +460,46 @@ class TestArchIfc(TestArchBase.TestArchBase):
             else:
                 group.RemBool("IfcExportExcludeHidden")
 
+    def _export_storeys(self, name, objects):
+        """Exports the objects. Returns { storey name: names of the buildings it is part of }"""
+        from importers import exportIFC
+
+        self.document.recompute()
+        path = os.path.join(tempfile.mkdtemp(), name + ".ifc")
+        exportIFC.export(objects, path)
+        return {
+            storey.Name: [rel.RelatingObject.Name for rel in storey.Decomposes]
+            for storey in ifcopenshell.open(path).by_type("IfcBuildingStorey")
+        }
+
+    def test_export_storeys_in_their_own_building(self):
+        """With several buildings, each storey is part of the building it is in.
+        https://github.com/FreeCAD/FreeCAD/issues/21399"""
+        import Arch
+
+        buildings = []
+        for i in range(2):
+            wall = Arch.makeWall(None, 1000, 200, 3000)
+            levels = [Arch.makeFloor([wall], name="Level%d0" % i)]
+            levels.append(Arch.makeFloor(name="Level%d1" % i))
+            buildings.append(Arch.makeBuilding(levels, name="Building%d" % i))
+        loose = Arch.makeFloor(name="Loose")
+        site = Arch.makeSite(buildings)
+        self.assertEqual(
+            self._export_storeys("buildings", [site]),
+            {
+                "Level00": ["Building0"],
+                "Level01": ["Building0"],
+                "Level10": ["Building1"],
+                "Level11": ["Building1"],
+            },
+        )
+        # A storey outside of the buildings goes to the first one of the file
+        storeys = self._export_storeys("loose", [buildings[0], loose])
+        self.assertEqual(
+            storeys, {"Level00": ["Building0"], "Level01": ["Building0"], "Loose": ["Building0"]}
+        )
+
     def _check_imported_wall(self):
         walls = [o for o in self.document.Objects if o.Label == "TestWall"]
         self.assertEqual(len(walls), 1, "the IFC wall was not imported")
