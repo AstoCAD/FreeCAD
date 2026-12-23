@@ -21,6 +21,10 @@
 
 #include <boost/algorithm/string/replace.hpp>
 #include <boost/regex.hpp>
+#include <array>
+#include <cstdint>
+#include <cstdlib>
+#include <ctime>
 #include <string>
 
 #include <Base/TimeInfo.h>
@@ -54,6 +58,30 @@ void BackupPolicy::setDateFormat(const std::string& fmt)
 void BackupPolicy::setBackupDirectory(const std::string& dir)
 {
     backupDirectory = dir;
+}
+
+std::string BackupPolicy::formatDate(const std::string& format, std::time_t time)
+{
+    std::tm local_tm {};
+#if defined(_WIN32)
+    localtime_s(&local_tm, &time);  // Windows
+#else
+    localtime_r(&time, &local_tm);  // POSIX
+#endif
+#if defined(_MSC_VER)
+    // For a format that it does not accept, strftime() calls the invalid parameter handler, which
+    // ends the program by default. With a handler that returns, strftime() returns 0.
+    const auto previousHandler = _set_thread_local_invalid_parameter_handler(
+        [](const wchar_t*, const wchar_t*, const wchar_t*, unsigned int, uintptr_t) {}
+    );
+#endif
+    constexpr size_t bufferLength = 128;
+    std::array<char, bufferLength> buffer {};
+    const size_t bytes = std::strftime(buffer.data(), bufferLength, format.c_str(), &local_tm);
+#if defined(_MSC_VER)
+    _set_thread_local_invalid_parameter_handler(previousHandler);
+#endif
+    return {buffer.data(), bytes};
 }
 
 //! The directory that holds the backups of the target file: its own directory unless a backup
@@ -260,27 +288,15 @@ void BackupPolicy::applyTimeStamp(const std::string& sourcename, const std::stri
                     std::stringstream str;
                     Base::TimeInfo ti = fi.lastModified();
                     time_t s = ti.getTime_t();
-                    std::tm local_tm {};
-#if defined(_WIN32)
-                    localtime_s(&local_tm, &s);  // Windows
-#else
-                    localtime_r(&s, &local_tm);  // POSIX
-#endif
-                    constexpr size_t bufferLength = 128;
-                    std::array<char, bufferLength> buffer {};
-                    if (size_t bytes = std::strftime(buffer.data(),
-                                                     bufferLength,
-                                                     saveBackupDateFormat.c_str(),
-                                                     &local_tm);
-                        bytes == 0) {
-                        // An error here is typically that we over-ran the maximum buffer length (
+                    std::string timestamp = formatDate(saveBackupDateFormat, s);
+                    if (timestamp.empty()) {
+                        // The format is not valid, or we over-ran the maximum buffer length (
                         // which should be a *very* unusual condition).
                         Base::Console().error("Failed to create valid backup file name from format string:\n");
                         Base::Console().error("{}", saveBackupDateFormat);
                         const auto knownGoodFormat {"%Y-%m-%d_%H-%M-%S"};
-                        std::strftime(buffer.data(), bufferLength, knownGoodFormat, &local_tm);
+                        timestamp = formatDate(knownGoodFormat, s);
                     }
-                    std::string timestamp = buffer.data();
 
                     auto isInvalidChar = [](char ch) {
 #if defined(_WIN32)

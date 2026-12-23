@@ -31,9 +31,11 @@
 
 #include <filesystem>
 #include <array>
+#include <ctime>
 #include <fstream>
 #include <regex>
 #include <string>
+#include <vector>
 
 #if defined(__cpp_lib_chrono) && __cpp_lib_chrono >= 201907L && defined(_LIBCPP_VERSION) \
     && _LIBCPP_VERSION >= 13000
@@ -382,6 +384,51 @@ TEST_F(BackupPolicyTest, TimestampReplacesDotsWithDashes)
     // Assert
     auto expected = "target." + filenameFromDateFormatString("%Y-%m-%d") + ".FCBak";
     EXPECT_TRUE(std::filesystem::exists(getTempPath() / expected));
+}
+
+// On Windows, strftime() ends the program for these formats unless told otherwise
+TEST_F(BackupPolicyTest, TimestampWithInvalidFormatStringStillMakesBackup)
+{
+    for (const std::string fmt : {"%", "%Y%", "%Q", "%Q-%W-%E"}) {
+        // Arrange
+        setPolicyTerms(App::BackupPolicy::Policy::TimeStamp, 1, true, fmt);
+        auto source = createTempFile("source.fcstd");
+        auto target = createTempFile("target.fcstd");
+
+        // Act
+        apply(source.string(), target.string());
+
+        // Assert
+        std::vector<std::filesystem::path> backups;
+        for (const auto& entry : std::filesystem::directory_iterator(getTempPath())) {
+            if (entry.path().extension() == ".FCBak") {
+                backups.push_back(entry.path());
+            }
+        }
+        ASSERT_EQ(backups.size(), 1U) << fmt;
+#if defined(_MSC_VER)
+        // Other platforms may copy an unknown specifier to the result
+        const std::regex fallback(R"(target\.\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}\.FCBak)");
+        EXPECT_TRUE(std::regex_match(backups.front().filename().string(), fallback)) << fmt;
+#endif
+        EXPECT_FALSE(std::filesystem::exists(source)) << fmt;
+        EXPECT_TRUE(std::filesystem::exists(target)) << fmt;
+        std::filesystem::remove(backups.front());
+    }
+}
+
+TEST_F(BackupPolicyTest, FormatDate)
+{
+    const std::time_t now = std::time(nullptr);
+    EXPECT_EQ(App::BackupPolicy::formatDate("a%%b", now), "a%b");
+    EXPECT_EQ(App::BackupPolicy::formatDate("%Y-%m-%d", now).size(), 10U);
+    // Too long, in plain characters and inside a specifier
+    EXPECT_EQ(App::BackupPolicy::formatDate(std::string(200, 'x'), now), "");
+    std::string longFormat;
+    for (int i = 0; i < 40; ++i) {
+        longFormat += "%c";
+    }
+    EXPECT_EQ(App::BackupPolicy::formatDate(longFormat, now), "");
 }
 
 TEST_F(BackupPolicyTest, DISABLED_TimestampWithInvalidFormatStringThrows)

@@ -19,9 +19,11 @@
  *                                                                            *
  ******************************************************************************/
 
+#include <ctime>
 #include <limits>
 
 #include <zlib.h>
+#include <App/BackupPolicy.h>
 #include <App/License.h>
 #include <Gui/AutoSaver.h>
 
@@ -86,17 +88,10 @@ DlgSettingsDocumentImp::~DlgSettingsDocumentImp() = default;
 
 void DlgSettingsDocumentImp::onDateFormatChanged(const QString& text)
 {
-    std::time_t now = std::time(nullptr);
-    std::tm local_tm {};
-#if defined(_WIN32)
-    localtime_s(&local_tm, &now);
-#else
-    localtime_r(&now, &local_tm);
-#endif
-    constexpr size_t bufferLength = 128;
-    std::array<char, bufferLength> buffer {};
-    std::strftime(buffer.data(), bufferLength, text.toUtf8().constData(), &local_tm);
-    QString preview = QString::fromUtf8(buffer.data());
+    // Empty for a format that is not valid, e.g. one that is still being typed
+    QString preview = QString::fromStdString(
+        App::BackupPolicy::formatDate(text.toStdString(), std::time(nullptr))
+    );
 
     QString invalidChars;
 #if defined(_WIN32)

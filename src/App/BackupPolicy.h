@@ -22,6 +22,7 @@
 #include "FCGlobal.h"
 
 #include <boost/regex.hpp>
+#include <ctime>
 #include <string>
 #include <Base/FileInfo.h>
 
@@ -46,6 +47,9 @@ public:
     /// A relative path is relative to the directory of the document.
     void setBackupDirectory(const std::string& dir);
     void apply(const std::string& sourcename, const std::string& targetname);
+    /// Format a time, in local time, with a format of strftime(). Returns an empty string if the
+    /// format is not valid or the result is too long.
+    static std::string formatDate(const std::string& format, std::time_t time);
 
 private:
     std::string getBackupDirectory(const Base::FileInfo& target) const;
