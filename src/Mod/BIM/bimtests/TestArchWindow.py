@@ -690,6 +690,35 @@ class TestArchWindow(TestArchBase.TestArchBase):
             msg="The clone did not use the HoleWire of the original window.",
         )
 
+    def test_draft_clone_of_window_creates_opening(self):
+        """A Draft clone of a window, as Draft Scale makes, cuts its hole in the host too."""
+
+        wall_base = Draft.make_line(FreeCAD.Vector(0, 0, 0), FreeCAD.Vector(6000, 0, 0))
+        wall = Arch.makeWall(wall_base, width=200, height=3000)
+        self.document.recompute()
+        initial_wall_volume = wall.Shape.Volume
+
+        V = FreeCAD.Vector
+        base = self.document.addObject("Part::Feature", "HoleBase")
+        base.Shape = Part.makePolygon(
+            [V(0, 0, 0), V(500, 0, 0), V(500, 0, 400), V(0, 0, 400)], True
+        )
+        window = Arch.makeWindow(base)
+        self.document.recompute()
+
+        clone = Draft.make_clone(window, forcedraft=True)
+        clone.Placement.Base = V(1000, 0, 500)
+        self.assertTrue(Draft.isClone(clone, "Window"))
+        wall.Subtractions = [clone]
+        self.document.recompute()
+
+        self.assertAlmostEqual(
+            initial_wall_volume - wall.Shape.Volume,
+            500 * 400 * 200,
+            delta=1e-3,
+            msg="The Draft clone of the window did not cut the wall.",
+        )
+
     def test_addComponents_window_to_wall(self):
         """
         Tests the Arch.addComponents function for adding a window to a wall.

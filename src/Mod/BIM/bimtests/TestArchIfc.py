@@ -495,6 +495,38 @@ class TestArchIfc(TestArchBase.TestArchBase):
         self.assertAlmostEqual(circle.Radius, 2.0, places=6)
         self.assertAlmostEqual(arc.Shape.Curve.Radius, 2000, places=6)
 
+    def test_export_wall_cut_by_roof_and_draft_clone(self):
+        """Roofs and Draft clones of windows also give the volume they cut out of a wall."""
+        import Arch
+        import Draft
+        import Part
+        from importers import exportIFC
+
+        line = Draft.make_line(FreeCAD.Vector(0, 0, 0), FreeCAD.Vector(6000, 0, 0))
+        wall = Arch.makeWall(line, width=200, height=3000)
+        box = self.document.addObject("Part::Box", "RoofBase")
+        box.Length, box.Width, box.Height = 7000, 2000, 100
+        box.Placement.Base = FreeCAD.Vector(-500, -1000, 2500)
+        roof = Arch.makeRoof(box)
+        points = [(0, 0, 0), (500, 0, 0), (500, 0, 400), (0, 0, 400)]
+        base = self.document.addObject("Part::Feature", "HoleBase")
+        base.Shape = Part.makePolygon([FreeCAD.Vector(p) for p in points], True)
+        window = Arch.makeWindow(base)
+        self.document.recompute()
+        clone = Draft.make_clone(window, forcedraft=True)
+        clone.Placement.Base = FreeCAD.Vector(1000, 0, 500)
+        wall.Subtractions = [roof, clone]
+        self.document.recompute()
+
+        path = os.path.join(tempfile.mkdtemp(), "wall_cut.ifc")
+        exportIFC.export([wall], path)
+        voids = ifcopenshell.open(path).by_type("IfcRelVoidsElement")
+        openings = {rel.RelatedOpeningElement.Name: rel for rel in voids}
+        self.assertEqual(set(openings), {roof.Label, clone.Label})
+        for rel in voids:
+            self.assertEqual(rel.RelatingBuildingElement.Name, wall.Label)
+            self.assertIsNotNone(rel.RelatedOpeningElement.Representation)
+
     def test_export_closed_wire_curve_is_closed(self):
         """The polyline curve of a closed wire ends at its first point, otherwise
         the closing segment is lost (e.g. in 2D annotations and closed profiles)."""

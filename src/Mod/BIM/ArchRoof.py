@@ -826,7 +826,7 @@ class _Roof(ArchComponent.Component):
         else:
             FreeCAD.Console.PrintMessage(translate("Arch", "Unable to create a roof"))
 
-    def getSubVolume(self, obj):
+    def getSubVolume(self, obj, host=None):
         """returns a volume to be subtracted"""
         custom_subvolume = getattr(obj, "Subvolume", None)
         if custom_subvolume:

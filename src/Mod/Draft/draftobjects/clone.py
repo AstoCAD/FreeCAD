@@ -153,7 +153,7 @@ class Clone(DraftObject):
     def onChanged(self, obj, prop):
         self.props_changed_store(prop)
 
-    def getSubVolume(self, obj, placement=None):
+    def getSubVolume(self, obj, placement=None, host=None):
         # this allows clones of arch windows to return a subvolume too
         if obj.Objects:
             if hasattr(obj.Objects[0], "Proxy"):
@@ -161,7 +161,7 @@ class Clone(DraftObject):
                     if not placement:
                         # clones must displace the original subvolume too
                         placement = obj.Placement
-                    return obj.Objects[0].Proxy.getSubVolume(obj.Objects[0], placement)
+                    return obj.Objects[0].Proxy.getSubVolume(obj.Objects[0], placement, host=host)
         return None
 
 
