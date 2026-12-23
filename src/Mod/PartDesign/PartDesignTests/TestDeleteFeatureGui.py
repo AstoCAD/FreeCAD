@@ -7,6 +7,7 @@ import FreeCAD as App
 import FreeCADGui as Gui
 import PartDesign
 import PartDesignGui
+from PySide import QtCore, QtWidgets
 
 
 class TestDeleteFeatureGui(unittest.TestCase):
@@ -53,3 +54,52 @@ class TestDeleteFeatureGui(unittest.TestCase):
         self.assertIsNone(self.doc.getObject("Box"))
         self.assertIsNone(self.doc.getObject("Box001"))
         self.assertIsNotNone(self.doc.getObject("Body001"))
+
+    def addBoolean(self):
+        self.tool = self.doc.addObject("PartDesign::Body", "ToolBody")
+        self.tool.newObject("PartDesign::AdditiveBox", "ToolBox")
+        boolean = self.body.newObject("PartDesign::Boolean", "Boolean")
+        boolean.setObjects([self.tool])
+        self.tool.Visibility = False
+        self.doc.recompute()
+
+    def deleteObject(self, obj):
+        Gui.Selection.clearSelection()
+        Gui.Selection.addSelection(self.doc.Name, obj.Name)
+        Gui.runCommand("Std_Delete", 0)
+        Gui.updateGui()
+
+    def assertOnlyToolBodyIsLeft(self):
+        for name in ("Body", "Box", "Box001", "Boolean"):
+            self.assertIsNone(self.doc.getObject(name), name)
+        for name in ("ToolBody", "ToolBox"):
+            self.assertIsNotNone(self.doc.getObject(name), name)
+        self.assertTrue(self.tool.Visibility)
+
+    def testBooleanToolsSurviveDeletingBody(self):
+        # https://github.com/FreeCAD/FreeCAD/issues/35132
+        self.doc.UndoMode = 1
+        self.addBoolean()
+        self.deleteObject(self.body)
+        self.assertOnlyToolBodyIsLeft()
+
+        self.doc.undo()
+        for name in ("Body", "Box", "Box001", "Boolean", "ToolBody", "ToolBox"):
+            self.assertIsNotNone(self.doc.getObject(name), name)
+        self.assertEqual(self.doc.getObject("Boolean").Group, [self.tool])
+        self.assertFalse(self.tool.Visibility)
+
+    def testBooleanToolsSurviveDeletingFolderOfBody(self):
+        self.addBoolean()
+        folder = self.doc.addObject("App::DocumentObjectGroup", "Folder")
+        folder.addObject(self.body)
+
+        def deleteContents():
+            dialog = QtWidgets.QApplication.activeModalWidget()
+            if isinstance(dialog, QtWidgets.QMessageBox):
+                dialog.button(QtWidgets.QMessageBox.Yes).click()
+
+        QtCore.QTimer.singleShot(500, deleteContents)
+        self.deleteObject(folder)
+        self.assertIsNone(self.doc.getObject("Folder"))
+        self.assertOnlyToolBodyIsLeft()

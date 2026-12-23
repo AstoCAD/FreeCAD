@@ -59,10 +59,13 @@ void deleteGroupContentsRecursively(App::GroupExtension* group)
             continue;
         }
 
-        // if the child is a group, recursively delete its contents first
+        // if the child is a group, recursively delete its contents first. A group with global scope
+        // (PartDesign::Boolean) only refers to objects that do not belong to it.
         if (child->hasExtension(App::GroupExtension::getExtensionClassTypeId())) {
             auto* childGroup = child->getExtensionByType<App::GroupExtension>();
-            deleteGroupContentsRecursively(childGroup);
+            if (childGroup->Group.getScope() != App::LinkScope::Global) {
+                deleteGroupContentsRecursively(childGroup);
+            }
         }
 
         Gui::Document* guiDoc = Application::Instance->getDocument(child->getDocument());

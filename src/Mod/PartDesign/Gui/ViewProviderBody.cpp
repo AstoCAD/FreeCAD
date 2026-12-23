@@ -27,8 +27,10 @@
 #include <QMenu>
 
 #include <string>
+#include <vector>
 
 #include <App/Document.h>
+#include <App/DocumentObserver.h>
 #include <App/GeoFeature.h>
 #include <App/Origin.h>
 #include <App/Part.h>
@@ -43,6 +45,7 @@
 #include <Gui/ViewProviderDatum.h>
 #include <Mod/Part/App/PropertyTopoShape.h>
 #include <Mod/PartDesign/App/Body.h>
+#include <Mod/PartDesign/App/FeatureBoolean.h>
 #include <Mod/PartDesign/App/FeatureSketchBased.h>
 #include <Mod/PartDesign/App/FeatureBase.h>
 #include <Mod/PartDesign/App/ShapeBinder.h>
@@ -373,8 +376,28 @@ bool ViewProviderBody::doubleClicked()
 
 bool ViewProviderBody::onDelete(const std::vector<std::string>&)
 {
+    // removeObjectsFromDocument() also deletes the content of the groups in the body. The tools of
+    // a Boolean are references that do not belong to it, so remove the Booleans alone first.
+    std::vector<App::DocumentObjectT> tools;
+    const auto& group = getObject<PartDesign::Body>()->Group.getValues();
+    const std::vector<App::DocumentObjectT> features(group.begin(), group.end());
+    for (const auto& feature : features) {
+        if (auto* boolean = freecad_cast<PartDesign::Boolean*>(feature.getObject())) {
+            const auto& booleanTools = boolean->Group.getValues();
+            tools.insert(tools.end(), booleanTools.begin(), booleanTools.end());
+            FCMD_OBJ_DOC_CMD(boolean, "removeObject('" << feature.getObjectName() << "')");
+        }
+    }
+
     // TODO May be do it conditionally? (2015-09-05, Fat-Zer)
     FCMD_OBJ_CMD(getObject(), "removeObjectsFromDocument()");
+
+    // The Boolean hid its tools: show them, as when only the Boolean is deleted
+    for (const auto& tool : tools) {
+        if (auto* vp = Gui::Application::Instance->getViewProvider(tool.getObject())) {
+            vp->show();
+        }
+    }
     return true;
 }
 
