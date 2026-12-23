@@ -243,6 +243,8 @@ public:
     void reattach(App::DocumentObject* pcObj) override;
 
     bool isSelectable() const override;
+    /// Makes the link unselectable for a while, without changing the Selectable property
+    void setSelectionBlocked(bool blocked);
 
     bool useNewSelectionModel() const override
     {
@@ -424,7 +426,10 @@ protected:
     mutable qint64 overlayCacheKey;
 
 private:
+    void updatePickStyle();
+
     SoPickStyle* pcPickStyle {nullptr};
+    bool selectionBlocked {false};
     Gui::ViewProviderSuppressibleExtension suppressibleExt;
 };
 

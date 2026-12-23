@@ -9,11 +9,13 @@ import os
 import shutil
 import tempfile
 import unittest
+import zipfile
 
 import FreeCAD as App
 
 if App.GuiUp:
     import FreeCADGui as Gui
+    from pivy import coin
     from PySide import QtCore, QtWidgets
 
 
@@ -36,6 +38,14 @@ def _shown(widget):
             return False
         widget = widget.parentWidget()
     return True
+
+
+def _is_selectable(obj):
+    # Isolation blocks the selection in the scene only, not with the Selectable property
+    root = obj.ViewObject.RootNode
+    children = [root.getChild(i) for i in range(root.getNumChildren())]
+    style = next(node for node in children if isinstance(node, coin.SoPickStyle))
+    return style.style.getValue() != coin.SoPickStyle.UNPICKABLE
 
 
 @unittest.skipUnless(App.GuiUp, "requires GUI")
@@ -63,7 +73,7 @@ class TestIsolationGui(unittest.TestCase):
             App.setActiveDocument(self.previous)
 
     def _selectable(self):
-        return [bool(box.ViewObject.Selectable) for box in self.boxes]
+        return [_is_selectable(box) for box in self.boxes]
 
     def _isolate(self, obj, sub=""):
         Gui.Selection.clearSelection()
@@ -105,10 +115,16 @@ class TestIsolationGui(unittest.TestCase):
         link.Placement.Base = App.Vector(0, 40, 0)
         self.doc.recompute()
         self._isolate(link, "Face1")
-        self.assertTrue(link.ViewObject.Selectable)
+        self.assertTrue(_is_selectable(link))
         self.assertEqual(self._selectable(), [False, False, True])
         Gui.runCommand("Std_EndIsolation")
+        self.assertTrue(_is_selectable(link))
+
+        self._isolate(self.boxes[0])
+        self.assertFalse(_is_selectable(link))
         self.assertTrue(link.ViewObject.Selectable)
+        Gui.runCommand("Std_EndIsolation")
+        self.assertTrue(_is_selectable(link))
 
     def test_does_not_modify_the_document(self):
         # The App save leaves the view providers' pending changes: start from a clean state
@@ -135,6 +151,43 @@ class TestIsolationGui(unittest.TestCase):
         finally:
             App.closeDocument(other.Name)
         Gui.runCommand("Std_EndIsolation")
+
+    def test_recovery_file_keeps_the_isolation_out(self):
+        # The recovery file is written without the signals of a normal save
+        self._isolate(self.boxes[0])
+        self.assertTrue(App.writeRecoverySnapshotToTransientDir(self.doc))
+        Gui.runCommand("Std_EndIsolation")
+
+        path = os.path.join(self.tmp, "recovery.FCStd")
+        shutil.copy(os.path.join(self.doc.TransientDir, "fc_recovery_file.fcstd"), path)
+        with zipfile.ZipFile(path) as recovery:
+            self.assertIn("GuiDocument.xml", recovery.namelist())
+        other = App.openDocument(path)
+        try:
+            for name in ("Box0", "Box1", "Box2"):
+                self.assertTrue(other.getObject(name).ViewObject.Selectable, name)
+        finally:
+            App.closeDocument(other.Name)
+
+    def test_undoing_a_deletion_brings_the_object_back_selectable(self):
+        params = App.ParamGet("User parameter:BaseApp/Preferences/View")
+        previous = params.GetInt("IsolationMode", 0)
+        self.addCleanup(params.SetInt, "IsolationMode", previous)
+        self.doc.UndoMode = 1
+
+        for mode in (0, 2):
+            with self.subTest(mode=mode):
+                params.SetInt("IsolationMode", mode)
+                self._isolate(self.boxes[0])
+                self.doc.openTransaction("Delete")
+                self.doc.removeObject("Box1")
+                self.doc.commitTransaction()
+                Gui.runCommand("Std_EndIsolation")
+                self.doc.undo()
+                self.boxes[1] = self.doc.getObject("Box1")
+                self.assertTrue(self.boxes[1].ViewObject.Selectable)
+                self.assertEqual(self._selectable(), [True, True, True])
+                self.assertEqual(self._visible_in_scene(), [True, True, True])
 
     def test_deleting_and_closing_during_isolation(self):
         self._isolate(self.boxes[0])

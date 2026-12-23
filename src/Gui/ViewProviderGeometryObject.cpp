@@ -578,8 +578,16 @@ void ViewProviderGeometryObject::show()
     showBoundingBox(BoundingBox.getValue());
 }
 
+void ViewProviderGeometryObject::setSelectionBlocked(bool blocked)
+{
+    selectionBlocked = blocked;
+    setSelectable(Selectable.getValue());
+}
+
 void ViewProviderGeometryObject::setSelectable(bool selectable)
 {
+    selectable = selectable && !selectionBlocked;
+
     SoSearchAction sa;
     sa.setInterest(SoSearchAction::ALL);
     sa.setSearchingAll(true);

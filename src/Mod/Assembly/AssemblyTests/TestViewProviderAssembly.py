@@ -154,6 +154,17 @@ class TestViewProviderAssembly(unittest.TestCase):
         # Std_IsolateSelection isolates a component picked by one of its faces, and the
         # joint isolation of the assembly does not undo it when the selection changes.
         import FreeCADGui as Gui
+        from pivy import coin
+
+        def selectable():
+            # The selection is blocked in the scene only, not with the Selectable property
+            result = []
+            for obj in (self.first, self.second):
+                root = obj.ViewObject.RootNode
+                children = [root.getChild(i) for i in range(root.getNumChildren())]
+                style = next(node for node in children if isinstance(node, coin.SoPickStyle))
+                result.append(style.style.getValue() != coin.SoPickStyle.UNPICKABLE)
+            return result
 
         Gui.ActiveDocument.setEdit(self.assembly)
         self.addCleanup(Gui.ActiveDocument.resetEdit)
@@ -161,11 +172,12 @@ class TestViewProviderAssembly(unittest.TestCase):
         Gui.Selection.clearSelection()
         Gui.Selection.addSelection(self.doc.Name, self.assembly.Name, "First.Face1")
         Gui.runCommand("Std_IsolateSelection")
-        self.assertTrue(self.first.ViewObject.Selectable)
-        self.assertFalse(self.second.ViewObject.Selectable)
+        self.assertEqual(selectable(), [True, False])
 
         self._change_selection()
-        self.assertEqual(self._state(), ((True, True), (True, False)))
+        self.assertEqual(selectable(), [True, False])
+        self.assertEqual(self._state(), ((True, True), (True, True)))
 
         Gui.runCommand("Std_EndIsolation")
+        self.assertEqual(selectable(), [True, True])
         self.assertEqual(self._state(), ((True, True), (True, True)))

@@ -137,8 +137,10 @@ public:
 
     bool isSelectable() const override
     {
-        return Selectable.getValue();
+        return Selectable.getValue() && !selectionBlocked;
     }
+    /// Makes the object unselectable for a while, without changing the Selectable property
+    void setSelectionBlocked(bool blocked);
 
     /**
      * Returns a list of picked points from the geometry under \a getRoot().
@@ -200,6 +202,7 @@ protected:
     SoNodeSensor* pcSwitchSensor {nullptr};
 
 private:
+    bool selectionBlocked {false};
     /// The look before anything was loaded, only used while a file is loaded
     App::Material initialAppearance;
     /// The appearance before its current change

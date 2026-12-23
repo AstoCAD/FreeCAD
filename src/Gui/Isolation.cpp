@@ -34,7 +34,7 @@
 #include <App/Document.h>
 #include <App/DocumentObject.h>
 #include <App/Material.h>
-#include <Base/Tools.h>
+#include <Base/Color.h>
 
 #include "Isolation.h"
 #include "Application.h"
@@ -51,29 +51,18 @@ using namespace Gui;
 
 namespace
 {
-/// Isolation changes the selectability of the other objects for a while only: the
-/// document must not become modified because of it
-App::PropertyBool* selectableProperty(ViewProvider* vp)
+/// Only geometry and links are shown in the 3D view: false for the other view providers
+bool setSelectionBlocked(ViewProvider* vp, bool blocked)
 {
     if (auto* vpl = dynamic_cast<ViewProviderLink*>(vp)) {
-        return &vpl->Selectable;
+        vpl->setSelectionBlocked(blocked);
+        return true;
     }
     if (auto* vpg = dynamic_cast<ViewProviderGeometryObject*>(vp)) {
-        return &vpg->Selectable;
+        vpg->setSelectionBlocked(blocked);
+        return true;
     }
-    return nullptr;
-}
-
-void setSelectable(App::PropertyBool& prop, bool selectable)
-{
-    if (prop.getValue() == selectable) {
-        return;
-    }
-    Base::ObjectStatusLocker<App::Property::Status, App::Property> guard(
-        App::Property::NoModify,
-        &prop
-    );
-    prop.setValue(selectable);
+    return false;
 }
 
 ParameterGrp::handle viewParameters()
@@ -302,14 +291,10 @@ void Isolation::apply(const App::Document* doc, DocumentState& state)
             continue;
         }
         auto* vp = Application::Instance->getViewProvider(obj);
-        App::PropertyBool* selectable = selectableProperty(vp);
-        if (!selectable) {
-            continue;  // only geometry and links are shown in the 3D view
+        if (!setSelectionBlocked(vp, true)) {
+            continue;
         }
-
         auto& objState = state.changed[obj];
-        objState.selectable = selectable->getValue();
-        setSelectable(*selectable, false);
 
         // Hidden in the scene only: the Visibility property would go to the undo stack
         if (current == Mode::Hidden) {
@@ -333,25 +318,28 @@ void Isolation::apply(const App::Document* doc, DocumentState& state)
 void Isolation::restore(DocumentState& state)
 {
     for (const auto& [obj, objState] : state.changed) {
-        if (!obj->isAttachedToDocument()) {
-            continue;
-        }
-        auto* vp = Application::Instance->getViewProvider(obj);
-        App::PropertyBool* selectable = selectableProperty(vp);
-        if (!selectable) {
-            continue;
-        }
-        setSelectable(*selectable, objState.selectable);
-        // Unless the object was hidden or shown again meanwhile
-        SoSwitch* modeSwitch = vp->getModeSwitch();
-        if (objState.hiddenMode >= 0 && modeSwitch->whichChild.getValue() == SO_SWITCH_NONE
-            && obj->Visibility.getValue()) {
-            modeSwitch->whichChild = objState.hiddenMode;
-        }
-        SoSelectionElementAction action(SoSelectionElementAction::Color, true);
-        action.apply(vp->getRoot());
+        restoreObject(obj, objState);
     }
     state.changed.clear();
+}
+
+void Isolation::restoreObject(const App::DocumentObject* obj, const ObjectState& objState)
+{
+    if (!obj->isAttachedToDocument()) {
+        return;
+    }
+    auto* vp = Application::Instance->getViewProvider(obj);
+    if (!setSelectionBlocked(vp, false)) {
+        return;
+    }
+    // Unless the object was hidden or shown again meanwhile
+    SoSwitch* modeSwitch = vp->getModeSwitch();
+    if (objState.hiddenMode >= 0 && modeSwitch->whichChild.getValue() == SO_SWITCH_NONE
+        && obj->Visibility.getValue()) {
+        modeSwitch->whichChild = objState.hiddenMode;
+    }
+    SoSelectionElementAction action(SoSelectionElementAction::Color, true);
+    action.apply(vp->getRoot());
 }
 
 void Isolation::addPanel(const App::Document* doc, DocumentState& state)
@@ -392,7 +380,11 @@ void Isolation::slotDeletedObject(const App::DocumentObject& obj)
         return;
     }
     auto* key = const_cast<App::DocumentObject*>(&obj);
-    it->second.changed.erase(key);
+    // Undoing the deletion brings the same view provider back
+    if (auto changed = it->second.changed.find(key); changed != it->second.changed.end()) {
+        restoreObject(key, changed->second);
+        it->second.changed.erase(changed);
+    }
     it->second.isolated.erase(key);
 }
 

@@ -1989,7 +1989,18 @@ ViewProviderLink::~ViewProviderLink()
 
 bool ViewProviderLink::isSelectable() const
 {
-    return Selectable.getValue();
+    return Selectable.getValue() && !selectionBlocked;
+}
+
+void ViewProviderLink::setSelectionBlocked(bool blocked)
+{
+    selectionBlocked = blocked;
+    updatePickStyle();
+}
+
+void ViewProviderLink::updatePickStyle()
+{
+    pcPickStyle->style = isSelectable() ? SoPickStyle::SHAPE : SoPickStyle::UNPICKABLE;
 }
 
 void ViewProviderLink::attach(App::DocumentObject* pcObj)
@@ -2075,7 +2086,7 @@ QPixmap ViewProviderLink::getOverlayPixmap() const
 void ViewProviderLink::onChanged(const App::Property* prop)
 {
     if (prop == &Selectable) {
-        pcPickStyle->style = Selectable.getValue() ? SoPickStyle::SHAPE : SoPickStyle::UNPICKABLE;
+        updatePickStyle();
     }
 
     if (prop == &ChildViewProvider) {

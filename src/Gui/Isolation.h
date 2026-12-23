@@ -50,9 +50,9 @@ class Document;
 /** Isolation of some objects of a document.
  *
  * The other visible objects of the document become transparent, wireframe or hidden, and
- * unselectable, until the isolation ends. Only the scene and the Selectable view property
- * are changed, and the document is not marked as modified. The isolation is suspended
- * while the document is saved, so the saved file keeps the original selectability.
+ * unselectable, until the isolation ends. Only the scene is changed, no property of the
+ * objects. The isolation is suspended while the document is saved, so that the thumbnail
+ * of the file shows the document as it is.
  */
 class GuiExport Isolation
 {
@@ -91,7 +91,6 @@ private:
 
     struct ObjectState
     {
-        bool selectable {true};
         /// The display mode shown before the object was hidden, -1 when it was not hidden
         int hiddenMode {-1};
     };
@@ -105,6 +104,7 @@ private:
 
     void apply(const App::Document* doc, DocumentState& state);
     void restore(DocumentState& state);
+    static void restoreObject(const App::DocumentObject* obj, const ObjectState& objState);
     void addPanel(const App::Document* doc, DocumentState& state);
     void removePanel(const App::Document* doc, DocumentState& state);
 
