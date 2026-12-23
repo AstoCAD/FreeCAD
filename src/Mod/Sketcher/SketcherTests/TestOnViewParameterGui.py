@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 # SPDX-FileNotice: Part of the FreeCAD project.
 
+import importlib
 import FreeCAD
 from PySide import QtCore, QtGui
 from SketcherTests.GuiTestCase import FreeCADGui, SketcherGuiTestCase
@@ -116,6 +117,16 @@ class TestOnViewParameterGui(SketcherGuiTestCase):
             "Expected sketch edit mode to be inactive",
         )
 
+    @staticmethod
+    def fit_view(view):
+        """An empty sketch can end up very small in the view: the fields then show other units,
+        which numbers typed without a unit get, too."""
+        view.fitAll()
+        importlib.import_module("pivy.coin")  # needed to get the camera node
+        height = view.getCameraNode().height
+        if height.getValue() < 50:
+            height.setValue(100)
+
     def begin_sketch_edit_with_task_dialog(self):
         FreeCADGui.getMainWindow().show()
         FreeCADGui.ActiveDocument.setEdit(self.sketch.Name)
@@ -130,7 +141,7 @@ class TestOnViewParameterGui(SketcherGuiTestCase):
 
         view = FreeCADGui.ActiveDocument.ActiveView
         view.viewTop()
-        view.fitAll()
+        self.fit_view(view)
         self.pump(100)
 
         viewport = view.graphicsView().viewport()
@@ -146,7 +157,7 @@ class TestOnViewParameterGui(SketcherGuiTestCase):
                 if width <= 0 or height <= 0:
                     return False
 
-                view.fitAll()
+                self.fit_view(view)
                 point = self.viewport_to_qpoint(view, viewport, view.getPointOnScreen(origin))
                 interior_rect = viewport.rect().adjusted(20, 20, -20, -20)
                 if not interior_rect.contains(point):
@@ -293,7 +304,7 @@ class TestOnViewParameterGui(SketcherGuiTestCase):
         self.begin_sketch_edit_with_task_dialog()
         view = FreeCADGui.ActiveDocument.ActiveView
         view.viewTop()
-        view.fitAll()
+        self.fit_view(view)
         self.pump(150)
         viewport = view.graphicsView().viewport()
         origin_point = self.viewport_to_qpoint(
@@ -444,7 +455,7 @@ class TestOnViewParameterGui(SketcherGuiTestCase):
         self.begin_sketch_edit_with_task_dialog()
         view = FreeCADGui.ActiveDocument.ActiveView
         view.viewTop()
-        view.fitAll()
+        self.fit_view(view)
         self.pump(150)
         self.assertTrue(self.origin_marker_is("CIRCLE_FILLED"))
 
@@ -478,7 +489,7 @@ class TestOnViewParameterGui(SketcherGuiTestCase):
         self.begin_sketch_edit_with_task_dialog()
         view = FreeCADGui.ActiveDocument.ActiveView
         view.viewTop()
-        view.fitAll()
+        self.fit_view(view)
         self.pump(150)
         viewport = view.graphicsView().viewport()
 
@@ -493,7 +504,7 @@ class TestOnViewParameterGui(SketcherGuiTestCase):
                 self.wait_until(lambda: self.origin_marker_is("CIRCLE_LINE"), timeout_ms=3000),
                 f"Expected {command} to activate its drawing handler",
             )
-            view.fitAll()
+            self.fit_view(view)
             origin = self.viewport_to_qpoint(
                 view,
                 viewport,
@@ -1113,7 +1124,7 @@ class TestOnViewParameterGui(SketcherGuiTestCase):
         self.sketch.ViewObject.Autoconstraints = True
         view = FreeCADGui.ActiveDocument.ActiveView
         view.viewTop()
-        view.fitAll()
+        self.fit_view(view)
         self.pump(100)
         viewport = view.graphicsView().viewport()
         FreeCADGui.runCommand("Sketcher_CreateCircle")
