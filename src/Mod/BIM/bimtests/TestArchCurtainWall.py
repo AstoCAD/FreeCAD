@@ -19,8 +19,13 @@
 #                                                                              #
 ################################################################################
 
+from types import SimpleNamespace
+from unittest import mock
+
 import Arch
+import Draft
 from bimtests import TestArchBase
+from draftutils import gui_utils
 
 
 class TestArchCurtainWall(TestArchBase.TestArchBase):
@@ -35,3 +40,23 @@ class TestArchCurtainWall(TestArchBase.TestArchBase):
             curtain_wall, "makeCurtainWall failed to create a curtain wall object."
         )
         self.assertEqual(curtain_wall.Label, "TestCurtainWall", "Curtain wall label is incorrect.")
+
+    def test_autogroup_single_host(self):
+        """Draft.autogroup handles objects whose Host is a single link: a curtain wall
+        without a host goes to the active group, a hosted one is left to its host."""
+        group = self.document.addObject("App::DocumentObjectGroup", "ActiveGroup")
+        wall = Arch.makeWall(None, 1000, 200, 3000)
+        free = Arch.makeCurtainWall(name="Free")
+        hosted = Arch.makeCurtainWall(name="Hosted")
+        hosted.Host = wall
+
+        # autogroup() returns early without the GUI: give it the two objects it needs
+        tool_bar = SimpleNamespace(autogroup=group.Name, isConstructionMode=lambda: False)
+        app = SimpleNamespace(GuiUp=True, ActiveDocument=self.document)
+        gui = SimpleNamespace(draftToolBar=tool_bar)
+        with mock.patch.object(gui_utils, "App", app), mock.patch.object(
+            gui_utils, "Gui", gui, create=True
+        ):
+            Draft.autogroup(free)
+            Draft.autogroup(hosted)
+        self.assertEqual(group.Group, [free])
