@@ -271,6 +271,60 @@ class TestPositionSectionSelectionGui(unittest.TestCase):
         )
         return group, front, right
 
+    def _lone_item(self):
+        """The view that TechDraw_View makes: a projection group item without a group."""
+        item = self.doc.addObject("TechDraw::DrawProjGroupItem", "LoneItem")
+        self.page.addView(item)
+        item.Source = [self.source]
+        item.Direction = App.Vector(0, 0, 1)
+        item.ScaleType = "Custom"
+        item.Scale = 1
+        item.X, item.Y = 60, 170
+        self.doc.recompute()
+        self.assertTrue(
+            self._wait(lambda: item.getVisibleEdges() and "Up-to-date" in item.State),
+            "The view was not projected",
+        )
+        return item
+
+    def _check_section_aligns_with(self, base, x, y):
+        """Align the section with a base view whose centre is at x, y on the page."""
+        self.section.BaseView = base
+        self.section.X, self.section.Y = x + 60, y + 15
+        self.doc.recompute()
+        self._pump(300)
+        self._select([(self.section, "")])
+        self._run()
+        self.assertAlmostEqual(self.section.X.Value, x + 60, places=5)
+        self.assertAlmostEqual(self.section.Y.Value, y, places=5)
+
+        self.section.X, self.section.Y = x + 60, y + 15
+        edge = self.section.getEdgeBySelection("Edge0")
+        point = base.getVertexBySelection("Vertex0").Point * base.Scale
+        self._select([(self.section, "Edge0"), (base, "Vertex0")])
+        self._run()
+        start = edge.Vertexes[0].Point * base.Scale
+        offset = (App.Vector(x, y, 0) + point) - (
+            App.Vector(self.section.X.Value, self.section.Y.Value, 0) + start
+        )
+        self.assertAlmostEqual(offset.cross(edge.Curve.Direction).Length, 0, places=5)
+
+    def test_section_of_a_view_without_group(self):
+        # https://github.com/FreeCAD/FreeCAD/issues/34977
+        item = self._lone_item()
+        self._check_section_aligns_with(item, 60, 170)
+
+    def test_section_of_a_group_anchor(self):
+        group, front, _right = self._group()
+        self._check_section_aligns_with(front, group.X.Value, group.Y.Value)
+
+    def test_section_of_a_secondary_group_view(self):
+        group, _front, right = self._group()
+        self.assertGreater(abs(right.X.Value), 1)
+        self._check_section_aligns_with(
+            right, group.X.Value + right.X.Value, group.Y.Value + right.Y.Value
+        )
+
     @staticmethod
     def _mouse(widget, event_type, position, button, buttons):
         viewport = widget.viewport()

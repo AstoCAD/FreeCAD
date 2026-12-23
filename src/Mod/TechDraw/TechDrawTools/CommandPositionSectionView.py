@@ -63,10 +63,7 @@ class CommandPositionSectionView:
             if Utils.getSelView():
                 sectionView = Utils.getSelView()
                 if sectionView.TypeId == 'TechDraw::DrawViewSection':
-                    baseView = sectionView.BaseView
-                    if baseView.TypeId == "TechDraw::DrawProjGroupItem":
-                        baseView = baseView.InList[0]
-                    basePoint = App.Vector(baseView.X,baseView.Y,0.0)
+                    basePoint = self.getPagePosition(sectionView.BaseView)
                     sectionPoint = App.Vector(sectionView.X,sectionView.Y,0.0)
                     moveVector = sectionPoint.sub(basePoint)
                     if abs(moveVector.x) > abs(moveVector.y):
@@ -84,13 +81,11 @@ class CommandPositionSectionView:
                 baseSel = Utils.getSelVertexes(1,1)
                 sectionView = Utils.getSelView(0)
                 baseView = Utils.getSelView(1)
-                if baseView.TypeId == "TechDraw::DrawProjGroupItem":
-                    baseView = baseView.InList[0]
 
                 basePoint = baseSel[0].Point
                 sectionPoint = sectionSel[0].Point
                 Scale = baseView.Scale
-                centerBase = App.Vector(baseView.X,baseView.Y,0)
+                centerBase = self.getPagePosition(baseView)
                 basePoint = centerBase+basePoint*Scale
                 centerSection = App.Vector(sectionView.X,sectionView.Y,0)
                 sectionPoint = centerSection+sectionPoint*Scale
@@ -108,6 +103,17 @@ class CommandPositionSectionView:
             return Utils.havePage() and Utils.haveView()
         else:
             return False
+
+    def getPagePosition(self, view):
+        """Return the position of a view on the page.
+
+        The position of a view in a projection group is relative to the group.
+        """
+        position = App.Vector(view.X, view.Y, 0.0)
+        for parent in view.InList:
+            if parent.isDerivedFrom("TechDraw::DrawProjGroup"):
+                return position + App.Vector(parent.X, parent.Y, 0.0)
+        return position
 
     def getTrianglePoint(self,p1,dir,p2):
         '''
