@@ -325,6 +325,33 @@ class TestSuppressedStrikethrough(unittest.TestCase):
             "Unsuppressed feature should not have strikethrough font",
         )
 
+    def testSuppressingFailedFeatureShowsStrikethrough(self):
+        """github issue #32543: a feature can be suppressed because it fails."""
+        self._createBodyWithBox()
+        fillet = self.Doc.addObject("PartDesign::Fillet", "Fillet")
+        self.Body.addObject(fillet)
+        fillet.Base = (self.Box, ["Edge1"])
+        fillet.Radius = 500.0
+        self.Doc.recompute()
+        QtGui.QApplication.processEvents()
+        self.assertFalse(fillet.isValid())
+
+        fillet.Suppressed = True
+        self.Doc.recompute()
+        self.assertTrue(fillet.isValid())
+
+        tree = _findTreeWidget()
+        strikeOut = None
+        for _ in range(50):
+            QtGui.QApplication.processEvents()
+            strikeOut = _getTreeItemStrikeOut(tree, "Fillet")
+            if strikeOut is not None:
+                break
+            time.sleep(0.05)
+
+        self.assertIsNotNone(strikeOut, "Could not find 'Fillet' tree item")
+        self.assertTrue(strikeOut, "Suppressed feature should have strikethrough font in tree")
+
     def testStrikethroughPersistsAfterReload(self):
         """github issue #24587: strikethrough must persist after save/close/reopen."""
         self._createBodyWithBox()

@@ -51,7 +51,7 @@ void ViewProviderSuppressibleExtension::extensionUpdateData(const App::Property*
 {
     auto vp = getExtendedViewProvider();
     auto owner = vp->getObject();
-    if (!owner || !owner->isValid()) {
+    if (!owner) {
         return;
     }
 
