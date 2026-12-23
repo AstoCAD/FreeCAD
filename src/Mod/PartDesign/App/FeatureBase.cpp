@@ -24,6 +24,7 @@
 
 
 #include <Standard_Failure.hxx>
+#include <TopLoc_Location.hxx>
 
 
 #include <App/Application.h>
@@ -126,7 +127,12 @@ App::DocumentObjectExecReturn* FeatureBase::execute()
         );
     }
 
-    if (isBodyLocalFeature || isPartDesignBody) {
+    if (isBodyLocalFeature) {
+        // The placement of the source is not part of what is copied: this object has its own one,
+        // which starts as that of the source.
+        shape.setShape(shape.getShape().Located(TopLoc_Location()), false);
+    }
+    else if (isPartDesignBody) {
         shape.transformShape(shape.getTransform(), true);
     }
 

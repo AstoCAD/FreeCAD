@@ -1,8 +1,11 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 
+import os
+import tempfile
 import unittest
 
 import FreeCAD
+import Part
 import TestSketcherApp
 
 App = FreeCAD
@@ -280,6 +283,116 @@ class TestBaseFeature(unittest.TestCase):
         self.assertAlmostEqual(clone_body.Shape.BoundBox.XMax, 27)
         self.assertAlmostEqual(clone_body.Shape.BoundBox.YMin, 0)
         self.assertAlmostEqual(clone_body.Shape.BoundBox.YMax, 10)
+
+    def testCopyOfPlacedFeatureIsWhereTheFeatureIs(self):
+        # The placement of a feature inside a body was applied twice to its copy
+        def corners(shape):
+            box = shape.BoundBox
+            return [box.XMin, box.YMin, box.ZMin, box.XMax, box.YMax, box.ZMax]
+
+        def check(shape, expected):
+            for value, wanted in zip(corners(shape), corners(expected)):
+                self.assertAlmostEqual(value, wanted, places=5)
+
+        turn = App.Rotation(App.Vector(0, 0, 1), 90)
+        for placement in (
+            App.Placement(),
+            App.Placement(App.Vector(20, 0, 0), App.Rotation()),
+            App.Placement(App.Vector(20, 5, 1), turn),
+        ):
+            for body_placement in (App.Placement(), App.Placement(App.Vector(0, 100, 0), turn)):
+                with self.subTest(placement=placement, body_placement=body_placement):
+                    body = self.Doc.addObject("PartDesign::Body", "SourceBody")
+                    body.Placement = body_placement
+                    source = body.newObject("PartDesign::AdditiveBox", "Box")
+                    source.Placement = placement
+                    self.Doc.recompute()
+                    in_place = source.Shape.transformed(body_placement.toMatrix())
+
+                    # As PartDesign_Clone does: the copy starts at the placement of the feature
+                    clone_body = self.Doc.addObject("PartDesign::Body", "CloneBody")
+                    clone = self.Doc.addObject("PartDesign::FeatureBase", "Clone")
+                    clone_body.Group = [clone]
+                    clone_body.Tip = clone
+                    clone.BaseFeature = source
+                    clone.Placement = source.Placement
+
+                    based = self.Doc.addObject("PartDesign::Body", "BasedBody")
+                    based.BaseFeature = source
+                    moved = self.Doc.addObject("PartDesign::Body", "MovedBody")
+                    moved.Placement = App.Placement(App.Vector(3, 4, 5), turn)
+                    moved.BaseFeature = source
+                    self.Doc.recompute()
+
+                    check(clone.Shape, source.Shape)
+                    check(clone_body.Shape, source.Shape)
+                    check(based.Shape, in_place)
+                    check(moved.Shape, in_place)
+
+                    # The placement of the copy alone moves it
+                    clone.Placement.Base += App.Vector(0, 0, 7)
+                    self.Doc.recompute()
+                    self.assertAlmostEqual(
+                        clone_body.Shape.BoundBox.ZMin, source.Shape.BoundBox.ZMin + 7
+                    )
+
+    def makeCopyOfPlacedBox(self):
+        body = self.Doc.addObject("PartDesign::Body", "SourceBody")
+        source = body.newObject("PartDesign::AdditiveBox", "Box")
+        source.Length = 10
+        source.Placement.Base = App.Vector(20, 0, 0)
+        self.Doc.recompute()
+        clone_body = self.Doc.addObject("PartDesign::Body", "CloneBody")
+        clone = self.Doc.addObject("PartDesign::FeatureBase", "Clone")
+        clone_body.Group = [clone]
+        clone_body.Tip = clone
+        clone.BaseFeature = source
+        clone.Placement = source.Placement
+        self.Doc.recompute()
+        return source, clone, clone_body
+
+    def testCopyStaysWhenItsSourceIsMovedLater(self):
+        # The copy has a placement of its own: it follows the shape of its source, not its place
+        source, clone, clone_body = self.makeCopyOfPlacedBox()
+        based = self.Doc.addObject("PartDesign::Body", "BasedBody")
+        based.BaseFeature = source
+        self.Doc.recompute()
+
+        source.Placement.Base = App.Vector(50, 0, 0)
+        source.Length = 15
+        self.Doc.recompute()
+
+        self.assertAlmostEqual(source.Shape.BoundBox.XMin, 50)
+        for copy in (clone, clone_body, based):
+            with self.subTest(copy=copy.Name):
+                self.assertAlmostEqual(copy.Shape.BoundBox.XMin, 20)
+                self.assertAlmostEqual(copy.Shape.BoundBox.XMax, 35)
+
+    def testSavedCopyInTheWrongPlaceIsCorrected(self):
+        source, clone, clone_body = self.makeCopyOfPlacedBox()
+        # What a file holds in which the placement was applied twice: once in the geometry
+        clone.Shape = Part.makeBox(10, 10, 10, App.Vector(20, 0, 0))
+        clone.Placement = source.Placement
+        for obj in self.Doc.Objects:
+            obj.purgeTouched()
+        self.assertAlmostEqual(clone.Shape.BoundBox.XMin, 40)
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "PartDesignTestSavedCopy.FCStd")
+            self.Doc.saveCopy(path)
+            saved = FreeCAD.openDocument(path)
+            try:
+                # Neither opening nor a refresh without a change moves it, the next recompute
+                # of the copy itself does: when marked for it, or when its source changes
+                saved.recompute()
+                self.assertAlmostEqual(saved.Clone.Shape.BoundBox.XMin, 40)
+                saved.Clone.touch()
+                saved.recompute()
+                self.assertAlmostEqual(saved.Clone.Shape.BoundBox.XMin, 20)
+                self.assertAlmostEqual(saved.CloneBody.Shape.BoundBox.XMin, 20)
+                self.assertAlmostEqual(saved.Clone.Placement.Base.x, 20)
+            finally:
+                FreeCAD.closeDocument(saved.Name)
 
     def tearDown(self):
         if hasattr(App, "KeepTestDoc") and App.KeepTestDoc:
