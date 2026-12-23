@@ -1451,6 +1451,51 @@ class PartAttachNestedLCS(unittest.TestCase):
         self.Doc.recompute()
         self.assertNotIn("Invalid", feat.State)
 
+    def testThreePointPlaneOnTwoLines(self):
+        # https://github.com/FreeCAD/FreeCAD/issues/34687
+        # The second line can start on the first one: its other end then defines the plane.
+        def addLine(start, end):
+            line = self.Doc.addObject("Part::Line", "Line")
+            line.X1, line.Y1, line.Z1 = start
+            line.X2, line.Y2, line.Z2 = end
+            return line
+
+        first = addLine((0, 0, 0), (10, 0, 0))
+        feat = self.Doc.addObject("Part::Feature", "Attached")
+        feat.addExtension("Part::AttachExtensionPython")
+
+        def attach(second, mode):
+            feat.AttachmentSupport = [(first, "Edge1"), (second, "Edge1")]
+            feat.MapMode = mode
+            self.Doc.recompute()
+            return feat.Placement.Rotation.multVec(FreeCAD.Vector(0, 0, 1))
+
+        # The three points plane contains both lines (XY), the normal one only the direction
+        # across the first line
+        normals = {
+            "ThreePointsPlane": FreeCAD.Vector(0, 0, 1),
+            "ThreePointsNormal": FreeCAD.Vector(0, 1, 0),
+        }
+        starts = ((0, 0, 0), (10, 0, 0), (4, 0, 0), (4, 5, 0))
+        seconds = [addLine(start, (3, 10, 0)) for start in starts]
+        collinear = addLine((10, 0, 0), (20, 0, 0))
+        self.Doc.recompute()
+        for mode, normal in normals.items():
+            for second in seconds:
+                with self.subTest(mode=mode, start=second.Shape.Vertex1.Point):
+                    result = attach(second, mode)
+                    self.assertNotIn("Invalid", feat.State)
+                    self.assertAlmostEqual(abs(result.dot(normal)), 1)
+            with self.subTest(mode=mode, start="collinear"):
+                attach(collinear, mode)
+                self.assertIn("Invalid", feat.State)
+
+        # Lines that do not touch still use the first three points
+        attach(seconds[3], "ThreePointsPlane")
+        self.assertAlmostEqual(
+            feat.Placement.Base.distanceToPoint(FreeCAD.Vector(14 / 3, 5 / 3, 0)), 0
+        )
+
     def testIntersectionLineOnNonFacesReportsError(self):
         # The intersection line mode needs two faces; other references must give an
         # attachment error, not an OCC "TopoDS::Face" type mismatch raised to Python.

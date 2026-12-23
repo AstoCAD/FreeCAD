@@ -1994,6 +1994,22 @@ Base::Placement AttachEngine3D::_calculateAttachedPlacement(
             gp_Pnt p1 = points[1];
             gp_Pnt p2 = points[2];
 
+            const auto isOnLine01 = [&p0, &p1](const gp_Pnt& pnt) {
+                gp_Vec dir(p0, p1);
+                gp_Vec vec(p0, pnt);
+                if (dir.Magnitude() < Precision::Confusion()
+                    || vec.Magnitude() < Precision::Confusion()) {
+                    return true;
+                }
+                return dir.Normalized().Crossed(vec.Normalized()).Magnitude()
+                    < Precision::Confusion();
+            };
+            // The second of two lines can start on the first one, e.g. at a common corner. Then its
+            // other end defines the plane.
+            if (points.size() > 3 && isOnLine01(p2) && !isOnLine01(points[3])) {
+                p2 = points[3];
+            }
+
             gp_Vec vec01(p0, p1);
             gp_Vec vec02(p0, p2);
             if (vec01.Magnitude() < Precision::Confusion()
