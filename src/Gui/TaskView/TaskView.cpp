@@ -42,6 +42,7 @@
 #include <Gui/MainWindow.h>
 #include <Gui/ViewProviderDocumentObject.h>
 #include <Gui/OverlayManager.h>
+#include <Gui/OverlayWidgets.h>
 
 #include "BitmapFactory.h"
 #include "TaskView.h"
@@ -466,7 +467,14 @@ void TaskView::adjustMinimumSizeHint()
     QSize ms = minimumSizeHint();
     setMinimumWidth(ms.width());
 
-    resize(ms.width(), height());
+    // In a normal dock the layout gives the width
+    QWidget* parent = parentWidget();
+    while (parent && !qobject_cast<OverlayTabWidget*>(parent)) {
+        parent = parent->parentWidget();
+    }
+    if (parent) {
+        resize(ms.width(), height());
+    }
     OverlayManager::instance()->adjustSizeOfAreaContaining(this);
     OverlayManager::instance()->refresh(nullptr, false, false);
 }

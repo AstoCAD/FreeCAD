@@ -241,5 +241,56 @@ class TestDockParameterVisibilityGui(unittest.TestCase):
         self._document_state_unchanged()
 
 
+@unittest.skipUnless(App.GuiUp, "GUI tests require FreeCAD GUI mode")
+class TestTaskDockWidthGui(unittest.TestCase):
+    """The task panel fills the width of a normal dock."""
+
+    class Panel:
+        def __init__(self):
+            self.form = QtWidgets.QWidget()
+            self.form.setMinimumWidth(120)
+
+    @staticmethod
+    def _pump(milliseconds):
+        loop = QtCore.QEventLoop()
+        QtCore.QTimer.singleShot(milliseconds, loop.quit)
+        loop.exec_()
+
+    def _show(self):
+        Gui.Control.showDialog(self.Panel())
+
+    def test_dialog_of_the_same_width_does_not_shrink_the_panel(self):
+        window = Gui.getMainWindow()
+        doc = App.newDocument("TaskDockWidth")
+        self.addCleanup(App.closeDocument, doc.Name)
+        self.addCleanup(Gui.Control.closeDialog)
+        self._show()
+        # The minimum width is set 100 ms after the content has changed
+        self._pump(300)
+
+        docks = [
+            dock
+            for dock in window.findChildren(QtWidgets.QDockWidget)
+            if dock.widget() and dock.widget().inherits("Gui::TaskView::TaskView")
+        ]
+        self.assertEqual(len(docks), 1)
+        dock, view = docks[0], docks[0].widget()
+        if dock.parent() != window or dock.isFloating() or not view.isVisible():
+            self.skipTest("The Tasks panel is not in a normal dock")
+        width = dock.width()
+        self.addCleanup(window.resizeDocks, [dock], [width], QtCore.Qt.Horizontal)
+        window.resizeDocks([dock], [view.minimumWidth() + 150], QtCore.Qt.Horizontal)
+        self._pump(300)
+        if view.width() <= view.minimumWidth():
+            self.skipTest("The dock cannot be made wider than its content")
+        margin = dock.width() - view.width()
+
+        Gui.Control.closeDialog()
+        self._pump(20)
+        self._show()
+        self._pump(300)
+        self.assertEqual(dock.width() - view.width(), margin)
+
+
 if __name__ == "__main__":
     unittest.main()
