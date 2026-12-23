@@ -302,6 +302,49 @@ class TestHole(unittest.TestCase):
             if name in FreeCAD.listDocuments():
                 FreeCAD.closeDocument(name)
 
+    def testThreadedHoleCutKeptOnReload(self):
+        """A cut narrower than the clearance hole of its thread survives reopening (#34609)"""
+        cuts = (
+            ("ISOMetricProfile", "M5x0.8", "Countersink", 5.0),
+            ("ISOMetricFineProfile", "M10x1.0", "Countersink", 10.6),
+            ("ISOMetricProfile", "M6x1.0", "Counterdrill", 6.2),
+            ("ISOMetricProfile", "M6x1.0", "Counterbore", 6.2),
+            ("UNC", "1/4", "Countersink", 6.0),
+            ("UNC", "1/4", "Counterbore", 6.0),
+        )
+        properties = ("Diameter", "HoleCutDiameter", "HoleCutDepth", "HoleCutCountersinkAngle")
+        doc = FreeCAD.newDocument("PartDesignTestHoleCut")
+        name = doc.Name
+        try:
+            saved = []
+            for threadType, size, cutType, diameter in cuts:
+                hole = doc.addObject("PartDesign::Hole", "CutHole")
+                hole.ThreadType = threadType
+                hole.ThreadSize = size
+                hole.Threaded = True
+                hole.HoleCutType = cutType
+                hole.HoleCutDiameter = diameter
+                if cutType != "Countersink":
+                    hole.HoleCutDepth = 2.0
+                self.assertLess(hole.Diameter.Value, diameter)
+                self.assertAlmostEqual(hole.HoleCutDiameter.Value, diameter)
+                values = [getattr(hole, prop).Value for prop in properties]
+                saved.append((hole.Name, f"{size} {cutType}", values))
+            with tempfile.TemporaryDirectory() as tmp:
+                path = os.path.join(tmp, "PartDesignTestHoleCut.FCStd")
+                doc.saveAs(path)
+                FreeCAD.closeDocument(name)
+                doc = FreeCAD.openDocument(path)
+                name = doc.Name
+                for holeName, msg, values in saved:
+                    hole = doc.getObject(holeName)
+                    for prop, value in zip(properties, values):
+                        actual = getattr(hole, prop).Value
+                        self.assertAlmostEqual(actual, value, msg=f"{msg} {prop}")
+        finally:
+            if name in FreeCAD.listDocuments():
+                FreeCAD.closeDocument(name)
+
     def testMetricThreadDiameterMatchesDesignation(self):
         """Every metric thread size has the major diameter its name states"""
         self.Hole.Threaded = True

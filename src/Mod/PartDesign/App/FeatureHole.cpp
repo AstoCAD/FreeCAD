@@ -707,6 +707,11 @@ void Hole::updateHoleCutParams()
     // get diameter and size
     double diameterVal = Diameter.getValue();
 
+    // Do not compare with the diameter while restoring: it is that of a clearance hole until
+    // Threaded is read, which would discard a valid cut of a threaded hole
+    const bool needsNewCut = HoleCutDiameter.getValue() == 0.0
+        || (!isRestoring() && HoleCutDiameter.getValue() <= diameterVal);
+
     // handle thread types
     std::string threadTypeStr = ThreadType.getValueAsString();
     if (threadTypeStr == "ISOMetricProfile" || threadTypeStr == "ISOMetricFineProfile") {
@@ -725,7 +730,7 @@ void Hole::updateHoleCutParams()
             // read ISO 4762 values
             const CutDimensionSet& counter = find_cutDimensionSet(threadTypeStr, "ISO 4762");
             const CounterBoreDimension& dimen = counter.get_bore(threadSizeStr);
-            if (HoleCutDiameter.getValue() == 0.0 || HoleCutDiameter.getValue() <= diameterVal) {
+            if (needsNewCut) {
                 // there is no norm defining counterbores for all sizes, thus we need to use the
                 // same fallback as for the case HoleCutTypeMap.count(key)
                 if (dimen.diameter != 0.0) {
@@ -746,7 +751,7 @@ void Hole::updateHoleCutParams()
         else if (holeCutTypeStr == "Countersink" || holeCutTypeStr == "Counterdrill") {
             // read ISO 10642 values
             const CutDimensionSet& counter = find_cutDimensionSet(threadTypeStr, "ISO 10642");
-            if (HoleCutDiameter.getValue() == 0.0 || HoleCutDiameter.getValue() <= diameterVal) {
+            if (needsNewCut) {
                 const CounterSinkDimension& dimen = counter.get_sink(threadSizeStr);
                 HoleCutCountersinkAngle.setValue(counter.angle);
                 if (dimen.diameter != 0.0) {
@@ -898,7 +903,7 @@ void Hole::updateHoleCutParams()
         // if we have a cut but the values are zero, we assume it is a new hole
         // we use rules of thumbs as proposal
         if (holeCutTypeStr == "Counterbore") {
-            if (HoleCutDiameter.getValue() == 0.0 || HoleCutDiameter.getValue() <= diameterVal) {
+            if (needsNewCut) {
                 HoleCutDiameter.setValue(diameterVal * 1.6);
                 HoleCutDepth.setValue(diameterVal * 0.9);
             }
@@ -909,7 +914,7 @@ void Hole::updateHoleCutParams()
             HoleCutDepth.setReadOnly(false);
         }
         else if (holeCutTypeStr == "Countersink" || holeCutTypeStr == "Counterdrill") {
-            if (HoleCutDiameter.getValue() == 0.0 || HoleCutDiameter.getValue() <= diameterVal) {
+            if (needsNewCut) {
                 HoleCutDiameter.setValue(diameterVal * 1.7);
                 HoleCutCountersinkAngle.setValue(getCountersinkAngle());
             }
