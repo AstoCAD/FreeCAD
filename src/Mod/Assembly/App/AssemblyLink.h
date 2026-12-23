@@ -72,12 +72,14 @@ public:
     bool isRigid() const;
 
     /**
-     * Update all of the components and joints from the Assembly
+     * Update all of the components and joints from the Assembly.
+     * scaleChanged: the Scale of this link was changed, so the components take it over even
+     * when it is 1.
      */
-    void updateContents();
+    void updateContents(bool scaleChanged = false);
     void updateParentJoints();
 
-    void synchronizeComponents();
+    void synchronizeComponents(bool scaleChanged = false);
     void synchronizeJoints();
     void handleJointReference(
         App::DocumentObject* joint,

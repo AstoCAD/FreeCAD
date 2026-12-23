@@ -1263,6 +1263,84 @@ class TestCore(AssemblyTestBase):
         self.assertEqual(local.Scale, 1)
         self.assertTrue(local.Placement.isSame(box.Placement, 1e-9), str(local.Placement))
 
+    def test_assembly_link_keeps_scale_of_components(self):
+        """Every synchronization of an assembly link that is not scaled reset the scale the
+        user gave to its components. Scaling the link still scales them, and unscaling it
+        unscales them, also the suppressed elements of a link array."""
+        box = self.assembly.newObject("Part::Box", "Box")
+        source = self.doc.addObject("Part::Box", "ArraySource")
+        array = self.assembly.newObject("App::Link", "Array")
+        array.LinkedObject = source
+        array.ElementCount = 2
+        parent = self.doc.addObject("Assembly::AssemblyObject", "ParentAssembly")
+        instance = parent.newObject("Assembly::AssemblyLink", "Instance")
+        instance.LinkedObject = self.assembly
+        self.doc.recompute()
+        links = [obj for obj in instance.Group if obj.TypeId == "App::Link"]
+        local_box = next(obj for obj in links if obj.LinkedObject == box)
+        local_array = next(obj for obj in links if obj.ElementCount == 2)
+        element = local_array.ElementList[1]
+
+        local_box.Scale = 2
+        element.Scale = -1
+        instance.touch()
+        self.doc.recompute()
+        self.assertEqual(local_box.Scale, 2)
+        self.assertEqual(element.Scale, -1)
+
+        instance.Scale = -1
+        self.doc.recompute()
+        self.assertEqual(local_box.Scale, -1)
+        self.assertEqual(element.Scale, -1)
+        self.assertEqual(local_array.Scale, 1)
+
+        array.ElementList[1].Suppressed = True
+        instance.touch()
+        self.doc.recompute()
+        self.assertTrue(element.Suppressed)
+        instance.Scale = 1
+        array.ElementList[1].Suppressed = False
+        self.doc.recompute()
+        self.assertFalse(element.Suppressed)
+        self.assertEqual(local_box.Scale, 1)
+        self.assertEqual(element.Scale, 1)
+
+    def test_assembly_link_applies_scale_of_nested_assembly_link(self):
+        """A mirrored sub-assembly (assembly link with Scale -1) was not mirrored in an
+        assembly that links the assembly it is in."""
+        inner = self.doc.addObject("Assembly::AssemblyObject", "Inner")
+        box = inner.newObject("Part::Box", "Box")
+        box.Placement.Base = App.Vector(30, 0, 0)
+        nested = self.assembly.newObject("Assembly::AssemblyLink", "Nested")
+        nested.LinkedObject = inner
+        nested.Scale = -1
+        parent = self.doc.addObject("Assembly::AssemblyObject", "ParentAssembly")
+        instance = parent.newObject("Assembly::AssemblyLink", "Instance")
+        instance.LinkedObject = self.assembly
+        self.doc.recompute()
+        local = next(obj for obj in instance.Group if obj.TypeId == "Assembly::AssemblyLink")
+        local_box = next(obj for obj in local.Group if obj.TypeId == "App::Link")
+
+        def check(scale):
+            self.assertEqual(local.Scale, scale)
+            self.assertEqual(local_box.Scale, scale)
+            self.assertTrue(
+                local_box.Placement.Base.isEqual(App.Vector(30 * scale, 0, 0), 1e-9),
+                str(local_box.Placement),
+            )
+
+        check(-1)
+        # Mirrored twice: not mirrored.
+        instance.Scale = -1
+        self.doc.recompute()
+        check(1)
+        nested.Scale = 1
+        self.doc.recompute()
+        check(-1)
+        instance.Scale = 1
+        self.doc.recompute()
+        check(1)
+
     def test_assembly_link_rejects_cyclic_link(self):
         """An assembly link to an object that depends on it (its own parent assembly, or a
         link back to itself) used to crash on recompute or hang forever."""

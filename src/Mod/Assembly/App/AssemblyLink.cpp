@@ -137,7 +137,7 @@ void AssemblyLink::onChanged(const App::Property* prop)
     if (prop == &Scale) {
         // Undo/redo already restores the placements and scales of the components.
         if (!getDocument()->isPerformingTransaction()) {
-            updateContents();
+            updateContents(true);
         }
         App::Part::onChanged(prop);
         return;
@@ -378,9 +378,9 @@ void AssemblyLink::updateParentJoints()
     }
 }
 
-void AssemblyLink::updateContents()
+void AssemblyLink::updateContents(bool scaleChanged)
 {
-    synchronizeComponents();
+    synchronizeComponents(scaleChanged);
 
     if (isRigid()) {
         ensureNoJointGroup();
@@ -391,7 +391,7 @@ void AssemblyLink::updateContents()
     purgeTouched();
 }
 
-void AssemblyLink::synchronizeComponents()
+void AssemblyLink::synchronizeComponents(bool scaleChanged)
 {
     App::Document* doc = getDocument();
 
@@ -411,6 +411,18 @@ void AssemblyLink::synchronizeComponents()
     // The link arrays whose elements stand for elements of the linked assembly. The
     // elements carry the scale, see "Propagate Scale to children" below.
     std::set<App::DocumentObject*> arraysWithScaledElements;
+
+    // The components of a link that is not scaled keep the scale the user gave them. When the
+    // scale of the link goes back to 1, theirs does too.
+    auto propagateScale = [&](App::DocumentObject* local, float targetScale) {
+        if (!shouldScale && !scaleChanged) {
+            return;
+        }
+        auto* propScale = dynamic_cast<App::PropertyFloat*>(local->getPropertyByName("Scale"));
+        if (propScale && propScale->getValue() != targetScale) {
+            propScale->setValue(targetScale);
+        }
+    };
 
     // A rigid link synchronizes every placement below. A flexible link leaves the placements
     // of its components to the parent assembly, but a component it gains starts where it is
@@ -508,6 +520,9 @@ void AssemblyLink::synchronizeComponents()
                             }
                             syncSuppressedState(srcElements[i], newElements[i]);
                             if (isSuppressedLinkElement(srcElements[i])) {
+                                // Not in objLinkMap, but it must have the right scale when it
+                                // is unsuppressed.
+                                propagateScale(newElements[i], currentScale);
                                 continue;
                             }
                             objLinkMap[srcElements[i]] = newElements[i];
@@ -639,25 +654,6 @@ void AssemblyLink::synchronizeComponents()
         }
     }
 
-    // Propagate Scale to children
-    for (const auto& [sourceObj, linkObj] : objLinkMap) {
-        if (!linkObj) {
-            continue;
-        }
-
-        if (auto propScaleLink = dynamic_cast<App::PropertyFloat*>(linkObj->getPropertyByName("Scale"))) {
-            float linkScale = propScaleLink->getValue();
-            // App::Link applies the scale of a link array on top of the placement and scale
-            // of each element. The elements are scaled (and their positions too), so the
-            // array keeps scale 1, or its elements would be scaled twice.
-            float targetScale = arraysWithScaledElements.count(linkObj) ? 1.0f : currentScale;
-
-            if (targetScale != linkScale) {
-                propScaleLink->setValue(targetScale);
-            }
-        }
-    }
-
     // We check if a component needs to be removed from the AssemblyLink
     // NOTE: this is not being executed when a src link is deleted, because the link
     // is then in error, and so AssemblyLink::execute() does not get called.
@@ -675,6 +671,37 @@ void AssemblyLink::synchronizeComponents()
         if (validLinks.find(obj) == validLinks.end()) {
             doc->removeObject(obj->getNameInDocument());
         }
+    }
+
+    // Propagate Scale to children. This comes last and uses a copy of the map: a sub-assembly
+    // that gains components while it is scaled makes this link synchronize again (see
+    // onChanged()), which rebuilds the map.
+    const auto components = objLinkMap;
+    for (const auto& [sourceObj, linkObj] : components) {
+        if (!linkObj) {
+            continue;
+        }
+
+        auto* sourceAsmLink = freecad_cast<AssemblyLink*>(sourceObj);
+        auto* localAsmLink = freecad_cast<AssemblyLink*>(linkObj);
+        if (sourceAsmLink && localAsmLink) {
+            // Its components come from the linked assembly itself, so unlike an App::Link it
+            // does not get the scale of the assembly link it stands for.
+            const float targetScale = currentScale * sourceAsmLink->Scale.getValue();
+            if (localAsmLink->Scale.getValue() != targetScale) {
+                localAsmLink->Scale.setValue(targetScale);
+                if (App::GetApplication().isRestoring()) {
+                    // onChanged() does nothing during restore.
+                    localAsmLink->updateContents(true);
+                }
+            }
+            continue;
+        }
+
+        // App::Link applies the scale of a link array on top of the placement and scale
+        // of each element. The elements are scaled (and their positions too), so the
+        // array keeps scale 1, or its elements would be scaled twice.
+        propagateScale(linkObj, arraysWithScaledElements.count(linkObj) ? 1.0f : currentScale);
     }
 }
 
