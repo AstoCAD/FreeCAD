@@ -988,16 +988,22 @@ class svgHandler(xml.sax.ContentHandler):
                     obj.Shape = sh
                     self.format(obj)
 
+        # Ellipses and circles without a positive radius are not drawn
+        radii = {"ellipse": ("rx", "ry"), "circle": ("r",)}.get(name, ())
+        has_radii = all(data.get(radius, 0) > 0 for radius in radii)
+        if not has_radii and "freecad:skip" not in data:
+            self._wrn(
+                "Warning: {} '{}' skipped, a radius is missing or not positive, "
+                "check the SVG file".format(name, pathname or "")
+            )
+
         # Process ellipses
-        if name == "ellipse":
+        if name == "ellipse" and has_radii:
             if not pathname:
                 pathname = "Ellipse"
             c = Vector(data.get("cx", 0), -data.get("cy", 0), 0)
             rx = data["rx"]
             ry = data["ry"]
-
-            if rx < 0 or ry < 0:
-                self._wrn("Warning: 'rx' or 'ry' is negative, check the SVG file")
 
             if rx > ry:
                 sh = Part.Ellipse(c, rx, ry).toShape()
@@ -1015,7 +1021,7 @@ class svgHandler(xml.sax.ContentHandler):
             self.format(obj)
 
         # Process circles
-        if name == "circle" and "freecad:skip" not in data:
+        if name == "circle" and has_radii and "freecad:skip" not in data:
             if not pathname:
                 pathname = "Circle"
             c = Vector(data.get("cx", 0), -data.get("cy", 0), 0)

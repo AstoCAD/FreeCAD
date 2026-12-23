@@ -347,6 +347,36 @@ class DraftSVGImportRegression(test_base.DraftTestCaseDoc):
         self.assertAlmostEqual(shape.BoundBox.XLength, 10, places=3)
         self.assertAlmostEqual(shape.BoundBox.YLength, 4, places=3)
 
+    def test_read_svg_skips_ellipse_and_circle_without_radius(self):
+        """An ellipse or circle without a positive radius must not stop the import (#34484)."""
+        body = (
+            '<ellipse id="none" cx="5" cy="5"/>'
+            '<ellipse id="one" cx="5" cy="5" rx="5"/>'
+            '<ellipse id="zero" rx="5" ry="0"/>'
+            '<ellipse id="negative" rx="-5" ry="3"/>'
+            '<circle id="noradius" cx="5" cy="5" transform="translate(50 0)"/>'
+            '<circle id="negativeradius" r="-5"/>'
+            '<ellipse id="ellipse" rx="5" ry="3" fill="none" stroke="black"/>'
+            '<circle id="circle" r="5" fill="none" stroke="black"/>'
+            '<rect id="rect" width="10" height="4"/>'
+        )
+        svg = (
+            '<?xml version="1.0"?>\n'
+            '<svg xmlns="http://www.w3.org/2000/svg" '
+            'width="100mm" height="100mm" viewBox="0 0 100 100">' + body + "</svg>\n"
+        )
+        with tempfile.TemporaryDirectory() as temp_dir:
+            in_file = os.path.join(temp_dir, "radii.svg")
+            with open(in_file, "w", encoding="utf-8") as svg_file:
+                svg_file.write(svg)
+            importSVG.insert(in_file, self.doc.Name)
+        shapes = {o.Name: o.Shape for o in self.doc.Objects if hasattr(o, "Shape")}
+        self.assertEqual(set(shapes), {"ellipse", "circle", "rect"})
+        ellipse = Part.Ellipse(App.Vector(), 5, 3).toShape()
+        # approximated by arcs, see the preference svgDeviation
+        self.assertAlmostEqual(shapes["ellipse"].Length, ellipse.Length, delta=0.1)
+        self.assertAlmostEqual(shapes["circle"].Length, 10 * math.pi, places=3)
+
     def test_read_svg_gaps_can_be_welded_for_sketch(self):
         """Outlines drawn as paths that nearly meet are closed by welding their end points."""
         import SketcherBlock
