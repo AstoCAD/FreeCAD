@@ -20,6 +20,9 @@
  ******************************************************************************/
 
 #include <algorithm>
+#include <map>
+#include <utility>
+#include <vector>
 #include <boost/graph/topological_sort.hpp>
 #include <boost/unordered/unordered_map.hpp>
 #include <boost_graph_adjacency_list.hpp>
@@ -35,6 +38,7 @@
 
 #include "PropertyExpressionEngine.h"
 #include "ExpressionVisitors.h"
+#include "PropertyGeo.h"
 
 
 FC_LOG_LEVEL_INIT("App", true);
@@ -673,6 +677,15 @@ PropertyExpressionEngine::computeEvaluationOrder(ExecuteOption option)
     return evaluationOrder;
 }
 
+namespace
+{
+bool isRotationAxisComponent(const Property& prop, const ObjectIdentifier& path)
+{
+    return (prop.isDerivedFrom<PropertyPlacement>() || prop.isDerivedFrom<PropertyRotation>())
+        && path.getSubPathStr().find(".Axis.") != std::string::npos;
+}
+}  // namespace
+
 DocumentObjectExecReturn* App::PropertyExpressionEngine::execute(ExecuteOption option,
                                                                  bool* touched)
 {
@@ -732,6 +745,9 @@ DocumentObjectExecReturn* App::PropertyExpressionEngine::execute(ExecuteOption o
     std::vector<App::ObjectIdentifier> evaluationOrder = computeEvaluationOrder(option);
     std::vector<ObjectIdentifier>::const_iterator it = evaluationOrder.begin();
 
+    // Components of rotation axes set so far, see below
+    std::map<Property*, std::vector<std::pair<ObjectIdentifier, App::any>>> axisComponents;
+
 #ifdef FC_PROPERTYEXPRESSIONENGINE_LOG
     std::clog << "Computing expressions for " << getName() << std::endl;
 #endif
@@ -782,6 +798,20 @@ DocumentObjectExecReturn* App::PropertyExpressionEngine::execute(ExecuteOption o
                     }
                 }
                 prop->setPathValue(*it, value);
+
+                // The components of a rotation axis are set one by one, and a rotation
+                // ignores a component that makes its axis the null vector, e.g. on the way
+                // from (0, 1, 0) to (0, 0, 1). Set such a component again now that another
+                // one has changed.
+                if (isRotationAxisComponent(*prop, *it)) {
+                    auto& components = axisComponents[prop];
+                    for (const auto& [path, component] : components) {
+                        if (!isAnyEqual(component, prop->getPathValue(path))) {
+                            prop->setPathValue(path, component);
+                        }
+                    }
+                    components.emplace_back(*it, value);
+                }
             }
         }
         catch (Base::Exception& e) {

@@ -21,7 +21,7 @@
 # *                                                                         *
 # ***************************************************************************/
 
-import FreeCAD, os, unittest, tempfile, zipfile
+import FreeCAD, itertools, os, unittest, tempfile, zipfile
 from FreeCAD import Base
 import math
 import xml.etree.ElementTree as ET
@@ -4483,6 +4483,28 @@ class DocumentExpressionCases(unittest.TestCase):
         self.Doc.removeObject("Dependent")
         self.assertEqual(source.InList, [])
         self.assertEqual(source.InListProp, [])
+
+    def testRotationAxisFromExpressions(self):
+        # the components are set one by one; one that made the axis the null vector on the
+        # way was ignored, so (0, 1, 0) became (0, 1, 1) instead of (0, 0, 1)
+        source = self.Doc.addObject("App::FeaturePython", "Source")
+        source.addProperty("App::PropertyVector", "Axis")
+        source.Axis = (0, 0, 1)
+        obj = self.Doc.addObject("App::FeaturePython", "Obj")
+        obj.addProperty("App::PropertyPlacement", "Plm")
+        obj.addProperty("App::PropertyRotation", "Rot")
+        for path in ("Plm.Rotation", "Rot"):
+            obj.setExpression(f"{path}.Angle", "90")
+            for axis in "xyz":
+                obj.setExpression(f"{path}.Axis.{axis}", f"Source.Axis.{axis}")
+        self.Doc.recompute()
+        for axis in itertools.permutations(((1, 0, 0), (0, 1, 0), (0, 0, 1), (1, 1, 0), (0, 0, 2))):
+            for value in axis:
+                source.Axis = value
+                self.Doc.recompute()
+                expected = FreeCAD.Rotation(FreeCAD.Vector(value), 90)
+                self.assertTrue(obj.Plm.Rotation.isSame(expected, 1e-9), f"{value}: {obj.Plm}")
+                self.assertTrue(obj.Rot.isSame(expected, 1e-9), f"{value}: {obj.Rot}")
 
     def testCloseDependentDocumentLeavesNoBackLink(self):
         # closing a document whose expressions use properties of another document left
