@@ -1504,6 +1504,9 @@ class _ViewProviderSite:
             # see https://github.com/FreeCAD/FreeCAD/issues/24543
             return
 
+        # The month is 0 only before the defaults are set. The hour cannot tell: 0 is midnight.
+        is_new = getattr(vobj, "SunDateMonth", 0) == 0
+
         if "SunDateMonth" in pl:
             saved_month = vobj.SunDateMonth if vobj.SunDateMonth != 0 else 6
             vobj.SunDateMonth = (saved_month, 1, 12, 1)
@@ -1518,7 +1521,7 @@ class _ViewProviderSite:
             vobj.SunDateDay = (21, 1, 31, 1)  # Default to the 21st (solstice)
 
         if "SunTimeHour" in pl:
-            saved_hour = vobj.SunTimeHour if abs(vobj.SunTimeHour) > 1e-9 else 12.0
+            saved_hour = 12.0 if is_new else vobj.SunTimeHour
             vobj.SunTimeHour = (saved_hour, 0.0, 23.5, 0.5)
         else:
             # Use 23.5 to avoid issues with hour 24

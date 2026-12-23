@@ -115,6 +115,28 @@ class TestArchSiteGui(TestArchBaseGui.TestArchBaseGui):
             except Exception:
                 pass
 
+    def test_midnight_is_kept_on_reopen(self):
+        """A sun position saved at midnight must not become noon when the file is opened."""
+        site = Arch.makeSite()
+        self.document.recompute()
+        self.pump_gui_events()
+        site.ViewObject.SunTimeHour = 0.0
+
+        tf = tempfile.NamedTemporaryFile(delete=False, suffix=".FCStd")
+        tf.close()
+        try:
+            self.document.saveCopy(tf.name)
+            reopened = FreeCAD.openDocument(tf.name)
+            try:
+                self.pump_gui_events()
+                vobj = reopened.getObject(site.Name).ViewObject
+                self.assertEqual(vobj.SunDateMonth, 6)
+                self.assertAlmostEqual(vobj.SunTimeHour, 0.0)
+            finally:
+                FreeCAD.closeDocument(reopened.Name)
+        finally:
+            os.unlink(tf.name)
+
     def test_wind_rose_follows_solar_diagram_scale(self):
         """Changing SolarDiagramScale must rebuild the wind rose at the new scale.
 
