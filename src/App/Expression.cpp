@@ -345,6 +345,10 @@ static inline bool definitelyLessThan(T a, T b)
     return (b - a) > ( (std::fabs(a) < std::fabs(b) ? std::fabs(b) : std::fabs(a)) * _epsilon);
 }
 
+// The largest long is not exact as a double where long has 64 bits: it becomes 2^63, which does not
+// fit any more. The number after it is a power of two and always exact.
+static constexpr double afterLargestLong = -static_cast<double>(std::numeric_limits<long>::min());
+
 static inline int essentiallyInteger(double a, long &l, int &i) {
     double intpart;
     if (std::modf(a,&intpart) == 0.0) {
@@ -364,8 +368,8 @@ static inline int essentiallyInteger(double a, long &l, int &i) {
             l = i;
             return 1;
         }
-        else if (intpart <= static_cast<double>(std::numeric_limits<long>::max())) {
-            l = static_cast<int>(intpart);
+        else if (intpart < afterLargestLong) {
+            l = static_cast<long>(intpart);
             return 2;
         }
     }
@@ -381,7 +385,7 @@ static inline bool essentiallyInteger(double a, long &l) {
                 return true;
             }
         }
-        else if (intpart <= static_cast<double>(std::numeric_limits<long>::max())) {
+        else if (intpart < afterLargestLong) {
             l = static_cast<long>(intpart);
             return true;
         }

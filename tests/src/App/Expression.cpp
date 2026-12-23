@@ -24,6 +24,7 @@
 #include <gtest/gtest.h>
 
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <src/App/InitApplication.h>
@@ -478,6 +479,22 @@ TEST_F(Evaluate, test_simplify_simple)
     App::ExpressionPtr simplified = e->simplify();
     EXPECT_EQ(e->toString(), "1 + 2");
     EXPECT_EQ(simplified->toString(), "3");
+}
+
+// Integers that do not fit into an int, https://github.com/FreeCAD/FreeCAD/issues/23419
+TEST_F(Evaluate, test_evaluate_large_integers)
+{
+    for (const auto& [text, value] : std::vector<std::pair<const char*, double>> {
+             {"2147483647", 2147483647.0},
+             {"2147483648", 2147483648.0},
+             {"12345678901", 12345678901.0},
+             {"-12345678901", -12345678901.0},
+             {"12345678900 + 1", 12345678901.0},
+             {"2 ^ 63", 9223372036854775808.0},
+         }) {
+        App::ExpressionPtr e = App::ExpressionParser::parse(this_obj(), text);
+        EXPECT_EQ(App::anyToQuantity(e->getValueAsAny()).getValue(), value) << text;
+    }
 }
 
 TEST_F(Evaluate, test_evaluate_function)
