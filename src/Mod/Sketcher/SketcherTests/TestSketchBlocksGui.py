@@ -239,13 +239,11 @@ class TestSketchBlocksGui(SketcherGuiTestCase):
         self.flush_gui(100)
         Gui.runCommand("Sketcher_InsertBlock", 0)
         self.flush_gui(100)
-        combos = [w for w in Gui.getMainWindow().findChildren(QtWidgets.QComboBox) if w.isVisible()]
         self.selectLibraryBlock("CE")
-        method = next(
-            combo
-            for combo in combos
-            if combo.findText("Width") >= 0 and combo.findText("Height") >= 0
-        )
+        # Waits for the panel: it can appear later than the fixed delay above.
+        method = self.visible_widget(QtWidgets.QComboBox, "blockSizeMode")
+        self.assertGreaterEqual(method.findText("Width"), 0)
+        self.assertGreaterEqual(method.findText("Height"), 0)
         method.setCurrentIndex(method.findText("Height" if height else "Width"))
         boxes = [w for w in Gui.getMainWindow().findChildren(QtWidgets.QCheckBox) if w.isVisible()]
         size_box = next(box for box in boxes if box.text() == "Fixed Size")
