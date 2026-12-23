@@ -116,6 +116,13 @@ public:
     void extensionOnChanged(const App::Property* prop) override;
 
     static const char* ModeEnums[];
+
+private:
+    /// The first item of the spacing pattern follows the offset, unless it was set to another value
+    void syncFirstSpacing(LinearPatternDirection dir);
+
+    double lastOffset {0.0};
+    double lastOffset2 {0.0};
 };
 
 }  // namespace Part

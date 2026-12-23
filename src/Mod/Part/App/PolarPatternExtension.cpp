@@ -26,6 +26,7 @@
 #include <cmath>
 #include <numbers>
 #include <set>
+#include <utility>
 #include <vector>
 
 #include "PolarPatternExtension.h"
@@ -42,6 +43,7 @@
 #include <Mod/Part/App/Tools.h>
 #include <Mod/Part/App/TopoShape.h>
 #include <Mod/Part/App/Part2DObject.h>
+#include <App/Document.h>
 #include <App/DocumentObject.h>
 #include "PartFeature.h"
 #include "PatternConstants.h"
@@ -173,6 +175,8 @@ PolarPatternExtension::PolarPatternExtension()
     );
 
     setReadWriteStatusForMode(initialMode);
+
+    lastOffset = Offset.getValue();
 }
 
 const std::list<gp_Trsf> PolarPatternExtension::calculateTransformations() const
@@ -433,8 +437,30 @@ short PolarPatternExtension::extensionMustExecute()
     return 0;
 }
 
+void PolarPatternExtension::syncFirstSpacing()
+{
+    const double offset = Offset.getValue();
+    const double oldOffset = std::exchange(lastOffset, offset);
+
+    auto* parent = getExtendedObject();
+    // Undo and redo restore the list themselves
+    if (!parent || parent->isRestoring()
+        || (parent->getDocument() && parent->getDocument()->isPerformingTransaction())) {
+        return;
+    }
+
+    if (offset != oldOffset && SpacingPattern.getSize() > 0
+        && SpacingPattern.getValues().front() == oldOffset) {
+        SpacingPattern.set1Value(0, offset);
+    }
+}
+
 void PolarPatternExtension::extensionOnChanged(const App::Property* prop)
 {
+    if (prop == &Offset) {
+        syncFirstSpacing();
+    }
+
     auto* parent = getExtendedObject();
     if (!parent || parent->isRestoring()) {
         App::DocumentObjectExtension::extensionOnChanged(prop);

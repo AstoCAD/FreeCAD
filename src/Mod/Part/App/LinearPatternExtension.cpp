@@ -25,6 +25,7 @@
 
 #include "LinearPatternExtension.h"
 #include <algorithm>
+#include <utility>
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <gp_Dir.hxx>
@@ -37,6 +38,7 @@
 #include <Mod/Part/App/Tools.h>
 #include <Mod/Part/App/TopoShape.h>
 #include <Mod/Part/App/Part2DObject.h>
+#include <App/Document.h>
 #include <App/DocumentObject.h>
 #include "PartFeature.h"
 #include "PatternConstants.h"
@@ -214,6 +216,9 @@ LinearPatternExtension::LinearPatternExtension()
         "Suppressed instances as zero-based (direction 1, direction 2) indices. "
         "Positions outside the current pattern are retained."
     );
+
+    lastOffset = Offset.getValue();
+    lastOffset2 = Offset2.getValue();
 }
 
 long LinearPatternExtension::getPatternCount(LinearPatternDirection dir) const
@@ -277,6 +282,13 @@ short LinearPatternExtension::extensionMustExecute()
 
 void LinearPatternExtension::extensionOnChanged(const App::Property* prop)
 {
+    if (prop == &Offset) {
+        syncFirstSpacing(LinearPatternDirection::First);
+    }
+    else if (prop == &Offset2) {
+        syncFirstSpacing(LinearPatternDirection::Second);
+    }
+
     auto* parent = getExtendedObject();
     if (!parent || parent->isRestoring()) {
         App::DocumentObjectExtension::extensionOnChanged(prop);
@@ -614,6 +626,25 @@ void LinearPatternExtension::syncLengthAndOffset(LinearPatternDirection dir)
         mode == LinearPatternMode::Extent && !offsetProp.testStatus(App::Property::Status::Immutable)
     ) {
         offsetProp.setValue(lengthProp.getValue() / occurrences);
+    }
+}
+
+void LinearPatternExtension::syncFirstSpacing(LinearPatternDirection dir)
+{
+    const bool firstDir = dir == LinearPatternDirection::First;
+    const double offset = (firstDir ? Offset : Offset2).getValue();
+    const double oldOffset = std::exchange(firstDir ? lastOffset : lastOffset2, offset);
+
+    auto* parent = getExtendedObject();
+    // Undo and redo restore the list themselves
+    if (!parent || parent->isRestoring()
+        || (parent->getDocument() && parent->getDocument()->isPerformingTransaction())) {
+        return;
+    }
+
+    auto& pattern = firstDir ? SpacingPattern : SpacingPattern2;
+    if (offset != oldOffset && pattern.getSize() > 0 && pattern.getValues().front() == oldOffset) {
+        pattern.set1Value(0, offset);
     }
 }
 

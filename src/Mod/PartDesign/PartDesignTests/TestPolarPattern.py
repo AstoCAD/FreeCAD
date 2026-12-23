@@ -197,6 +197,21 @@ class TestPolarPattern(unittest.TestCase):
         self.assertAlmostEqual(self.PolarPattern.Shape.Volume, 3000)
         self.assertFalse(self.PolarPattern.Shape.isInside(FreeCAD.Vector(-5, -5, 5), 1e-7, True))
 
+    def testFirstSpacingFollowsOffset(self):
+        # With several spacings, the first one is read from SpacingPattern[0]. It kept the old
+        # value when the offset changed outside of the task panel.
+        self.PolarPattern = self.Doc.addObject("PartDesign::PolarPattern", "PolarPattern")
+        self.PolarPattern.Mode = "Spacing"
+        self.PolarPattern.Offset = 30
+        self.PolarPattern.SpacingPattern = [30, 60]
+        self.PolarPattern.Offset = 45
+        self.assertEqual(self.PolarPattern.SpacingPattern, [45, 60])
+
+        # A first spacing that was set to another value than the offset is kept.
+        self.PolarPattern.SpacingPattern = [20, 60]
+        self.PolarPattern.Offset = 90
+        self.assertEqual(self.PolarPattern.SpacingPattern, [20, 60])
+
     def testNaNAnglePolarPatternFails(self):
         # A NaN angle passed every range check and the NaN transformations crashed
         self.Body = self.Doc.addObject("PartDesign::Body", "Body")

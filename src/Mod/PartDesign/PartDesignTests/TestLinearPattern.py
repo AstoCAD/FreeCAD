@@ -219,6 +219,55 @@ class TestLinearPattern(unittest.TestCase):
             self.assertAlmostEqual(pattern.Shape.Volume, 6000)
             self.assertAlmostEqual(pattern.Shape.BoundBox.YMax, 50)
 
+    def testFirstSpacingFollowsOffset(self):
+        # With several spacings, the first one is read from SpacingPattern[0]. It kept the old
+        # value when the offset changed outside of the task panel, for example by an expression.
+        pattern = self.makeSuppressionPattern()
+        pattern.Occurrences2 = 1
+        pattern.addProperty("App::PropertyLength", "Source")
+        pattern.Source = 20
+        pattern.setExpression("Offset", "Source")
+        pattern.SpacingPattern = [20, 40]
+        self.Doc.recompute()
+        self.assertAlmostEqual(pattern.Shape.BoundBox.XMax, 70)
+
+        pattern.Source = 30
+        self.Doc.recompute()
+        self.assertEqual(pattern.SpacingPattern, [30, 40])
+        self.assertAlmostEqual(pattern.Shape.BoundBox.XMax, 80)
+
+        with tempfile.TemporaryDirectory(prefix="freecad_linear_pattern_") as directory:
+            path = os.path.join(directory, "pattern.FCStd")
+            self.Doc.saveAs(path)
+            FreeCAD.closeDocument(self.Doc.Name)
+            self.Doc = FreeCAD.openDocument(path)
+            pattern = self.Doc.getObject("LinearPattern")
+            self.assertEqual(pattern.SpacingPattern, [30, 40])
+            pattern.Source = 25
+            self.Doc.recompute()
+            self.assertEqual(pattern.SpacingPattern, [25, 40])
+
+        # A first spacing that was set to another value than the offset is kept.
+        pattern.SpacingPattern = [15, 40]
+        pattern.Source = 50
+        self.Doc.recompute()
+        self.assertEqual(pattern.SpacingPattern, [15, 40])
+        self.assertAlmostEqual(pattern.Shape.BoundBox.XMax, 65)
+
+        pattern.SpacingPattern2 = [10, 5]
+        pattern.Offset2 = 12
+        self.assertEqual(pattern.SpacingPattern2, [12, 5])
+
+        # Undo restores the offset and leaves a list that was not changed alone
+        self.Doc.UndoMode = 1
+        pattern.Offset2 = 20
+        pattern.SpacingPattern2 = [30, 40]
+        self.Doc.openTransaction("Offset")
+        pattern.Offset2 = 30
+        self.Doc.commitTransaction()
+        self.Doc.undo()
+        self.assertEqual(pattern.SpacingPattern2, [30, 40])
+
     # https://github.com/FreeCAD/FreeCAD/issues/10442
     def testSymmetricLinearPatternReplicatesOnBothSides(self):
         pattern = self.makeSuppressionPattern()
