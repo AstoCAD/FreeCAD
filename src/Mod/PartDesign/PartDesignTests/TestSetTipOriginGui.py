@@ -73,7 +73,12 @@ class TestSetTipOriginGui(unittest.TestCase):
         )
         QtGui.QCursor.setPos(tree.viewport().mapToGlobal(center))
         Gui.Selection.clearSelection()
-        pump()
+        # The tree follows the selection with a delay; a click before that is lost.
+        for _ in range(30):
+            pump()
+            if not tree.selectedItems():
+                break
+        self.assertEqual(tree.selectedItems(), [])
         QtTest.QTest.mouseClick(
             tree.viewport(), QtCore.Qt.RightButton, QtCore.Qt.NoModifier, center
         )
