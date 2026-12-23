@@ -261,7 +261,8 @@ void QGIView::dragFinished()
         return;
     }
 
-    bool ownTransaction = (viewObj->getDocument()->getTransactionID(true) == 0);
+    // join a transaction that is already open, for example that of a task
+    bool ownTransaction = viewObj->getDocument()->getBookedTransactionID() == App::NullTransaction;
 
     if (ownTransaction) {
         viewObj->getDocument()->openTransaction("Drag view");
@@ -271,11 +272,13 @@ void QGIView::dragFinished()
     if (vp && !vp->isRestoring()) {
         snapping = true; // avoid triggering updateView by the VP updateData
         if (setX) {
-            Gui::Command::doCommand(Gui::Command::Doc, "App.ActiveDocument.%s.X = %f",
+            Gui::Command::doCommand(Gui::Command::Doc, "App.getDocument('%s').%s.X = %f",
+                                viewObj->getDocument()->getName(),
                                 viewObj->getNameInDocument(), candidateX);
         }
         if (setY) {
-            Gui::Command::doCommand(Gui::Command::Doc, "App.ActiveDocument.%s.Y = %f",
+            Gui::Command::doCommand(Gui::Command::Doc, "App.getDocument('%s').%s.Y = %f",
+                                viewObj->getDocument()->getName(),
                                 viewObj->getNameInDocument(), candidateY);
         }
 

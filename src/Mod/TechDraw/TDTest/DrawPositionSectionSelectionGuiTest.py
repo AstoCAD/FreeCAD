@@ -2,6 +2,7 @@
 """Section positioning rejects unsupported selection counts without changing drawings."""
 
 from pathlib import Path
+import tempfile
 import time
 import unittest
 from uuid import uuid4
@@ -361,28 +362,67 @@ class TestPositionSectionSelectionGui(unittest.TestCase):
                 self._mouse(widget, QtCore.QEvent.MouseButtonRelease, position, left, none)
         self.fail("No point of the view can be dragged")
 
-    def test_dragged_group_stores_position_of_locked_section(self):
-        group, front, _right = self._group()
+    def _widget(self):
+        name = self.page.Name + "View"
+        widget = Gui.getMainWindow().findChild(QtWidgets.QGraphicsView, name)
+        self.assertIsNotNone(widget)
+        return widget
+
+    def _drawn_position(self, view):
+        """Where the scene of the page draws the view, in millimetres on the page."""
+        positions = {
+            item.data(1): item.scenePos()
+            for item in self._widget().scene().items()
+            if item.data(0) == "QGIV"
+        }
+        # The other view has no group and is never moved: it gives the scale of the scene.
+        other = self.doc.getObject("OtherView")
+        millimetre = positions[other.Name].x() / other.X.Value
+        origin = positions[view.Name]
+        return App.Vector(origin.x() / millimetre, -origin.y() / millimetre, 0)
+
+    def _reopen_page(self):
+        self._close_page()
+        self.page.ViewObject.show()
+        self._pump(300)
+
+    def _close_page(self):
+        self.page.ViewObject.hide()
+        self._pump()
+        # A nested event loop does not run the deleteLater() of the closed tab.
+        QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.DeferredDelete)
+
+    def _group_with_locked_section(self):
+        group, front, right = self._group()
         self.section.BaseView = front
         # perpendicular to the direction of the front view, so that the cutting line has a length
         self.section.SectionNormal = self.section.Direction = App.Vector(1, 0, 0)
-        self.doc.recompute()
-        # The scene takes a projection made on an open page into its group only when the
-        # page is opened again; before that a drag does not reach the group. Lock the section
-        # afterwards: a locked section would follow the projection into the group.
-        self.page.ViewObject.hide()
-        QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.DeferredDelete)
-        self.page.ViewObject.show()
-        self._pump(300)
         self.section.LockRelativePositionToSource = True
+        self.doc.recompute()
         self._pump(300)
         self.doc.clearUndos()
-        before = App.Vector(group.X.Value, group.Y.Value, 0)
-        section = App.Vector(self.section.X.Value, self.section.Y.Value, 0)
+        return group, front, right
 
-        widget = Gui.getMainWindow().findChild(QtWidgets.QGraphicsView, self.page.Name + "View")
+    def _assert_drawn_in_place(self, group, front, right, section):
+        def page_position(view):
+            return App.Vector(view.X.Value, view.Y.Value, 0)
+
+        origin = page_position(group)
+        for view, expected in (
+            (group, origin),
+            (front, origin + page_position(front)),
+            (right, origin + page_position(right)),
+            (self.section, section),
+        ):
+            with self.subTest(view=view.Name):
+                difference = self._drawn_position(view) - expected
+                self.assertLess(difference.Length, 0.01, (self._drawn_position(view), expected))
+        self.assertLess((page_position(self.section) - section).Length, 0.01)
+
+    def _drag(self, view):
+        widget = self._widget()
         left, none = QtCore.Qt.LeftButton, QtCore.Qt.NoButton
-        position = self._press_on_view(widget, front)
+        position = self._press_on_view(widget, view)
         for _step in range(6):
             position = position + QtCore.QPoint(6, 4)
             self._mouse(widget, QtCore.QEvent.MouseMove, position, none, left)
@@ -390,8 +430,174 @@ class TestPositionSectionSelectionGui(unittest.TestCase):
         self._mouse(widget, QtCore.QEvent.MouseButtonRelease, position, left, none)
         self._pump(300)
 
+    def _drag_group(self, group, front):
+        """Drag the group by its front view and check that the locked section comes along."""
+        before = App.Vector(group.X.Value, group.Y.Value, 0)
+        section = App.Vector(self.section.X.Value, self.section.Y.Value, 0)
+        undo_count = self.doc.UndoCount
+        self._drag(front)
+
         movement = App.Vector(group.X.Value, group.Y.Value, 0) - before
         self.assertGreater(movement.Length, 1, "The drag must move the group")
         self.assertAlmostEqual(self.section.X.Value, section.x + movement.x, places=2)
         self.assertAlmostEqual(self.section.Y.Value, section.y + movement.y, places=2)
-        self.assertEqual(self.doc.UndoCount, 1, "The drag must be one undo step")
+        self.assertEqual(self.doc.UndoCount, undo_count + 1, "The drag must be one undo step")
+        return section + movement
+
+    def test_every_drag_is_an_undo_step(self):
+        for view in (self.other, self.section):
+            with self.subTest(view=view.Name):
+                self.doc.clearUndos()
+                positions = [(view.X.Value, view.Y.Value)]
+                for count in (1, 2):
+                    self._drag(view)
+                    self.assertEqual(self.doc.UndoCount, count)
+                    self.assertFalse(self.doc.HasPendingTransaction)
+                    positions.append((view.X.Value, view.Y.Value))
+                self.assertEqual(len(set(positions)), 3)
+                for position in positions[1::-1]:
+                    self.doc.undo()
+                    self.assertEqual((view.X.Value, view.Y.Value), position)
+
+    def test_dragged_group_stores_position_of_locked_section(self):
+        # The projections are made while the page is open.
+        group, front, right = self._group_with_locked_section()
+        self._assert_drawn_in_place(group, front, right, App.Vector(150, 125, 0))
+        section = self._drag_group(group, front)
+        self._assert_drawn_in_place(group, front, right, section)
+
+    def test_locked_section_stays_when_page_is_opened_again(self):
+        group, front, right = self._group_with_locked_section()
+        for _attempt in range(2):
+            self._reopen_page()
+            self._assert_drawn_in_place(group, front, right, App.Vector(150, 125, 0))
+        section = self._drag_group(group, front)
+        self._reopen_page()
+        self._assert_drawn_in_place(group, front, right, section)
+
+    def _save_and_open(self, folder, views):
+        names = [view.Name for view in views]
+        path = str(Path(folder) / "LockedSection.FCStd")
+        self.doc.saveAs(path)
+        App.closeDocument(self.doc_name)
+        QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.DeferredDelete)
+        self.doc = App.openDocument(path)
+        self.doc_name = self.doc.Name
+        self.page = self.doc.getObject("Page")
+        self.section = self.doc.getObject("Section")
+        self._pump(500)
+        return [self.doc.getObject(name) for name in names]
+
+    def _check_saved_file(self, page_open):
+        views = self._group_with_locked_section()
+        section = self._drag_group(*views[:2])
+        if not page_open:
+            self._close_page()
+        with tempfile.TemporaryDirectory() as folder:
+            group, front, right = self._save_and_open(folder, views)
+            # Views painted before the page is opened are put into the hidden scene.
+            for view in (self.section, right, front, group):
+                view.touch()
+            self.doc.recompute()
+            self._pump(300)
+            self.page.ViewObject.show()
+            self._pump(300)
+            self._assert_drawn_in_place(group, front, right, section)
+            section = self._drag_group(group, front)
+            self._assert_drawn_in_place(group, front, right, section)
+            App.closeDocument(self.doc_name)
+
+    def test_locked_section_stays_in_file_saved_with_open_page(self):
+        self._check_saved_file(page_open=True)
+
+    def test_locked_section_stays_in_file_saved_with_closed_page(self):
+        self._check_saved_file(page_open=False)
+
+    def test_locked_section_drawn_before_group_of_its_base(self):
+        """After a file is opened, views are put into the hidden scene as they are recomputed: the
+        base view can be there without its group."""
+        views = self._group_with_locked_section()
+        self._close_page()
+        with tempfile.TemporaryDirectory() as folder:
+            group, front, right = self._save_and_open(folder, views)
+            for view in (front, self.section, self.section):
+                view.recompute()
+                self._pump(300)
+            self.page.ViewObject.show()
+            self._pump(300)
+            self._assert_drawn_in_place(group, front, right, App.Vector(150, 125, 0))
+            App.closeDocument(self.doc_name)
+
+    def test_locked_section_stays_when_view_becomes_group(self):
+        """Ticking a projection in the task turns the base view into a projection group."""
+        item = self._edit_base_of_locked_section()
+        self._toggle_secondary_projection()
+        group = next(v for v in self.page.Views if v.isDerivedFrom("TechDraw::DrawProjGroup"))
+        secondary = next(view for view in group.Views if view != item)
+        self.assertEqual((item.X.Value, item.Y.Value), (0, 0))
+        self._assert_drawn_in_place(group, item, secondary, App.Vector(150, 125, 0))
+        Gui.Control.activeTaskDialog().accept()
+        self._pump(300)
+        section = self._drag_group(group, item)
+        self._assert_drawn_in_place(group, item, secondary, section)
+
+    def test_locked_section_stays_when_group_becomes_view(self):
+        """Unticking the last projection turns the group back into a view."""
+        item = self._edit_base_of_locked_section()
+        self._toggle_secondary_projection()
+        self._toggle_secondary_projection()
+        self.assertFalse([v for v in self.page.Views if v.isDerivedFrom("TechDraw::DrawProjGroup")])
+        Gui.Control.activeTaskDialog().accept()
+        self._pump(300)
+        for view, expected in (
+            (item, App.Vector(60, 170, 0)),
+            (self.section, App.Vector(150, 125, 0)),
+        ):
+            self.assertLess((self._drawn_position(view) - expected).Length, 0.01, view.Name)
+        self._drag(item)
+        self.assertGreater(item.X.Value, 61)
+        self.assertAlmostEqual(self.section.X.Value - 150, item.X.Value - 60, places=2)
+        self.assertAlmostEqual(self.section.Y.Value - 125, item.Y.Value - 170, places=2)
+
+    def _edit_base_of_locked_section(self):
+        item = self._lone_item()
+        self.section.BaseView = item
+        self.section.LockRelativePositionToSource = True
+        self.doc.recompute()
+        self._pump(300)
+        Gui.ActiveDocument.setEdit(item.Name, 0)
+        self.addCleanup(Gui.Control.closeDialog)
+        self.assertTrue(self._wait(lambda: Gui.Control.activeDialog()))
+        self._pump(300)
+        return item
+
+    def _toggle_secondary_projection(self):
+        boxes = Gui.getMainWindow().findChildren(QtWidgets.QCheckBox, "chkView5")
+        next(box for box in boxes if box.isVisible()).click()
+        self._pump(500)
+
+    def test_drag_is_stored_while_another_document_is_active(self):
+        """The other document has a view of the same name, which must stay where it is."""
+        other = App.newDocument("PositionSectionOther")
+        self.addCleanup(App.closeDocument, other.Name)
+        view = other.addObject("TechDraw::DrawViewPart", self.other.Name)
+        view.X = 10
+        App.setActiveDocument(other.Name)
+        x = self.other.X.Value
+        self._drag(self.other)
+        self.assertEqual(App.ActiveDocument.Name, other.Name)
+        self.assertGreater(self.other.X.Value, x + 1)
+        self.assertEqual(view.X.Value, 10)
+        self.assertFalse(self.doc.HasPendingTransaction)
+
+    def test_projection_stays_aligned_on_page_with_sketch(self):
+        """The page shows a new projection earlier when it also shows a sketch."""
+        self.page.addView(self.doc.addObject("Sketcher::SketchObject", "Sketch"))
+        self.doc.recompute()
+        group, _front, right = self._group()
+        group.AutoDistribute = False
+        self._pump(300)
+        x, y = right.X.Value, right.Y.Value
+        self._drag(right)
+        self.assertGreater(abs(right.X.Value - x), 1)
+        self.assertAlmostEqual(right.Y.Value, y, places=5)
