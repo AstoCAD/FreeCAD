@@ -1123,8 +1123,13 @@ class TestOnViewParameterGui(SketcherGuiTestCase):
         self.begin_sketch_edit_with_task_dialog()
         self.sketch.ViewObject.Autoconstraints = True
         view = FreeCADGui.ActiveDocument.ActiveView
-        view.viewTop()
-        self.fit_view(view)
+        self.pump(600)  # the camera still turns to the sketch
+        # Clipping planes that contain the sketch: they are otherwise set by drawing the view, and
+        # without OpenGL nothing would be picked in an empty sketch.
+        view.setCamera(
+            "#Inventor V2.1 ascii\nOrthographicCamera { position 0 0 100 orientation 0 0 1 0 "
+            "nearDistance 1 farDistance 200 focalDistance 100 height 100 }"
+        )
         self.pump(100)
         viewport = view.graphicsView().viewport()
         FreeCADGui.runCommand("Sketcher_CreateCircle")
@@ -1136,6 +1141,9 @@ class TestOnViewParameterGui(SketcherGuiTestCase):
         self.click(viewport, origin)
         # still close enough to the origin to preselect it
         self.move(viewport, QtCore.QPoint(origin.x() + 2, origin.y() + 2))
+        self.assertEqual(
+            tuple(FreeCADGui.Selection.getPreselection().SubElementNames), ("RootPoint",)
+        )
         self.assertTrue(
             self.wait_until(lambda: len(self.visible_spinboxes()) == 1, timeout_ms=1000),
             "Expected the circle OVP to become visible after the first click",
