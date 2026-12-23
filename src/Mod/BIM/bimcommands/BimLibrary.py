@@ -115,6 +115,7 @@ class BIM_Library_TaskPanel:
         self._transaction_name = translate("BIM", "Insert Library Object")
 
         self.linked = False
+        self.refreshPending = False
 
         self.librarypath = FreeCAD.ParamGet("User parameter:Plugins/parts_library").GetString(
             "destination", ""
@@ -492,9 +493,10 @@ class BIM_Library_TaskPanel:
 
         templibfile = os.path.join(TEMPLIBPATH, LIBINDEXFILE)
         if not os.path.exists(templibfile):
-            FreeCAD.Console.PrintError(
-                translate("BIM", "No structure in cache. Refresh required.") + "\n"
-            )
+            if not self.refreshPending:
+                FreeCAD.Console.PrintError(
+                    translate("BIM", "No structure in cache. Refresh required.") + "\n"
+                )
             return {}
         import sys
 
@@ -839,6 +841,7 @@ class BIM_Library_TaskPanel:
         from PySide import QtCore, QtGui
 
         def writeOfflineLib():
+            self.refreshPending = False
             if USE_API:
                 rootfiles = self.getOnlineContentsAPI(LIBRARYURL)
             if rootfiles:
@@ -860,6 +863,8 @@ class BIM_Library_TaskPanel:
             QtGui.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
             self.form.repaint()
             QtGui.QApplication.processEvents()
+            # the tree is filled when the index is written, there can be none before
+            self.refreshPending = True
             QtCore.QTimer.singleShot(1, writeOfflineLib)
             self.form.setEnabled(True)
             QtGui.QApplication.restoreOverrideCursor()
