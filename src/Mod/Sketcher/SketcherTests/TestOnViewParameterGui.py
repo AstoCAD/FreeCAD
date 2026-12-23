@@ -1107,6 +1107,41 @@ class TestOnViewParameterGui(SketcherGuiTestCase):
     def test_ovp_line_angle_60_deg_binds(self):
         self.assert_line_angle_parameter_binds("a60", 60)
 
+    def test_small_circle_typed_with_cursor_at_center(self):
+        """The rim is not constrained to the origin when the center is on it (#18869)"""
+        self.begin_sketch_edit_with_task_dialog()
+        self.sketch.ViewObject.Autoconstraints = True
+        view = FreeCADGui.ActiveDocument.ActiveView
+        view.viewTop()
+        view.fitAll()
+        self.pump(100)
+        viewport = view.graphicsView().viewport()
+        FreeCADGui.runCommand("Sketcher_CreateCircle")
+        self.pump(250)
+        origin = self.viewport_to_qpoint(
+            view, viewport, view.getPointOnScreen(FreeCAD.Vector(0, 0, 0))
+        )
+        self.move(viewport, origin)
+        self.click(viewport, origin)
+        # still close enough to the origin to preselect it
+        self.move(viewport, QtCore.QPoint(origin.x() + 2, origin.y() + 2))
+        self.assertTrue(
+            self.wait_until(lambda: len(self.visible_spinboxes()) == 1, timeout_ms=1000),
+            "Expected the circle OVP to become visible after the first click",
+        )
+        spinbox = self.visible_spinboxes()[0]
+        self.focus_ovp_spinbox(spinbox)
+        self.type_ovp(spinbox, "1")
+        self.key_click(spinbox, QtCore.Qt.Key_Return, "\r")
+        self.pump(500)
+
+        self.assertEqual(self.sketch.GeometryCount, 1)
+        types = [constraint.Type for constraint in self.sketch.Constraints]
+        self.assertIn("Coincident", types)
+        self.assertNotIn("PointOnObject", types)
+        self.assertNotIn("Tangent", types)
+        self.assertEqual(self.sketch.solve(), 0)
+
     def type_keys(self, spinbox, text):
         """Type @p text into the OVP as the user does, without clearing it first."""
         for ch in text:

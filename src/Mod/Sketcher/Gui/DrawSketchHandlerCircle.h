@@ -22,6 +22,8 @@
 
 #pragma once
 
+#include <algorithm>
+
 #include <Gui/BitmapFactory.h>
 #include <Gui/Notifications.h>
 #include <Gui/Command.h>
@@ -237,6 +239,8 @@ private:
             auto& ac1 = sugConstraints[0];
             auto& ac2 = sugConstraints[1];
 
+            removeRimConstraintsThroughCenter(ac1, ac2);
+
             generateAutoConstraintsOnElement(
                 ac1,
                 CircleGeoId,
@@ -361,6 +365,40 @@ private:
     }
 
 private:
+    /** The rim cannot go through the point that the center is on, nor touch a line through the
+     * center. This is suggested when a small radius is typed: the cursor is still at the center, or
+     * near it on an axis. The solver has no solution for it. */
+    void removeRimConstraintsThroughCenter(
+        const std::vector<AutoConstraint>& centerConstraints,
+        std::vector<AutoConstraint>& rimConstraints
+    )
+    {
+        using Sketcher::GeoEnum;
+        using Sketcher::PointPos;
+
+        const auto isThroughCenter = [&](const AutoConstraint& rim) {
+            return std::ranges::any_of(centerConstraints, [&](const AutoConstraint& center) {
+                if (rim.Type == Sketcher::PointOnObject) {
+                    return center.Type == Sketcher::Coincident && center.GeoId == rim.GeoId
+                        && center.PosId == rim.PosId;
+                }
+                if (rim.Type != Sketcher::Tangent) {
+                    return false;
+                }
+                if (center.Type == Sketcher::Coincident && center.GeoId == GeoEnum::RtPnt
+                    && center.PosId == PointPos::start
+                    && (rim.GeoId == GeoEnum::HAxis || rim.GeoId == GeoEnum::VAxis)) {
+                    return true;
+                }
+                const auto* geo = getSketchObject()->getGeometry(rim.GeoId);
+                return center.GeoId == rim.GeoId && geo && geo->is<Part::GeomLineSegment>()
+                    && (center.Type == Sketcher::Coincident || center.Type == Sketcher::PointOnObject
+                        || center.Type == Sketcher::Symmetric);
+            });
+        };
+        std::erase_if(rimConstraints, isThroughCenter);
+    }
+
     Base::Vector2d centerPoint, firstPoint, secondPoint;
     double radius;
     bool isDiameter;
