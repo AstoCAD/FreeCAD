@@ -175,6 +175,39 @@ class TestRemoveAxesAlignment(unittest.TestCase):
                 self.assertEqual(['IsVisible="0"' in c.Content for c in created], expected)
                 self.assertEqual([c.InVirtualSpace for c in created], expected)
 
+    def testInactiveConstraintsStayInactive(self):
+        # The first Horizontal and the Vertical are inactive and their lines are slanted: the
+        # new constraints must not enforce them, nor turn the lines that are horizontal.
+        for start, end in (((0, 0), (10, 0)), ((0, 10), (10, 10)), ((0, 20), (10, 20))):
+            self._addLine(start, end)
+        self._addLine((20, 0), (20, 10))
+        for index, kind in enumerate(("Horizontal", "Horizontal", "Horizontal", "Vertical")):
+            self.sketch.addConstraint(Sketcher.Constraint(kind, index))
+        for index in (0, 3):
+            self.sketch.setActive(index, False)
+        self.assertEqual(self.sketch.solve(), 0)
+        self.sketch.moveGeometry(0, 2, App.Vector(10, 4, 0), 0)
+        self.sketch.moveGeometry(3, 2, App.Vector(24, 10, 0), 0)
+        self.assertEqual(self.sketch.solve(), 0)
+        lines = self.sketch.Geometry
+        self.assertGreater(abs(lines[0].EndPoint.y - lines[0].StartPoint.y), 1)
+        self.assertGreater(abs(lines[3].EndPoint.x - lines[3].StartPoint.x), 1)
+        geometry = [
+            ((g.StartPoint.x, g.StartPoint.y), (g.EndPoint.x, g.EndPoint.y)) for g in lines
+        ]
+
+        self.sketch.removeAxesAlignment([0, 1, 2, 3])
+
+        self.assertEqual(
+            [(c.Type, c.First, c.Second, c.IsActive) for c in self.sketch.Constraints],
+            [
+                ("Parallel", 1, 0, False),
+                ("Parallel", 1, 2, True),
+                ("Perpendicular", 1, 3, False),
+            ],
+        )
+        self._assertSolvedWithoutMoving(geometry)
+
 
 if __name__ == "__main__":
     unittest.main()

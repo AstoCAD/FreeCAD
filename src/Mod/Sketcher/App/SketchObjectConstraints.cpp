@@ -1988,6 +1988,25 @@ int SketchObject::removeAxesAlignment(const std::vector<int>& geoIdList)
         {Sketcher::Vertical,   nullptr}
     };
 
+    // Only lines (PointPos::none) are aligned, not individual points
+    auto isLineAlignment = [](const Constraint* constr) {
+        return (constr->Type == Sketcher::Horizontal || constr->Type == Sketcher::Vertical)
+            && constr->FirstPos == Sketcher::PointPos::none
+            && constr->SecondPos == Sketcher::PointPos::none;
+    };
+
+    // The line of an inactive constraint can have any direction, so an active one is preferred
+    // as the reference.
+    for (const Constraint* constr : currentConstraints) {
+        if (isLineAlignment(constr)
+            && std::ranges::any_of(geoIdList, [constr](int id) { return constr->involvesGeoId(id); })) {
+            const Constraint*& reference = references[constr->Type];
+            if (!reference || (constr->isActive && !reference->isActive)) {
+                reference = constr;
+            }
+        }
+    }
+
     // Whether a DistanceX/DistanceY can become a Distance with the same value without moving the
     // current geometry: its two points are apart along the measured axis only, and not zero.
     auto isDistanceAlongItsAxis = [this](const Constraint* constr) {
@@ -2035,24 +2054,18 @@ int SketchObject::removeAxesAlignment(const std::vector<int>& geoIdList)
         switch (constr->Type) {
         case Sketcher::Horizontal:
         case Sketcher::Vertical: {
-            // Only remove alignment for Lines (PointPos::none), not individual points
-            if (constr->FirstPos == Sketcher::PointPos::none &&
-                constr->SecondPos == Sketcher::PointPos::none) {
-
+            if (isLineAlignment(constr)) {
                 changed = true;
 
-                // The first H/V constraint found acts as the "reference" and is effectively removed.
-                // Subsequent H/V constraints are converted to be 'Parallel' to that first reference.
-                if (!references[constr->Type]) {
-                    references[constr->Type] = constr;
-                    // We do NOT add the constraint to newConstraints, effectively deleting it.
-                }
-                else {
+                // The reference is effectively removed, by not adding it to newConstraints.
+                // The other H/V constraints are converted to be 'Parallel' to it.
+                if (constr != references[constr->Type]) {
                     // Convert to Parallel
                     Constraint* newConstr = new Constraint();
                     newConstr->Type = Sketcher::Parallel;
                     newConstr->First = references[constr->Type]->First;
                     newConstr->Second = constr->First;
+                    newConstr->isActive = constr->isActive;
                     newConstr->isVisible = constr->isVisible;
                     newConstr->isInVirtualSpace = constr->isInVirtualSpace;
                     newConstraints.push_back(newConstr);
@@ -2137,6 +2150,7 @@ int SketchObject::removeAxesAlignment(const std::vector<int>& geoIdList)
         newConstr->Type = Sketcher::Perpendicular;
         newConstr->First = horizontal->First;
         newConstr->Second = vertical->First;
+        newConstr->isActive = horizontal->isActive && vertical->isActive;
         // It replaces both references: hide it only if both were hidden.
         newConstr->isVisible = horizontal->isVisible || vertical->isVisible;
         newConstr->isInVirtualSpace = horizontal->isInVirtualSpace && vertical->isInVirtualSpace;
