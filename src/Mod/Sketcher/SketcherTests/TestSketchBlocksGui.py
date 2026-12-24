@@ -540,6 +540,30 @@ class TestSketchBlocksGui(SketcherGuiTestCase):
             App.closeDocument(session.document.Name)
             App.setActiveDocument(self.doc.Name)
 
+    def testBlockEditorIgnoresAssemblyLeavingEdit(self):
+        """The editor observes every document, also one where an assembly leaves edit mode"""
+        path = Path(self.directory.name) / "beside-assembly.txt"
+        path.write_text(
+            "# Copied from sketcher.\n"
+            "geoList = [Part.Circle(App.Vector(5,9,0),App.Vector(0,0,1),2)]\n"
+            "objectStr.addGeometry(geoList,False)\n",
+            encoding="utf-8",
+        )
+        other = App.newDocument("SketchBlocksGuiTestAssembly")
+        assembly = other.addObject("Assembly::AssemblyObject", "Assembly")
+        App.setActiveDocument(self.doc.Name)
+        session = SketcherBlock._open_editor(self.sketch, str(path))
+        try:
+            session.slotResetEdit(assembly.ViewObject)
+            self.flush_gui(100)
+            self.assertIn(session.document.Name, App.listDocuments())
+        finally:
+            session.closing = True
+            session._detach()
+            App.closeDocument(session.document.Name)
+            App.closeDocument(other.Name)
+            App.setActiveDocument(self.doc.Name)
+
     def testBlocksCommandGroupAndStandaloneText(self):
         main = Gui.getMainWindow()
         text_action = Gui.Command.get("Sketcher_CreateText").getAction()[0]
@@ -1070,3 +1094,54 @@ class TestSketchBlocksGui(SketcherGuiTestCase):
         self.assertEqual(len(groups), 1)
         self.assertIsInstance(self.sketch.Geometry[groups[0].First], Part.Point)
         self.assertAlmostEqual(self.sketch.Geometry[groups[0].Second].length(), 10)
+
+    def testFixedSizeBlockIsConstrainedByItsOrigin(self):
+        # The curves of a fixed-size block are picked as its handle, a point. Drawing on them
+        # added a Point on object constraint to that point: the sketch was malformed.
+        import Part
+
+        path = Path(self.directory.name) / "fixed.txt"
+        path.write_text(
+            "# Copied from sketcher.\n"
+            "objectStr.addGeometry([Part.LineSegment(App.Vector(0,0,0),App.Vector(40,20,0))],False)\n",
+            encoding="utf-8",
+        )
+        s = self.sketch
+        s.addGeometry(Part.LineSegment(App.Vector(-40, -30, 0), App.Vector(-10, -35, 0)))
+        index = SketcherBlock.insert_geometry(
+            s, SketcherBlock.read(path), path, True, App.Vector(0, 0, 0), 0.0
+        )
+        self.doc.recompute()
+        self.flush_gui(100)
+        handle = s.Constraints[index].First
+        view = Gui.activeDocument().activeView()
+        viewport = view.graphicsView().viewport()
+
+        def pick(x, y):
+            point = self.viewport_to_qpoint(
+                view, viewport, view.getPointOnScreen(App.Vector(x, y, 0))
+            )
+            self.move(viewport, point)
+            self.click(viewport, point)
+
+        # A line that starts on a curve of the block
+        Gui.runCommand("Sketcher_CreateLine", 0)
+        self.flush_gui(100)
+        pick(14, 7)
+        pick(24, -23)
+        self.assertEqual(s.GeometryCount, 4)
+        self.assertEqual(s.solve(), 0)
+        self.assertEqual(s.MalformedConstraints, [])
+
+        # The constraint commands take the block as the point it is
+        for command in ("PointOnObject", "Tangent", "Perpendicular", "CoincidentUnified"):
+            count = s.ConstraintCount
+            Gui.Selection.clearSelection()
+            Gui.Selection.addSelection(self.doc.Name, s.Name, "Vertex1")
+            Gui.Selection.addSelection(self.doc.Name, s.Name, f"Edge{handle + 1}")
+            Gui.runCommand(f"Sketcher_Constrain{command}", 0)
+            self.flush_gui(50)
+            self.assertEqual(s.solve(), 0, command)
+            self.assertEqual(s.MalformedConstraints, [], command)
+        self.assertEqual(s.ConstraintCount, count + 1)
+        self.assertEqual(s.Constraints[-1].Type, "Coincident")

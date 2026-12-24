@@ -1415,6 +1415,20 @@ protected:
     }
 };
 
+/// The curves of a fixed-size block are preselected as its handle, which is a point: the click
+/// then picks this point instead of a curve that does not exist.
+static void usePointOfBlockHandle(const Sketcher::SketchObject* sketch, int& vertexId, int& curveId)
+{
+    if (vertexId >= 0 || curveId < 0) {
+        return;
+    }
+    const Part::Geometry* geo = sketch->getGeometry(curveId);
+    if (geo && isPoint(*geo)) {
+        vertexId = sketch->getVertexIndexGeoPos(curveId, Sketcher::PointPos::start);
+        curveId = -1;
+    }
+}
+
 class DrawSketchHandlerGenConstraint: public DrawSketchHandler
 {
 public:
@@ -1541,6 +1555,7 @@ public:
         int VtId = getPreselectPoint();
         int CrvId = getPreselectCurve();
         int CrsId = getPreselectCross();
+        usePointOfBlockHandle(sketchgui->getSketchObject(), VtId, CrvId);
         if (allowedSelTypes & SelRoot && CrsId == 0) {
             selIdPair.GeoId = Sketcher::GeoEnum::RtPnt;
             selIdPair.PosId = Sketcher::PointPos::start;
@@ -2498,6 +2513,7 @@ public:
         int VtId = getPreselectPoint();
         int CrvId = getPreselectCurve();
         int CrsId = getPreselectCross();
+        usePointOfBlockHandle(Obj, VtId, CrvId);
 
         if (VtId >= 0) { //Vertex
             Obj->getGeoVertexIndex(VtId,

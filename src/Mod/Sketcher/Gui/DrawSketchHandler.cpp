@@ -545,7 +545,9 @@ DrawSketchHandler::PreselectionData DrawSketchHandler::getPreselectionData() con
     }
     else if (preSelCrv != -1) {
         const Part::Geometry* geom = obj->getGeometry(preSelCrv);
-        if (geom) {
+        // The curves of a fixed-size block are preselected as its handle, which is a point:
+        // there is no curve to constrain to.
+        if (geom && !isPoint(*geom)) {
             preSelData.geoId = preSelCrv;
             if (geom->is<Part::GeomLineSegment>()) {
                 auto* line = static_cast<const Part::GeomLineSegment*>(geom);

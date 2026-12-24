@@ -257,6 +257,11 @@ void SketcherGui::getIdsFromName(
 
     if (name.size() > 4 && name.substr(0, 4) == "Edge") {
         GeoId = std::atoi(name.substr(4, 4000).c_str()) - 1;
+        // A fixed-size block is selected by its handle, which is a point and not a curve.
+        const auto* geo = Obj->getGeometry(GeoId);
+        if (geo && isPoint(*geo)) {
+            PosId = Sketcher::PointPos::start;
+        }
     }
     else if (name.size() == 9 && name.substr(0, 9) == "RootPoint") {
         GeoId = Sketcher::GeoEnum::RtPnt;

@@ -386,7 +386,8 @@ class _BlockEditor:
     def slotResetEdit(self, view):
         from PySide import QtCore
 
-        if not self.closing and view.Object == self.sketch:
+        # Called for every document. The view provider of an assembly has no Object.
+        if not self.closing and getattr(view, "Object", None) == self.sketch:
             # Wait for Sketcher's edit transaction and task panel to finish closing.
             QtCore.QTimer.singleShot(0, self.finish)
 
