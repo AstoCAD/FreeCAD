@@ -133,6 +133,12 @@ class TestCore(AssemblyTestBase):
         self._check_export_asmt_path("component's export.asmt")
 
     @unittest.skipIf(not App.GuiUp, "Export command tests require FreeCAD GUI mode")
+    def test_export_asmt_unicode_filename(self):
+        for filename in ("Pi\u00e8ce.asmt", "\u6f22\u5b57.asmt"):
+            with self.subTest(filename=ascii(filename)):
+                self._check_export_asmt_path(filename)
+
+    @unittest.skipIf(not App.GuiUp, "Export command tests require FreeCAD GUI mode")
     @unittest.skipUnless(os.sep == "\\", "Requires Windows native path separators")
     def test_export_asmt_windows_native_backslash_path(self):
         self._check_export_asmt_path(native_path=True)

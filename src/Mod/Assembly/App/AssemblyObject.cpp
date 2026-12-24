@@ -23,6 +23,8 @@
 #include <algorithm>
 #include <cmath>
 #include <algorithm>
+#include <iomanip>
+#include <limits>
 #include <vector>
 #include <unordered_map>
 #include <unordered_set>
@@ -39,8 +41,10 @@
 #include <App/PropertyStandard.h>
 #include <App/PropertyUnits.h>
 #include <Base/Console.h>
+#include <Base/FileInfo.h>
 #include <Base/Placement.h>
 #include <Base/Rotation.h>
+#include <Base/Stream.h>
 #include <Base/StringUtils.h>
 #include <Base/Tools.h>
 #include <Base/Interpreter.h>
@@ -1011,7 +1015,12 @@ void AssemblyObject::exportAsASMT(std::string fileName)
     // The ASMT file format cannot store a fixed body.
     writeGroundingAsFixedJoints();
 
-    mbdAssembly->outputFile(fileName);
+    // As ASMTAssembly::outputFile(), which cannot open names outside the code page of Windows
+    Base::FileInfo fileInfo(fileName);
+    Base::ofstream file(fileInfo);
+    file << std::setprecision(std::numeric_limits<double>::max_digits10);
+    file << "OndselSolver" << std::endl;
+    mbdAssembly->storeOnLevel(file, 0);
 }
 
 void AssemblyObject::rebuildRigidClusters()
