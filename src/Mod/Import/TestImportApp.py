@@ -673,6 +673,7 @@ class GltfExportTest(unittest.TestCase):
         self.assertAlmostEqual(bounds["Box"].Center.x, 5.0, places=3)
         self.assertAlmostEqual(bounds["Box"].XLength, 10.0, places=3)
         self.assertAlmostEqual(bounds["Box"].ZLength, 10.0, places=3)
-        self.assertAlmostEqual(bounds["Cylinder"].Center.x, 20.0, places=3)
+        # The outline is a polygon, whose number of sides depends on the mesh settings.
+        self.assertAlmostEqual(bounds["Cylinder"].Center.x, 20.0, delta=0.05)
         self.assertAlmostEqual(bounds["Cylinder"].ZLength, 10.0, places=3)
         self.assertAlmostEqual(bounds["Cylinder"].XLength, 4.0, delta=0.05)
