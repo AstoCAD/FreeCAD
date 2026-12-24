@@ -26,6 +26,7 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <limits>
 
 #include <Inventor/SoFCPlacementIndicatorKit.h>
 
@@ -4150,6 +4151,20 @@ SbVec3f View3DInventorViewer::getPointOnFocalPlane(const SbVec2s& pnt) const
     return pt;
 }
 
+namespace
+{
+// The pixel at a position between 0 and 1 across the view. A point far outside of a view that is
+// zoomed in has a pixel number that a short cannot hold: it wrapped around and could lie inside.
+short toPixel(float position, short size)
+{
+    using Limits = std::numeric_limits<short>;
+    const float pixel = std::round(position * static_cast<float>(size));
+    return static_cast<short>(
+        std::clamp(pixel, static_cast<float>(Limits::min()), static_cast<float>(Limits::max()))
+    );
+}
+}  // namespace
+
 SbVec2s View3DInventorViewer::getPointOnViewport(const SbVec3f& pnt) const
 {
     const SbViewportRegion& vp = this->getSoRenderManager()->getViewportRegion();
@@ -4160,8 +4175,8 @@ SbVec2s View3DInventorViewer::getPointOnViewport(const SbVec3f& pnt) const
     SbVec3f pt(pnt);
     vv.projectToScreen(pt, pt);
 
-    auto xpos = short(std::roundf(pt[0] * sp[0]));  // NOLINT
-    auto ypos = short(std::roundf(pt[1] * sp[1]));  // NOLINT
+    const short xpos = toPixel(pt[0], sp[0]);
+    const short ypos = toPixel(pt[1], sp[1]);
 
     return {xpos, ypos};
 }

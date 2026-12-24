@@ -343,3 +343,32 @@ class TestToolBarLockCommandGui(unittest.TestCase):
             FreeCADGui.runCommand("Std_ToggleToolBarLock")
             self.assertEqual(self.errors, [])
             self.assertEqual(self.group.GetBool("LockToolBars", False), locked)
+
+
+class TestPointFarOutsideTheViewGui(unittest.TestCase):
+    def test_pixel_of_a_point_far_outside(self):
+        """Zoomed in, the pixel number of a far point wrapped around: it seemed to be visible."""
+        doc = FreeCAD.newDocument("TestPointFarOutsideTheView")
+        self.addCleanup(FreeCAD.closeDocument, doc.Name)
+        view = FreeCADGui.getDocument(doc.Name).ActiveView
+        view.setCamera(
+            "#Inventor V2.1 ascii\nOrthographicCamera { position 0 0 100 "
+            "orientation 0 0 1 0 focalDistance 100 height 1 }"
+        )
+        width, height = view.getSize()
+        unit = view.getPointOnViewport(FreeCAD.Vector(1, 0, 0))[0] - width / 2
+        self.assertGreater(unit, 0)
+        for pixels in (40000, 65536, 131072, 1000000):
+            for sign in (1, -1):
+                distance = sign * pixels / unit
+                for name in ("getPointOnViewport", "getPointOnScreen"):
+                    with self.subTest(pixels=sign * pixels, method=name):
+                        project = getattr(view, name)
+                        x, _ = project(FreeCAD.Vector(distance, 0, 0))
+                        _, y = project(FreeCAD.Vector(0, distance, 0))
+                        if sign > 0:
+                            self.assertGreater(x, width)
+                            self.assertGreater(y, height)
+                        else:
+                            self.assertLess(x, 0)
+                            self.assertLess(y, 0)
