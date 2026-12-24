@@ -26,7 +26,9 @@
 # Gui Unit tests for the FEM module
 from femtest.gui.test_open import TestObjectOpen as FemGuiTest01
 from femtest.gui.test_mesh_node_values import TestMeshNodeValues as FemGuiTest02
+from femtest.gui.test_material_panel import TestMaterialTaskPanel as FemGuiTest03
 
 # dummy usage to get flake8 and lgtm quiet
 False if FemGuiTest01.__name__ else True
 False if FemGuiTest02.__name__ else True
+False if FemGuiTest03.__name__ else True
