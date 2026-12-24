@@ -22,6 +22,7 @@
 
 #pragma once
 
+#include <functional>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -82,6 +83,22 @@ public:
      */
     void updateContents(bool scaleChanged = false);
     void updateParentJoints();
+
+    /**
+     * Whether a component of this link lost its linked object for good: undo removed the object
+     * from the linked assembly. Not when only its file is missing, and not as long as redo refers
+     * to the component, because redo gives it its linked object back.
+     */
+    bool hasDeadComponent() const;
+
+    /**
+     * Call function for each assembly link whose linked object is assembly (an AssemblyObject or
+     * an AssemblyLink). The function may change which objects refer to the assembly.
+     */
+    static void forEachLinkTo(
+        const App::DocumentObject* assembly,
+        const std::function<void(AssemblyLink*)>& function
+    );
 
     void synchronizeComponents(bool scaleChanged = false);
     void synchronizeJoints();

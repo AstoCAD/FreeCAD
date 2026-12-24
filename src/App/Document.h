@@ -1014,6 +1014,18 @@ public:
      */
     int getAvailableRedos(int id = 0) const;
 
+    /**
+     * @brief Check whether a stored redo refers to an object.
+     *
+     * Such an object must not be deleted outside of a transaction: the redo would then use the
+     * freed object.
+     *
+     * @param[in] obj The object to look for.
+     *
+     * @return true if a redo that is stored has a change of the object.
+     */
+    bool redoRefersTo(const DocumentObject* obj) const;
+
     /// Get a list of the redo names.
     std::vector<std::string> getAvailableRedoNames() const;
 

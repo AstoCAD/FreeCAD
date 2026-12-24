@@ -827,6 +827,13 @@ int Document::getAvailableUndos(const int id) const
     return static_cast<int>(mUndoTransactions.size());
 }
 
+bool Document::redoRefersTo(const DocumentObject* obj) const
+{
+    return std::ranges::any_of(mRedoTransactions, [obj](const Transaction* transaction) {
+        return transaction->hasObject(obj);
+    });
+}
+
 int Document::getAvailableRedos(const int id) const
 {
     if (id != 0) {

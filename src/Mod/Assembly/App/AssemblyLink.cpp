@@ -127,13 +127,12 @@ void AssemblyLink::onChanged(const App::Property* prop)
 
     if (prop == &Group && !isRemoving()) {
         // (not while this link is being deleted, see AssemblyObject::onChanged)
-        for (auto* obj : getInList()) {
-            auto* assemblyLink = freecad_cast<AssemblyLink*>(obj);
+        forEachLinkTo(this, [](AssemblyLink* assemblyLink) {
             // Not during undo/redo, see AssemblyObject::onChanged
-            if (assemblyLink && !assemblyLink->getDocument()->isPerformingTransaction()) {
+            if (!assemblyLink->getDocument()->isPerformingTransaction()) {
                 assemblyLink->updateContents();
             }
-        }
+        });
     }
 
     if (prop == &Scale) {
@@ -396,6 +395,41 @@ void AssemblyLink::updateContents(bool scaleChanged)
         synchronizeJoints();
     }
     purgeTouched();
+}
+
+bool AssemblyLink::hasDeadComponent() const
+{
+    const auto isDead = [this](const App::DocumentObject* component) {
+        const App::PropertyXLink* source = nullptr;
+        if (const auto* assemblyLink = freecad_cast<AssemblyLink*>(component)) {
+            source = &assemblyLink->LinkedObject;
+        }
+        else if (const auto* link = freecad_cast<App::Link*>(component)) {
+            // The copy of a link array has no linked object when the array has none
+            source = link->isLinkGroup() ? nullptr : &link->LinkedObject;
+        }
+        return source && !source->getValue() && Base::Tools::isNullOrEmpty(source->getFilePath())
+            && !getDocument()->redoRefersTo(component);
+    };
+    // Only a link that has its assembly gets its components updated
+    return std::ranges::any_of(Group.getValues(), isDead) && getLinkedAssembly();
+}
+
+void AssemblyLink::forEachLinkTo(
+    const App::DocumentObject* assembly,
+    const std::function<void(AssemblyLink*)>& function
+)
+{
+    const std::vector<App::DocumentObject*> inList = assembly->getInList();
+    for (auto* obj : inList) {
+        // It can have been deleted meanwhile
+        if (std::ranges::find(assembly->getInList(), obj) == assembly->getInList().end()) {
+            continue;
+        }
+        if (auto* assemblyLink = freecad_cast<AssemblyLink*>(obj)) {
+            function(assemblyLink);
+        }
+    }
 }
 
 void AssemblyLink::synchronizeComponents(bool scaleChanged)
@@ -709,7 +743,8 @@ void AssemblyLink::synchronizeComponents(bool scaleChanged)
             && !obj->isDerivedFrom<App::Link>()) {
             continue;
         }
-        if (validLinks.find(obj) == validLinks.end()) {
+        // As long as redo refers to the component it has to stay, see hasDeadComponent()
+        if (validLinks.find(obj) == validLinks.end() && !doc->redoRefersTo(obj)) {
             doc->removeObject(obj->getNameInDocument());
         }
     }
@@ -807,7 +842,10 @@ void AssemblyLink::synchronizeJoints()
 
     // We delete the excess of joints if any
     for (size_t i = assemblyJoints.size(); i < assemblyLinkJoints.size(); ++i) {
-        doc->removeObject(assemblyLinkJoints[i]->getNameInDocument());
+        // As long as redo refers to the joint it has to stay, like a component
+        if (!doc->redoRefersTo(assemblyLinkJoints[i])) {
+            doc->removeObject(assemblyLinkJoints[i]->getNameInDocument());
+        }
     }
 
     // We make sure the joints match.

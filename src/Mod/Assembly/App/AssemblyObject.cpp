@@ -335,35 +335,28 @@ PyObject* AssemblyObject::getPyObject()
     return Py::new_reference_to(PythonObject);
 }
 
-namespace
+short AssemblyObject::mustExecute() const
 {
-// Whether the assembly link has a component that lost its linked object, and that is not only
-// waiting for its file.
-bool hasBrokenComponent(const AssemblyLink* assemblyLink)
-{
-    const auto isBroken = [](const App::DocumentObject* component) {
-        const auto* source
-            = freecad_cast<App::PropertyXLink*>(component->getPropertyByName("LinkedObject"));
-        return source && !source->getValue() && Base::Tools::isNullOrEmpty(source->getFilePath());
-    };
-    return std::ranges::any_of(assemblyLink->Group.getValues(), isBroken);
+    // execute() removes the dead components of the links to this assembly
+    const bool hasDeadComponent
+        = std::ranges::any_of(getInList(), [](const App::DocumentObject* obj) {
+              const auto* assemblyLink = freecad_cast<AssemblyLink*>(obj);
+              return assemblyLink && assemblyLink->hasDeadComponent();
+          });
+    return hasDeadComponent ? 1 : App::Part::mustExecute();
 }
-}  // namespace
 
 App::DocumentObjectExecReturn* AssemblyObject::execute()
 {
     App::DocumentObjectExecReturn* ret = App::Part::execute();
 
     // Undo removed a component whose copy in the link was made after the undo step was closed,
-    // see onChanged(). The broken copy keeps the link itself from being executed. Not while redo
-    // is possible: it gives the copy its linked object back, and refers to the copy.
-    for (auto* obj : getInList()) {
-        auto* assemblyLink = freecad_cast<AssemblyLink*>(obj);
-        if (assemblyLink && assemblyLink->getDocument()->getAvailableRedos() == 0
-            && hasBrokenComponent(assemblyLink)) {
+    // see onChanged(). The broken copy keeps the link itself from being executed.
+    AssemblyLink::forEachLinkTo(this, [](AssemblyLink* assemblyLink) {
+        if (assemblyLink->hasDeadComponent()) {
             assemblyLink->updateContents();
         }
-    }
+    });
 
     ParameterGrp::handle hGrp = App::GetApplication().GetParameterGroupByPath(
         "User parameter:BaseApp/Preferences/Mod/Assembly"
@@ -382,14 +375,13 @@ void AssemblyObject::onChanged(const App::Property* prop)
         // Synchronizing the assembly links would delete their components from the
         // document at that point (access violation).
         if (!isRemoving()) {
-            for (auto* obj : getInList()) {
-                auto* assemblyLink = freecad_cast<AssemblyLink*>(obj);
+            AssemblyLink::forEachLinkTo(this, [](AssemblyLink* assemblyLink) {
                 // Undo/redo already restores the components of the link. Synchronizing them here
                 // deletes objects that the transaction is restoring (access violation).
-                if (assemblyLink && !assemblyLink->getDocument()->isPerformingTransaction()) {
+                if (!assemblyLink->getDocument()->isPerformingTransaction()) {
                     assemblyLink->updateContents();
                 }
-            }
+            });
         }
         updateSolveStatus();
     }

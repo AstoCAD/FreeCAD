@@ -1535,6 +1535,110 @@ class TestCore(AssemblyTestBase):
                 self.assertTrue(all(obj.LinkedObject for obj in link.Group if obj.Name != "Joints"))
                 self.assertTrue(link.isValid())
 
+    def _undo_insert_in_a_linked_sub_assembly(self, name, rigid):
+        """Undo inserting a component in an assembly that a second one links to."""
+        doc = App.newDocument(name)
+        self.addCleanup(App.closeDocument, doc.Name)
+        doc.UndoMode = 1
+        source = doc.addObject("Part::Box", "Source")
+        sub = doc.addObject("Assembly::AssemblyObject", "Sub")
+        sub.newObject("Part::Box", "A")
+        top = doc.addObject("Assembly::AssemblyObject", "Top")
+        link = top.newObject("Assembly::AssemblyLink", "Link")
+        link.LinkedObject = sub
+        link.Rigid = rigid
+        doc.recompute()
+        doc.openTransaction("Insert Component")
+        sub.newObject("App::Link", "Inserted").LinkedObject = source
+        doc.commitTransaction()
+        doc.recompute()
+        doc.undo()
+        doc.recompute()
+        return doc, sub, top, link
+
+    def test_broken_copy_goes_when_something_else_changes_after_undo(self):
+        """Once redo is no longer possible the broken copy goes, also when the sub-assembly itself
+        does not change: it kept the assembly from being recomputed."""
+        for rigid in (True, False):
+            with self.subTest(rigid=rigid):
+                doc, _sub, top, link = self._undo_insert_in_a_linked_sub_assembly(
+                    "UndoThenChangeElsewhere", rigid
+                )
+                doc.openTransaction("Change something else")
+                top.newObject("Part::Box", "B")
+                doc.commitTransaction()
+                doc.recompute()
+                doc.recompute()
+                components = [obj for obj in link.Group if obj.Name != "Joints"]
+                self.assertEqual([obj.LinkedObject.Name for obj in components], ["A"])
+                self.assertTrue(link.isValid())
+                self.assertFalse(doc.mustExecute())
+                self.assertEqual([obj.Name for obj in doc.Objects if obj.State != ["Up-to-date"]], [])
+
+    def test_change_without_transaction_keeps_what_redo_refers_to(self):
+        """A change by a script leaves redo possible. The copy redo refers to was deleted then, and
+        redo wrote to freed memory."""
+        for rigid in (True, False):
+            with self.subTest(rigid=rigid):
+                doc, sub, _top, link = self._undo_insert_in_a_linked_sub_assembly(
+                    "UndoThenChangeByScript", rigid
+                )
+                sub.newObject("Part::Box", "ByScript")
+                self.assertEqual(doc.RedoCount, 1)
+                others = [doc.addObject("App::Link", "Other") for _ in range(300)]
+                doc.redo()
+                self.assertEqual([obj for obj in others if obj.LinkedObject], [])
+                doc.recompute()
+                components = [obj.LinkedObject.Name for obj in link.Group if obj.Name != "Joints"]
+                # Redo restores the group as it was, without the box of the script
+                self.assertEqual(sorted(components), ["A", "Inserted"])
+
+    def test_undo_of_a_joint_keeps_the_copy_that_redo_refers_to(self):
+        """The copy of a joint, made after the undo step was closed, was deleted by the recompute
+        after undo, and redo wrote to freed memory."""
+        doc = App.newDocument("UndoJointInSubAssembly")
+        self.addCleanup(App.closeDocument, doc.Name)
+        doc.UndoMode = 1
+        sub = doc.addObject("Assembly::AssemblyObject", "Sub")
+        joints = sub.newObject("Assembly::JointGroup", "Joints")
+        first = sub.newObject("Part::Box", "A")
+        top = doc.addObject("Assembly::AssemblyObject", "Top")
+        link = top.newObject("Assembly::AssemblyLink", "Link")
+        link.LinkedObject = sub
+        link.Rigid = False
+        doc.recompute()
+
+        doc.openTransaction("Add a component")
+        second = sub.newObject("Part::Box", "C")
+        doc.commitTransaction()
+        doc.openTransaction("Add a joint")
+        joint = joints.newObject("App::FeaturePython", "Joint")
+        JointObject.Joint(joint, 0)
+        joint.Reference1 = [first, ["Face6", "Vertex7"]]
+        joint.Reference2 = [second, ["Face6", "Vertex7"]]
+        doc.commitTransaction()
+        doc.recompute()
+
+        def copies():
+            group = [obj for obj in link.Group if obj.isDerivedFrom("Assembly::JointGroup")][0]
+            return [obj for obj in group.Group if hasattr(obj, "Reference1")]
+
+        self.assertEqual(len(copies()), 1)
+        for _ in range(2):
+            doc.undo()
+            doc.undo()
+            doc.recompute()
+            others = [doc.addObject("App::FeaturePython", "Other") for _ in range(300)]
+            for obj in others:
+                obj.addProperty("App::PropertyXLinkSubHidden", "Reference1")
+                obj.addProperty("App::PropertyXLinkSubHidden", "Reference2")
+            doc.redo()
+            doc.redo()
+            doc.recompute()
+            self.assertEqual([obj for obj in others if obj.Reference1 or obj.Reference2], [])
+            self.assertEqual(len(copies()), 1)
+            self.assertEqual(copies()[0].Reference2[0].LinkedObject, doc.getObject("C"))
+
     def test_assembly_link_rejects_cyclic_link(self):
         """An assembly link to an object that depends on it (its own parent assembly, or a
         link back to itself) used to crash on recompute or hang forever."""
