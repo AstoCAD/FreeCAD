@@ -51,7 +51,9 @@ class TestTextDocumentFontNameGui(unittest.TestCase):
         QtTest.QTest.qWait(50)
         windows = [w for w in area.subWindowList() if w not in before]
         self.assertEqual(len(windows), 1)
-        editors = windows[0].widget().findChildren(QtWidgets.QPlainTextEdit)
+        # PySide drops the wrapper of the editor together with the one of its window
+        self.window = windows[0]
+        editors = self.window.widget().findChildren(QtWidgets.QPlainTextEdit)
         self.assertEqual(len(editors), 1)
         return editors[0]
 

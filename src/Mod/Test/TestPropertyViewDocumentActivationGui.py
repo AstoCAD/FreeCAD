@@ -12,6 +12,7 @@ import FreeCAD as App
 if App.GuiUp:
     import FreeCADGui as Gui
     from PySide import QtCore, QtWidgets
+    from TestPropertyEditorGui import show_property_view
 
     try:
         from PySide6 import QtTest
@@ -29,6 +30,7 @@ class TestPropertyViewDocumentActivationGui(unittest.TestCase):
         self.names = []
         self.parameters = App.ParamGet("User parameter:BaseApp/Preferences/View")
         self.preference_before = self._preference_state()
+        show_property_view(self)
         self.tab_parameters = App.ParamGet("User parameter:BaseApp/Preferences/PropertyView")
         self.tab_parameter_before = [
             tuple(entry)

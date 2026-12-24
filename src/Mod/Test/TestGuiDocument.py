@@ -177,7 +177,8 @@ class TestGuiDocument(unittest.TestCase):
         self.addCleanup(temp_dir.cleanup)
         other = FreeCAD.newDocument("TestDocOther")
         self.addCleanup(FreeCAD.closeDocument, other.Name)
-        outer = other.addObject("App::DocumentObjectGroup", "Outer")
+        # A Part: linking to a plain group of another document raises an error
+        outer = other.addObject("App::Part", "Outer")
         inner = outer.newObject("App::FeaturePython", "Inner")
         other.recompute()
         other.saveAs(os.path.join(temp_dir.name, "other.FCStd"))
@@ -281,6 +282,9 @@ class TestGuiDocument(unittest.TestCase):
             self.assertNotIn("GuiDocument.xml", target.namelist())
 
     def testPropertyEditorSelectsQuotedEnum(self):
+        from TestPropertyEditorGui import show_property_view
+
+        show_property_view(self)
         obj = self.doc.addObject("App::VarSet", "QuoteTest")
         obj.addProperty("App::PropertyEnumeration", "Size", "Example")
         sizes = ["1/4 in", '3/8"', 'Ø 1/2"', "5/8 in"]

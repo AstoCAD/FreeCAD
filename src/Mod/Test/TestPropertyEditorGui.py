@@ -12,14 +12,34 @@ except ImportError:
     from PySide2 import QtTest
 
 
+def show_property_view(test):
+    """Open the property view for the duration of the test, as View > Panels does.
+
+    A closed property view does not follow the selection, and whether it is open depends on
+    the window layout of the user (it is closed in the layout AstoCAD starts with).
+    """
+    for dock in Gui.getMainWindow().findChildren(QtWidgets.QDockWidget):
+        if dock.toggleViewAction().data() == "Std_PropertyView":
+            if not dock.toggleViewAction().isChecked():
+                dock.toggleViewAction().trigger()
+                test.addCleanup(dock.toggleViewAction().trigger)
+                Gui.updateGui()
+            test.assertTrue(dock.isVisibleTo(Gui.getMainWindow()))
+            return
+    test.fail("There is no property view")
+
+
 class PropertyEditorGuiTestCase(unittest.TestCase):
     """Provide actual document selection and property-model lookup helpers."""
 
     def setUp(self):
+        show_property_view(self)
         self.doc = App.newDocument("PropertyEditorGuiTest")
+        # Not in tearDown: an unsaved document left by a failed setUp blocks the exit
+        self.addCleanup(self.close_document)
         Gui.Selection.clearSelection()
 
-    def tearDown(self):
+    def close_document(self):
         Gui.Selection.clearSelection()
         App.closeDocument(self.doc.Name)
 

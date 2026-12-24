@@ -66,12 +66,16 @@ class TestSpreadsheetEditMenuGui(unittest.TestCase):
                 focus = focus.parentWidget()
             return False
 
+        proxy = table.graphicsProxyWidget()
+        scene = proxy.scene()
+        view = scene.views()[0]
         for _ in range(200):
             if inSheetView():
                 break
             if QtWidgets.QApplication.activeWindow() != mw:
                 mw.raise_()
                 mw.activateWindow()
+            view.setFocus(QtCore.Qt.OtherFocusReason)  # as a click into the cells does
             table.setFocus(QtCore.Qt.OtherFocusReason)
             _events(1)
         self.assertTrue(inSheetView(), "the spreadsheet view has no focus")

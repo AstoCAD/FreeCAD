@@ -102,6 +102,10 @@ class TestRubberbandSelection(unittest.TestCase):
         self.view_preferences = FreeCAD.ParamGet("User parameter:BaseApp/Preferences/View")
         self.old_enable_selection = self.view_preferences.GetBool("EnableSelection", True)
         self.view_preferences.SetBool("EnableSelection", True)
+        # The events are sent to the view itself. A transparent overlay panel above it would pass
+        # them to the view once more.
+        self.old_mouse_through = self.view_preferences.GetBool("DockOverlayAutoMouseThrough", True)
+        self.view_preferences.SetBool("DockOverlayAutoMouseThrough", False)
 
         self.viewer.setEnabledNaviCube(False)
         self.view.setAxisCross(False)
@@ -111,6 +115,7 @@ class TestRubberbandSelection(unittest.TestCase):
         FreeCADGui.Selection.clearSelection()
         if hasattr(self, "view_preferences"):
             self.view_preferences.SetBool("EnableSelection", self.old_enable_selection)
+            self.view_preferences.SetBool("DockOverlayAutoMouseThrough", self.old_mouse_through)
         if self.doc is not None:
             FreeCAD.closeDocument(self.doc.Name)
 

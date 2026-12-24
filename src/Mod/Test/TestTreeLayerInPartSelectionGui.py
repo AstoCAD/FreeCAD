@@ -49,11 +49,14 @@ class TestTreeLayerInPartSelectionGui(unittest.TestCase):
     def _findBoxItem(self):
         """Return (tree, item) of the box below Part > LayerContainer > Layer."""
         path = [self.part.Label, self.container.Label, self.layer.Label, self.box.Label]
+        # PySide drops the wrapper of an item together with the one of its parent item
+        self.items = []
         for tree in Gui.getMainWindow().findChildren(QtWidgets.QTreeWidget):
             if not tree.inherits("Gui::TreeWidget"):
                 continue
             for i in range(tree.topLevelItemCount()):
                 item = tree.topLevelItem(i)
+                self.items.append(item)
                 if item.text(0) != self.doc.Label:
                     continue
                 for label in path:
@@ -63,6 +66,7 @@ class TestTreeLayerInPartSelectionGui(unittest.TestCase):
                     for j in range(item.childCount()):
                         if item.child(j).text(0) == label:
                             found = item.child(j)
+                            self.items.append(found)
                             break
                     item = found
                     if item is None:

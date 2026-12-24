@@ -174,15 +174,15 @@ class TestAddPropertyGui(unittest.TestCase):
     def testRenameTypeWithoutEditorKeepsOneProperty(self):
         # Without a property item the property of the previous name was left behind,
         # one per keystroke of the name
-        self.prepareProperty("App::PropertyIntPairList", "Pa")
-        self.assertIn("Pa", self.varset.PropertiesList)
+        self.prepareProperty("App::PropertyIntPairList", "Pai")
+        self.assertIn("Pai", self.varset.PropertiesList)
         self.widget(QtWidgets.QLineEdit, "lineEditName").setText("Pairs")
         Gui.updateGui()
-        self.assertNotIn("Pa", self.varset.PropertiesList)
+        self.assertNotIn("Pai", self.varset.PropertiesList)
         self.assertIn("Pairs", self.varset.PropertiesList)
         self.addProperty()
         self.assertIn("Pairs", self.varset.PropertiesList)
-        self.assertNotIn("Pa", self.varset.PropertiesList)
+        self.assertNotIn("Pai", self.varset.PropertiesList)
 
     def testTypeWithoutEditorGetsGroupAndToolTip(self):
         # The group and the tooltip were only applied through the property item

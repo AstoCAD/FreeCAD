@@ -11,6 +11,7 @@ import unittest
 import FreeCAD as App
 import FreeCADGui as Gui
 from PySide import QtCore, QtWidgets
+from TestPropertyEditorGui import show_property_view
 try:
     from PySide6 import QtTest
 except ImportError:
@@ -119,6 +120,7 @@ class TestExpressionVarSetGui(unittest.TestCase):
         return QtCore.QModelIndex()
 
     def stringEditor(self, source):
+        show_property_view(self)
         Gui.Selection.clearSelection()
         Gui.Selection.addSelection(source)
         for _ in range(40):

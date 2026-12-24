@@ -86,7 +86,7 @@ class TestTreeIconSizePreferenceGui(unittest.TestCase):
     def _set_size(self, size):
         self.edited_size = True
         self.parameters.SetInt("IconSize", size)
-        self._events(200)
+        self._wait(lambda: all(tree.iconSize().width() == size for tree in self.trees))
         self.assertEqual(self.parameters.GetInt("IconSize"), size)
         for tree in self.trees:
             self.assertEqual(tree.iconSize(), QtCore.QSize(size, size))
@@ -207,6 +207,8 @@ class TestTreeIconSizePreferenceGui(unittest.TestCase):
         self.assertEqual(self._model(), before)
 
     def test_new_object_after_32_override_control(self):
+        # Not the default at first: after another test it can be no change for the program
+        self._set_size(24)
         self._set_size(16)
         self._set_size(32)
         box = self._box("Control32")

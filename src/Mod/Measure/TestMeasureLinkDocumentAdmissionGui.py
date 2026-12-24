@@ -264,10 +264,12 @@ class TestMeasureLinkDocumentAdmissionGui(unittest.TestCase):
         # only a link whose direct target is a link, not a GeoFeature.
         middle = self._new_document("MeasureAdmissionMiddle")
         middle_file = self.temporary_directory / "MeasureMiddle.FCStd"
+        # A document has to be saved before it can link to another one
+        middle.saveAs(str(middle_file))
         inner = middle.addObject("App::Link", "InnerOccurrence")
         inner.setLink(source)
         middle.recompute()
-        middle.saveAs(str(middle_file))
+        middle.save()
         self.assertEqual(inner.LinkedObject, source)
         self._activate(self.doc)
         link = self._link(inner)
