@@ -6,6 +6,7 @@ import FreeCADGui as Gui
 from .capabilities import reject_form_surface, require_base_topology
 from .cage import ControlCage
 from .feedback import MODELING_ERRORS, report_modeling_error
+from .symmetry import release_lost_symmetry
 from .taskpanels import load_panel
 from PySide import QtCore
 from .tool_controller import ToolController
@@ -124,6 +125,8 @@ class ThickenTool(ToolController):
                 if not self._apply_thicken_preview():
                     # The Form still holds the previous preview.
                     return False
+                # A surface in the symmetry plane grows to one side of it.
+                release_lost_symmetry(self.session.obj)
             elif self.thicken_original_cage is not None:
                 self.thicken_original_cage.write(self.session.obj)
                 self.session.obj.CageMode = self.thicken_original_mode
@@ -145,7 +148,7 @@ class ThickenTool(ToolController):
         self.session._resume_selection_after_tool()
         if not self.session.cleaned:
             self.session._set_parametric_state(self.session.obj.CageMode == "Parametric")
-            self.session._configure_symmetry(apply=bool(self.session.obj.Symmetric))
+            self.session._refresh_symmetry()
             self.session._sync_dimension_properties()
             self.session._update_dimension_gizmos()
             self.session._show_input_hints()

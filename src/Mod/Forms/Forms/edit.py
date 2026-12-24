@@ -53,7 +53,12 @@ from .preferences import preferences
 from .sessions import active_form_session, finish_active_form_session, set_active_form_session
 from .feedback import MODELING_ERRORS, report_modeling_error
 from .interaction import FormKeyFilter, FormSelectionGate
-from .symmetry import control_pairs, reflected
+from .symmetry import (
+    control_pairs,
+    matched_control_pairs,
+    reflected,
+    release_lost_symmetry,
+)
 from .taskpanels import bind_edit_panel, bind_tool_panel
 from .toolbar import set_forms_toolbar_mode
 from .topology import (
@@ -427,6 +432,7 @@ class FormEditSession(FormEditToolsMixin):
         """Refresh task controls after an external topology command."""
         if self.cleaned:
             return
+        self._refresh_symmetry()
         self._set_parametric_state(False)
         self._sync_dimension_properties()
         self._update_dimension_gizmos()
@@ -629,7 +635,7 @@ class FormEditSession(FormEditToolsMixin):
         setattr(self.obj, property_name, value)
         self.obj.Document.recompute()
         self._clear_editor_selection()
-        self._configure_symmetry(apply=bool(self.obj.Symmetric))
+        self._configure_symmetry(apply=False)
         self._update_dimension_gizmos()
 
     def _dimension_value(self, property_name):
@@ -678,6 +684,9 @@ class FormEditSession(FormEditToolsMixin):
             return [App.Vector(point) for point in points]
         factor = requested / current
         center = App.Vector(local_form_shape(self.obj.Shape).BoundBox.Center)
+        if self.symmetry_pairs:
+            # The bounding box follows the display mesh, which is not exactly symmetric
+            center[self._symmetry_axis()] = self.symmetry_center
         form_type = str(self.obj.FormType)
         # Measure radii from *points* (the drag baseline), not from the live
         # ControlPoints that earlier drag events have already overwritten.
@@ -737,7 +746,7 @@ class FormEditSession(FormEditToolsMixin):
         points = self._scaled_dimension_points(self.obj.ControlPoints, property_name, requested)
         self._clear_editor_selection()
         self._set_control_points(points, recompute=True)
-        self._configure_symmetry(apply=bool(self.obj.Symmetric))
+        self._configure_symmetry(apply=False)
         self._sync_dimension_properties()
         self._update_dimension_gizmos()
 
@@ -832,7 +841,7 @@ class FormEditSession(FormEditToolsMixin):
             for edge, sharpness in sorted(resized_edge_sharpness.items())
         ]
         self.obj.Document.recompute()
-        self._configure_symmetry(apply=bool(self.obj.Symmetric))
+        self._configure_symmetry(apply=False)
         self._sync_dimension_properties()
         self._update_dimension_gizmos()
         self.view.redraw()
@@ -931,7 +940,9 @@ class FormEditSession(FormEditToolsMixin):
         self._increase_native_vertex_size()
         self._create_dragger()
         self._create_dimension_gizmos()
-        self._configure_symmetry(apply=bool(getattr(self.obj, "Symmetric", False)))
+        # Opening the editor is not an edit: a cage that is not symmetric stays
+        # as it is until the user switches symmetry on.
+        self._configure_symmetry(apply=False)
         self.view_object.RootNode.addChild(self.root)
         Gui.Selection.clearSelection()
         Gui.Selection.addObserver(self, Gui.Selection.ResolveMode.NoResolve)
@@ -999,15 +1010,7 @@ class FormEditSession(FormEditToolsMixin):
                 widget.setMinimum(1)
             widget.setValue(value)
             del blocker
-        symmetric = bool(getattr(self.obj, "Symmetric", False))
-        blocker = QtCore.QSignalBlocker(self.symmetric)
-        self.symmetric.setChecked(symmetric)
-        del blocker
-        plane = str(getattr(self.obj, "SymmetryPlane", "YZ"))
-        blocker = QtCore.QSignalBlocker(self.symmetry_plane)
-        self.symmetry_plane.setCurrentIndex(self.symmetry_plane.findData(plane))
-        del blocker
-        self.symmetry_plane.setEnabled(symmetric)
+        self._refresh_symmetry()
         if (
             self.surface_tangent is not None
             and str(self.obj.FormType) == "Forms::Surface"
@@ -1028,7 +1031,6 @@ class FormEditSession(FormEditToolsMixin):
             self._clear_surface_preview()
         self._set_parametric_state(self.obj.CageMode == "Parametric")
         self._populate_pipe_segment_table()
-        self._configure_symmetry(apply=False)
         self._sync_dimension_properties()
         self._update_dimension_gizmos()
         self.view.redraw()
@@ -1228,7 +1230,7 @@ class FormEditSession(FormEditToolsMixin):
             else:
                 self._dimension_drag_moved(name, dragger)
             self.obj.Document.recompute()
-            self._configure_symmetry(apply=bool(self.obj.Symmetric))
+            self._configure_symmetry(apply=False)
             self._sync_dimension_properties()
             self._update_dimension_gizmos()
         except MODELING_ERRORS as error:
@@ -1407,6 +1409,23 @@ class FormEditSession(FormEditToolsMixin):
     def _reflected(point, axis, center):
         return App.Vector(*reflected((point.x, point.y, point.z), axis, center))
 
+    def _refresh_symmetry(self):
+        """Read the symmetry of the Form again after its cage changed.
+
+        An operation renumbers or adds controls, and switches symmetry off on
+        a cage that it leaves without mirrored controls.
+        """
+        symmetric = bool(getattr(self.obj, "Symmetric", False))
+        blocker = QtCore.QSignalBlocker(self.symmetric)
+        self.symmetric.setChecked(symmetric)
+        del blocker
+        plane = str(getattr(self.obj, "SymmetryPlane", "YZ"))
+        blocker = QtCore.QSignalBlocker(self.symmetry_plane)
+        self.symmetry_plane.setCurrentIndex(self.symmetry_plane.findData(plane))
+        del blocker
+        self.symmetry_plane.setEnabled(symmetric)
+        self._configure_symmetry(apply=False)
+
     def _configure_symmetry(self, apply=False):
         points = self._all_control_points()
         self.symmetry_pairs = []
@@ -1419,12 +1438,16 @@ class FormEditSession(FormEditToolsMixin):
         axis = self._symmetry_axis()
         self.symmetry_center = 0.0
         vertices = {index: (point.x, point.y, point.z) for index, point in enumerate(points)}
+        if not apply:
+            self.symmetry_pairs, self.symmetry_plane_points = matched_control_pairs(
+                vertices, axis, self.symmetry_center
+            )
+            return
         self.symmetry_pairs, self.symmetry_plane_points = control_pairs(
             vertices, axis, self.symmetry_center, strict=False
         )
-        if apply:
-            self._enforce_symmetry(points, set(range(len(points))))
-            self._set_control_points(points, recompute=True)
+        self._enforce_symmetry(points, set(range(len(points))))
+        self._set_control_points(points, recompute=True)
 
     def _enforce_symmetry(self, points, moved):
         if not self.symmetric.isChecked():
@@ -2569,7 +2592,8 @@ class FormEditSession(FormEditToolsMixin):
                 for index in self.selected:
                     relative = self.base_points[index].sub(self.base_center)
                     points[index] = translation.add(rotation.multVec(relative))
-                self._enforce_symmetry(points, set(self.selected))
+                # Every control moves with the Form, as previewed. Reflecting
+                # one side would stretch the Form across the symmetry plane.
                 self.pending_control_points = points
             self._transform_dimension_gizmos(translation, rotation)
             self.view.redraw()
@@ -2603,14 +2627,24 @@ class FormEditSession(FormEditToolsMixin):
     def dragger_finished(self, dragger):
         try:
             self.dragger_moved(dragger)
+            placed = False
             if self.whole_form_motion_preview:
                 self.obj.Placement = self.base_object_placement
                 if self.pending_form_placement is not None:
                     self.obj.FormPlacement = self.pending_form_placement
+                    placed = True
                 elif self.pending_control_points is not None:
                     self._set_control_points(self.pending_control_points)
+                    # The symmetry plane stays where it is, at the cage's origin.
+                    release_lost_symmetry(self.obj)
+                    self._refresh_symmetry()
                 self.whole_form_motion_preview = False
             self.obj.Document.recompute()
+            if placed:
+                # The controls of a parametric Form in a Body move with the recompute
+                if release_lost_symmetry(self.obj):
+                    self.obj.Document.recompute()
+                self._refresh_symmetry()
             self._sync_dimension_properties()
             self._update_dimension_gizmos()
             if self.whole_form_selected:

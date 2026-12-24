@@ -739,6 +739,7 @@ class TopologyTool(ToolController):
                 [(edge, fraction) for edge, fraction, _point in self.insert_point_chain],
             )
             self.session.obj.Document.recompute()
+            self.session._refresh_symmetry()
             self.session._set_parametric_state(False)
             self.session._clear_editor_selection(clear_preselection=True)
             self.session._sync_dimension_properties()
@@ -1101,6 +1102,7 @@ class TopologyTool(ToolController):
                         "left",
                     )
             self.session.obj.Document.recompute()
+            self.session._refresh_symmetry()
             self._reset_surface_tool_cache()
             self.session._set_parametric_state(False)
             self.session._clear_editor_selection(clear_preselection=True)
@@ -1140,6 +1142,7 @@ class TopologyTool(ToolController):
                     self.subdivide_v.value(),
                 )
             self.session.obj.Document.recompute()
+            self.session._refresh_symmetry()
             self._reset_surface_tool_cache()
             self.session._set_parametric_state(False)
             self.session._clear_editor_selection(clear_preselection=True)

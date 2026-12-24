@@ -1820,6 +1820,246 @@ class ReviewTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "other than the edited Form"):
             straighten_session._reference_edge((holder, f"{obj.Name}.Edge1"))
 
+    def _symmetric_box(self, segments=2):
+        obj = Forms.create_box(self.doc)
+        obj.XSegments = obj.YSegments = obj.ZSegments = segments
+        obj.Symmetric = True
+        obj.SymmetryPlane = "YZ"
+        obj.CageMode = "Editable"
+        self.doc.recompute()
+        return obj
+
+    @staticmethod
+    def _controls(obj):
+        return [App.Vector(point) for point in [*obj.ControlPoints, *obj.LocalControlPoints]]
+
+    def assertSameControls(self, obj, expected):
+        points = self._controls(obj)
+        self.assertEqual(len(points), len(expected))
+        for index, (point, target) in enumerate(zip(points, expected)):
+            self.assertLess((point - target).Length, 1e-6, f"Control {index} moved")
+
+    def assertMirrored(self, obj):
+        from Forms.symmetry import vertex_map
+        vertex_map(enumerate(tuple(point) for point in self._controls(obj)), 0)
+
+    def test_operations_leaving_an_asymmetric_cage_switch_symmetry_off(self):
+        from Forms.operations import thicken_surface, unweld_segment
+
+        obj = self._symmetric_box()
+        cage = ControlCage.from_object(obj)
+        middle = [
+            edge for edge in cage.edge_counts()
+            if all(abs(cage.vertices[index][0]) < 1e-9 for index in edge)
+        ]
+        halves = unweld_segment(obj, middle)
+        self.assertEqual([half.Symmetric for half in halves], [False, False])
+
+        # Across the symmetry plane each half remains symmetric.
+        obj = self._symmetric_box()
+        cage = ControlCage.from_object(obj)
+        across = [
+            edge for edge in cage.edge_counts()
+            if all(abs(cage.vertices[index][1]) < 1e-9 for index in edge)
+        ]
+        halves = unweld_segment(obj, across)
+        self.assertEqual([half.Symmetric for half in halves], [True, True])
+
+        for plane, symmetric in (("XY", False), ("YZ", True)):
+            with self.subTest(thicken=plane):
+                face = Forms.create_face(self.doc)
+                face.Symmetric = True
+                face.SymmetryPlane = plane
+                self.doc.recompute()
+                thicken_surface(face, 3.0)
+                self.assertEqual(face.Symmetric, symmetric)
+
+        body = self.doc.addObject("PartDesign::Body", "Body")
+        for x, symmetric in ((50, False), (0, True)):
+            with self.subTest(x=x):
+                source = self._symmetric_box()
+                source.Placement.Base = App.Vector(x, 30, 0)
+                self.doc.recompute()
+                moved = Forms.move_form_to_body(source, body)
+                self.assertEqual(moved.Symmetric, symmetric)
+
+    def test_flatten_and_straighten_follow_the_symmetry(self):
+        from Forms.operations import (
+            flatten_control_points,
+            preview_flatten_control_points,
+            straighten_control_points,
+        )
+
+        for operation, reference in (
+            (flatten_control_points, ((-8, 0, 0), (2, 0, 1))),
+            (straighten_control_points, ((-8, 0, 0), (0, 1, 0))),
+        ):
+            with self.subTest(operation=operation.__name__):
+                obj = self._symmetric_box()
+                before = self._controls(obj)
+                left = [index for index, point in enumerate(before) if point.x < -1e-6]
+                if operation is flatten_control_points:
+                    preview = preview_flatten_control_points(obj, left, reference)
+                operation(obj, left, reference)
+                self.doc.recompute()
+                self.assertMirrored(obj)
+                # The selected side is the one that was flattened.
+                self.assertTrue(
+                    any((self._controls(obj)[i] - before[i]).Length > 1 for i in left)
+                )
+                if operation is flatten_control_points:
+                    self.assertAlmostEqual(preview.Volume, obj.Shape.Volume, places=6)
+
+    @unittest.skipUnless(App.GuiUp, "Edit sessions require FreeCADGui")
+    def test_gui_opening_an_asymmetric_form_does_not_change_it(self):
+        import FreeCADGui as Gui
+        from Forms.edit import active_form_session
+
+        obj = self._symmetric_box()
+        points = [App.Vector(point) for point in obj.ControlPoints]
+        # As in a file written before operations switched symmetry off.
+        obj.ControlPoints = [point + App.Vector(50, 0, 0) for point in points]
+        self.doc.recompute()
+        before = self._controls(obj)
+        volume = obj.Shape.Volume
+        Gui.getDocument(self.doc.Name).setEdit(obj, 0)
+        session = active_form_session(obj)
+        self.assertTrue(session.symmetric.isChecked())
+        self.assertEqual(session.symmetry_pairs, [])
+        session.accept()
+        self.assertSameControls(obj, before)
+        self.assertAlmostEqual(obj.Shape.Volume, volume, places=6)
+
+    @unittest.skipUnless(App.GuiUp, "Dragging requires FreeCADGui")
+    def test_gui_symmetric_drag_after_topology_operations(self):
+        import FreeCADGui as Gui
+        from CommandTopology import _run_topology_operation
+        from Forms.edit import active_form_session
+        from Forms.model import object_tmesh
+
+        for operation in ("Subdivide", "Insert Edge", "Insert Edge Loop", "Delete Faces"):
+            for side in (1, -1):
+                with self.subTest(operation=operation, side=side):
+                    obj = self._symmetric_box()
+                    Gui.getDocument(self.doc.Name).setEdit(obj, 0)
+                    session = active_form_session(obj)
+                    before = self._controls(obj)
+                    faces = object_tmesh(obj, ControlCage.from_object(obj)).faces
+                    face = next(
+                        index for index, value in faces.items()
+                        if all(
+                            before[vertex].z > 1 and side * before[vertex].x > -1e-6
+                            for vertex in value.corners
+                        )
+                    )
+                    if operation == "Delete Faces":
+                        corner = next(
+                            index for index, point in enumerate(before)
+                            if side * point.x > 1 and point.y > 1 and point.z > 1
+                        )
+                        _run_topology_operation(
+                            {obj: [i for i, value in faces.items() if corner in value.corners]},
+                            operation,
+                            Forms.delete_faces,
+                        )
+                    else:
+                        tool = session._tool("topology")
+                        if operation == "Subdivide":
+                            tool.start_subdivide_tool()
+                        else:
+                            tool.start_insert_edge_tool()
+                            tool.insert_whole_loop.setChecked(operation == "Insert Edge Loop")
+                        tool.surface_hover_face = face
+                        self.assertTrue(tool._commit_surface_tool_preview())
+                        tool.stop_surface_tool()
+                    points = self._controls(obj)
+                    self.assertNotEqual(len(points), len(before))
+                    selected = max(
+                        index for index, point in enumerate(points) if side * point.x > 1e-6
+                    )
+                    session._restore_control_selection({selected}, set())
+                    session.dragger_started(session.dragger)
+                    session.syncing = True
+                    session.dragger.translation.setValue(
+                        tuple(session.base_center + App.Vector(0, 0, 3))
+                    )
+                    session.syncing = False
+                    session.dragger_moved(session.dragger)
+                    session.dragger_finished(session.dragger)
+                    self.assertMirrored(obj)
+                    after = self._controls(obj)
+                    changed = [
+                        index for index, point in enumerate(points)
+                        if (after[index] - point).Length > 1e-6
+                    ]
+                    self.assertEqual(len(changed), 2)
+                    self.assertIn(selected, changed)
+                    session.accept()
+                    self.doc.removeObject(obj.Name)
+
+    @unittest.skipUnless(App.GuiUp, "Edit sessions require FreeCADGui")
+    def test_gui_resizing_a_symmetric_form_keeps_its_symmetry(self):
+        import FreeCADGui as Gui
+        from Forms.edit import active_form_session
+
+        obj = self._symmetric_box(3)
+        Gui.getDocument(self.doc.Name).setEdit(obj, 0)
+        session = active_form_session(obj)
+        points = self._controls(obj)
+        selected = next(i for i, p in enumerate(points) if p.x > 1 and p.y > 1 and p.z > 1)
+        session._restore_control_selection({selected}, set())
+        session.dragger_started(session.dragger)
+        session.syncing = True
+        session.dragger.translation.setValue(tuple(session.base_center + App.Vector(4, 3, 2)))
+        session.syncing = False
+        session.dragger_moved(session.dragger)
+        session.dragger_finished(session.dragger)
+        self.assertMirrored(obj)
+        pairs = len(session.symmetry_pairs)
+        self.assertGreater(pairs, 0)
+        # The display mesh and with it the box of the shape need not be symmetric
+        with patch("Forms.edit.local_form_shape") as shape:
+            shape.return_value.BoundBox.Center = App.Vector(0.01, 0, 0)
+            points = session._scaled_dimension_points(obj.ControlPoints, "Length", 30, 20)
+        session._set_control_points(points, recompute=True)
+        session._refresh_symmetry()
+        self.assertEqual(len(session.symmetry_pairs), pairs)
+        self.assertMirrored(obj)
+        session.accept()
+
+    @unittest.skipUnless(App.GuiUp, "Dragging requires FreeCADGui")
+    def test_gui_moving_a_whole_symmetric_form_keeps_its_shape(self):
+        import FreeCADGui as Gui
+        from Forms.edit import active_form_session
+
+        for offset, symmetric, mode in (
+            (App.Vector(20, 0, 0), False, "Editable"),
+            (App.Vector(0, 20, 5), True, "Editable"),
+            (App.Vector(20, 0, 0), False, "Parametric"),
+            (App.Vector(0, 20, 5), True, "Parametric"),
+        ):
+            with self.subTest(offset=tuple(offset), mode=mode):
+                body = self.doc.addObject("PartDesign::Body", "Body")
+                source = self._symmetric_box()
+                source.CageMode = mode
+                self.doc.recompute()
+                obj = Forms.move_form_to_body(source, body)
+                self.assertTrue(obj.Symmetric)
+                before = self._controls(obj)
+                Gui.getDocument(self.doc.Name).setEdit(obj, 0)
+                session = active_form_session(obj)
+                self.assertTrue(session.select_whole_form())
+                session.dragger_started(session.dragger)
+                session.syncing = True
+                session.dragger.translation.setValue(tuple(session.base_center + offset))
+                session.syncing = False
+                session.dragger_moved(session.dragger)
+                session.dragger_finished(session.dragger)
+                self.assertSameControls(obj, [point + offset for point in before])
+                self.assertEqual(obj.Symmetric, symmetric)
+                self.assertEqual(session.symmetric.isChecked(), symmetric)
+                session.accept()
+
 
 def suite():
     return unittest.defaultTestLoader.loadTestsFromTestCase(ReviewTest)

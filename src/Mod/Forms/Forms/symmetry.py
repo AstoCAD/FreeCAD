@@ -98,6 +98,41 @@ def control_pairs(vertices, axis, center=0.0, strict=True):
     return pairs, plane
 
 
+def matched_control_pairs(vertices, axis, center=0.0):
+    """Like :func:`control_pairs`, but leave out controls without a mirror image.
+
+    A cage that is no longer symmetric has no partner for some controls. The
+    nearest control is an unrelated one, which an edit must not overwrite.
+    """
+    vertices = {int(index): tuple(point) for index, point in dict(vertices).items()}
+    pairs, plane = control_pairs(vertices, axis, center, strict=False)
+    tolerance = _tolerance(vertices.values())
+    return [
+        (positive, negative)
+        for positive, negative in pairs
+        if math.dist(reflected(vertices[positive], axis, center), vertices[negative]) <= tolerance
+    ], plane
+
+
+def release_lost_symmetry(obj):
+    """Switch symmetry off on a Form whose controls are no longer symmetric.
+
+    The symmetry plane goes through the origin of the control cage. A cage that
+    was split, joined or moved off that plane has no mirrored controls left.
+    Return whether symmetry was switched off.
+    """
+    axis = object_axis(obj)
+    if axis is None:
+        return False
+    points = [*obj.ControlPoints, *getattr(obj, "LocalControlPoints", ())]
+    try:
+        vertex_map(enumerate(tuple(point) for point in points), axis)
+    except ValueError:
+        obj.Symmetric = False
+        return True
+    return False
+
+
 def enforce_vertices(vertices, axis, center=0.0):
     """Return a copy with negative controls reflected from positive controls."""
     result = {int(index): tuple(point) for index, point in dict(vertices).items()}

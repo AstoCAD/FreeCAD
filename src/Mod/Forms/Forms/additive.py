@@ -35,6 +35,7 @@ from .feature import FormFeatureProxy
 from .viewprovider import ViewProviderForm as ViewProviderFormBox
 from .cage import update_object_shape
 from .placement import global_placement
+from .symmetry import release_lost_symmetry
 from .primitives import (
     FormCylinderProxy,
     FormFaceProxy,
@@ -766,6 +767,10 @@ def move_form_to_body(source, body):
     result.Label = source_label
     body.Tip = result
     document.recompute()
+    # The symmetry plane goes through the Body's origin, not through a Form
+    # that was placed away from it.
+    if release_lost_symmetry(result):
+        document.recompute()
     if App.GuiUp:
         Gui.Selection.addSelection(result)
     return result

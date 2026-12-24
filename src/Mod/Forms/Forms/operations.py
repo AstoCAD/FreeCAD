@@ -51,6 +51,8 @@ from .symmetry import (
     mirror_edges,
     mirror_faces,
     object_axis,
+    reflected,
+    release_lost_symmetry,
     vertex_map,
 )
 from .topology import (
@@ -121,6 +123,42 @@ def set_edge_crease(obj, edges, sharpness):
     return obj
 
 
+def _mirror_moved_points(obj, before, after, indices):
+    """Let the reflections of moved controls follow them on a symmetric Form.
+
+    As when dragging, the positive side decides where both sides were moved.
+    A cage that is not symmetric keeps the moved controls only.
+    """
+    axis = object_axis(obj)
+    if axis is None:
+        return after
+    try:
+        mapping = vertex_map(enumerate(before), axis)
+    except ValueError:
+        return after
+    result = [tuple(point) for point in after]
+    selected = {int(index) for index in indices}
+    for index in sorted(selected):
+        partner = mapping[index]
+        if partner == index:
+            point = list(result[index])
+            point[axis] = 0.0
+            result[index] = tuple(point)
+        elif partner not in selected or before[index][axis] > 0.0:
+            result[partner] = reflected(result[index], axis)
+    return result
+
+
+def _straightened_points(obj, indices, line=None):
+    points = _all_points(obj)
+    return _mirror_moved_points(obj, points, straighten_points(points, indices, line), indices)
+
+
+def _flattened_points(obj, indices, plane=None):
+    points = _all_points(obj)
+    return _mirror_moved_points(obj, points, flatten_points(points, indices, plane), indices)
+
+
 def straighten_control_points(obj, indices, line=None, surface_points=False):
     """Straighten selected control or surface points to a chosen line."""
     if not getattr(obj, "FormType", "").startswith("Forms::"):
@@ -128,7 +166,7 @@ def straighten_control_points(obj, indices, line=None, surface_points=False):
     points = (
         _surface_straightened_controls(obj, indices, line)
         if surface_points
-        else straighten_points(_all_points(obj), indices, line)
+        else _straightened_points(obj, indices, line)
     )
     _write_all_points(obj, points)
     return obj
@@ -138,7 +176,7 @@ def flatten_control_points(obj, indices, plane=None):
     """Flatten selected base or hierarchical controls to a chosen plane."""
     if not getattr(obj, "FormType", "").startswith("Forms::"):
         raise TypeError("The object is not a Forms object")
-    _write_all_points(obj, flatten_points(_all_points(obj), indices, plane))
+    _write_all_points(obj, _flattened_points(obj, indices, plane))
     return obj
 
 
@@ -155,13 +193,13 @@ def _preview_form_from_points(obj, points):
 
 def preview_flatten_control_points(obj, indices, plane=None):
     """Return the flattened Form shape without changing the document object."""
-    points = flatten_points(_all_points(obj), indices, plane)
+    points = _flattened_points(obj, indices, plane)
     return _preview_form_from_points(obj, points).Shape
 
 
 def preview_straighten_control_points(obj, indices, line=None):
     """Return the straightened Form shape without changing the document object."""
-    points = straighten_points(_all_points(obj), indices, line)
+    points = _straightened_points(obj, indices, line)
     return _preview_form_from_points(obj, points).Shape
 
 
@@ -198,7 +236,7 @@ def _surface_straightened_controls(obj, indices, line=None):
             value = list(points[index])
             value[axis] += delta
             points[index] = tuple(value)
-    return points
+    return _mirror_moved_points(obj, _all_points(obj), points, indices)
 
 
 def _solve_linear_system(matrix, values):
@@ -880,6 +918,7 @@ def unweld_segment(obj, segment_edges, separate_forms=True) -> tuple[App.Documen
     if not bool(separate_forms):
         first.disjoint_union(second).write(obj)
         obj.CageMode = "Editable"
+        release_lost_symmetry(obj)
         _clear_match_constraint(obj)
         obj.touch()
         return (obj,)
@@ -900,6 +939,8 @@ def unweld_segment(obj, segment_edges, separate_forms=True) -> tuple[App.Documen
     for target, result in ((obj, first), (second_obj, second)):
         result.write(target)
         target.CageMode = "Editable"
+        # A half cut along the symmetry plane has no reflected controls.
+        release_lost_symmetry(target)
         _clear_match_constraint(target)
         target.touch()
     return obj, second_obj
@@ -956,6 +997,7 @@ def weld_boundaries(obj, first_edge, other, second_edge):
     result = first.weld_boundary(second, first_edge, second_edge)
     result.write(obj)
     obj.CageMode = "Editable"
+    release_lost_symmetry(obj)
     _clear_match_constraint(obj)
     obj.touch()
     obj.Document.removeObject(other.Name)
@@ -973,6 +1015,7 @@ def thicken_surface(obj, distance, sharp=True):
     cage = ControlCage.from_object(obj).thickened(distance, sharp)
     cage.write(obj)
     obj.CageMode = "Editable"
+    release_lost_symmetry(obj)
     obj.touch()
     return obj
 

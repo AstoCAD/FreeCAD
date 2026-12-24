@@ -230,6 +230,7 @@ class GeometryEditingTest(unittest.TestCase):
         session.obj = SimpleNamespace(
             FormType="Forms::Torus", Shape=Part.makeTorus(15.0, 5.0), ControlPoints=points
         )
+        session.symmetry_pairs = []
 
         def radii(cage):
             radial = [math.hypot(point.x, point.y) for point in cage]
@@ -264,9 +265,12 @@ class GeometryEditingTest(unittest.TestCase):
                 draggerSize=coin.SoSFFloat(),
                 autoScaleResult=coin.SoSFFloat(),
             )
+            # Coin leaves the value of a new field undefined.
+            session.dragger.translation.setValue(0, 0, 0)
             session.dragger.draggerSize.setValue(0.03)
             session.dragger_scale_node = SimpleNamespace(scaleFactor=coin.SoSFVec3f())
             gizmo = SimpleNamespace(translation=coin.SoSFVec3f())
+            gizmo.translation.setValue(0, 0, 0)
             arrow = SimpleNamespace()
             session.dimension_gizmos = {"Length": (gizmo, arrow)}
 
