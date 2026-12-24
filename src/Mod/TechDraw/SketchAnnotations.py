@@ -307,17 +307,28 @@ def synchronize(doc):
         if App.GuiUp:
             installGuiObserver()
         faces = {}
-        existing = {
-            (
+        existing = {}
+        replaced = []
+        for o in doc.Objects:
+            if not all(
+                name in o.PropertiesList
+                for name in ("SourceAnnotationId", "AnnotationView", "SourceSketch")
+            ):
+                continue
+            key = (
                 o.AnnotationView.Name if o.AnnotationView else "",
                 o.SourceSketch.Name if o.SourceSketch else "",
                 o.SourceAnnotationId,
-            ): o
-            for o in doc.Objects
-            if "SourceAnnotationId" in o.PropertiesList
-            and "AnnotationView" in o.PropertiesList
-            and "SourceSketch" in o.PropertiesList
-        }
+            )
+            # A deleted counterpart is replaced at once, and undo then brings it back, behind
+            # its replacement; a pasted copy has the same source too. Show the oldest one, which
+            # has the user's page offset. Removing the replacement here would free an object
+            # that the redo list still refers to.
+            other = existing.get(key)
+            if key[0] and key[1] and other:
+                replaced.append(max(o, other, key=lambda obj: obj.ID))
+                o = min(o, other, key=lambda obj: obj.ID)
+            existing[key] = o
         wanted = set()
         pending = False
         for view in list(doc.Objects):
@@ -344,6 +355,9 @@ def synchronize(doc):
                         if annotation["Construction"]:
                             continue
                         obj = _create(doc, view, sketch, annotation, page)
+                    elif annotation["Type"] != "Hatch" and obj.findParentPage() is None:
+                        # A pasted copy, on no page, takes the place of the deleted original
+                        page.addView(obj)
                     try:
                         _update(obj, view, sketch, annotation, page, faces)
                     except Exception as exc:
@@ -356,9 +370,7 @@ def synchronize(doc):
                             # The error is reported above; the object may not take a status.
                             pass
         # Retain counterparts and identity through source deletion/undo. Suppress content.
-        for key, obj in existing.items():
-            if key in wanted:
-                continue
+        for obj in replaced + [o for key, o in existing.items() if key not in wanted]:
             _set(obj, "AnnotationStatus", "Source annotation unavailable")
             if hasattr(obj, "AnnoText"):
                 _set(obj, "AnnoText", "")

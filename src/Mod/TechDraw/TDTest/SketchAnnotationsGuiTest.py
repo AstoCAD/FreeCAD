@@ -144,6 +144,47 @@ class SketchAnnotationsGuiTest(SketcherGuiTestCase):
             )
             self.assertEqual([o.Name for o in self.linked()], names)
 
+    def shownTexts(self):
+        return [
+            o
+            for o in self.linked()
+            if o.SourceAnnotationId == self.text and o.AnnoText and o.ViewObject.Visibility
+        ]
+
+    def testUndoOfDeletingLinkedAnnotationShowsOneCopy(self):
+        deleted = next(o for o in self.linked() if o.SourceAnnotationId == self.text)
+        deleted.PageOffset = App.Vector(7, 0, 0)
+        self.doc.recompute()
+        self.flush_gui(200)
+        self.doc.openTransaction("Delete linked annotation")
+        self.doc.removeObject(deleted.Name)
+        self.doc.commitTransaction()
+        # The page follows the sketch: the annotation comes back at once.
+        self.assertTrue(self.wait_until(lambda: len(self.linked()) == 3, 3000))
+        for _ in range(2):
+            self.doc.undo()
+            self.flush_gui(500)
+            texts = self.shownTexts()
+            self.assertEqual(len(texts), 1, "The annotation is drawn twice after undo")
+            self.assertEqual(texts[0].PageOffset, App.Vector(7, 0, 0))
+            self.doc.redo()
+            self.flush_gui(500)
+            self.assertEqual(len(self.shownTexts()), 1)
+
+    def testCopyOfLinkedAnnotationLeavesTheOriginalOnThePage(self):
+        original = next(o for o in self.linked() if o.SourceAnnotationId == self.text)
+        self.doc.copyObject(original)
+        self.doc.recompute()
+        self.flush_gui(500)
+        self.assertEqual([o.Name for o in self.shownTexts()], [original.Name])
+
+        # The copy is on no page: without the original, the text was missing from the drawing
+        self.doc.removeObject(original.Name)
+        self.doc.recompute()
+        self.flush_gui(500)
+        self.assertEqual(len(self.shownTexts()), 1)
+        self.assertEqual(self.shownTexts()[0].findParentPage(), self.page)
+
     def testCosmeticVisibilityUpdatesLinkedContent(self):
         text = next(o for o in self.linked() if o.SourceAnnotationId == self.text)
         self.doc.openTransaction("Hide cosmetic")

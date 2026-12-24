@@ -855,6 +855,9 @@ private:
                     return true;
                 }
                 QCoreApplication::sendEvent(scene, event);
+                // The size field ignores Return after using it: the key must not go on to the
+                // parents of the view, up to the main window.
+                event->accept();
                 return true;
             }
             case QEvent::KeyRelease:

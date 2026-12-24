@@ -122,8 +122,7 @@ class TestSketchAnnotationsGui(SketcherGuiTestCase):
 
     def testTypingAFontSizeKeepsTheSelectedText(self):
         self.enter()
-        # Real keys go to the view, the focus proxy of its viewport. A Return sent to the viewport
-        # would reach the editor twice, as the size field ignores the event after using it.
+        # Real keys go to the view, the focus proxy of its viewport.
         view = Gui.activeDocument().activeView().graphicsView()
         self.assertIs(view.viewport().focusProxy(), view)
         self.tree.itemDoubleClicked.emit(self.tree.item(0))
@@ -143,7 +142,13 @@ class TestSketchAnnotationsGui(SketcherGuiTestCase):
         # The second digit must not go to the text, where it would replace the selection.
         self.type_text(view, "24")
         self.assertEqual(editor.toPlainText(), "Note α")
-        self.key_click(view, QtCore.Qt.Key_Return)
+        # The size field ignores Return after using it. The key went on to the main window then.
+        event = QtGui.QKeyEvent(
+            QtCore.QEvent.KeyPress, QtCore.Qt.Key_Return, QtCore.Qt.NoModifier
+        )
+        event.ignore()
+        QtCore.QCoreApplication.sendEvent(view, event)
+        self.assertTrue(event.isAccepted(), "the key goes on to the parents of the view")
         self.assertEqual(editor.toPlainText(), "Note α")
         self.key_click(view, QtCore.Qt.Key_Escape)
         self.flush_gui(150)
