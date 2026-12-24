@@ -123,6 +123,11 @@ class DrawProjectionGroupTest(unittest.TestCase):
 
         self.assertTrue("Up-to-date" in group.State)
 
+    def testSettingsReadInThreadsExist(self):
+        """The settings group the projection threads read is there before any view is made"""
+        settings = FreeCAD.ParamGet("User parameter:BaseApp/Preferences/Mod/TechDraw")
+        self.assertIn("debug", settings.GetGroups())
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -60,6 +60,7 @@
 #include "DrawWeldSymbol.h"
 #include "FeatureProjection.h"
 #include "LandmarkDimension.h"
+#include "Preferences.h"
 #include "PropertyCenterLineList.h"
 #include "PropertyCosmeticEdgeList.h"
 #include "PropertyCosmeticVertexList.h"
@@ -86,6 +87,10 @@ PyMOD_INIT_FUNC(TechDraw)
     }
     PyObject* mod = TechDraw::initModule();
     Base::Console().log("Loading TechDraw module… done\n");
+
+    // The threads that project, cut and trim views read this group and would create it, and
+    // creating a group tells the observers in the calling thread, some of which redraw 3D views.
+    TechDraw::Preferences::getPreferenceGroup("debug");
 
     TechDraw::DrawPage            ::init();
     TechDraw::DrawView            ::init();
