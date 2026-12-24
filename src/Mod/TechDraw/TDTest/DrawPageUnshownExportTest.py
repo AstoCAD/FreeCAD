@@ -107,6 +107,24 @@ class DrawPageWithoutTemplateTest(DrawPageUnshownExportTest):
         self.doc.redo()
         self.assertNotIn(name, export())
 
+    def testTemplateOfAnotherKind(self):
+        """The picture of an SVG template was kept for a parametric one, and the export failed."""
+        svg = self.doc.addObject("TechDraw::DrawSVGTemplate", "Template")
+        svg.Template = Path(__file__).with_name("TestTemplate.svg").as_posix()
+        name = Path(svg.PageResult).name
+        parametric = self.doc.addObject("TechDraw::DrawParametricTemplate", "Parametric")
+        path = self.root / "kind.svg"
+        for shown in (False, True):
+            if shown:
+                self.page.ViewObject.show()
+            for template in (svg, parametric, svg):
+                with self.subTest(shown=shown, template=template.Name):
+                    self.page.Template = template
+                    self.doc.recompute()
+                    Gui.updateGui()
+                    TechDrawGui.exportPageAsSvg(self.page, path.as_posix())
+                    self.assertEqual(name in path.read_text(encoding="utf-8"), template == svg)
+
     def testFileNameProposedByExportCommand(self):
         """The command crashed when it made a file name of the texts of the template."""
         parameters = App.ParamGet("User parameter:BaseApp/Preferences/Dialog")

@@ -276,11 +276,13 @@ void QGSPage::updateTemplate(bool forceUpdate)
         return;
     }
 
-    if (!getTemplate() && m_vpPage->getMDIViewPage()) {
-        // an open page got its template back, for example by an undo
-        if (auto* newTemplate = freecad_cast<TechDraw::DrawTemplate*>(templObj)) {
-            attachTemplate(newTemplate);
-        }
+    auto* newTemplate = freecad_cast<TechDraw::DrawTemplate*>(templObj);
+    if (newTemplate
+        && (getTemplate() ? getTemplate()->getTemplate() != newTemplate
+                          : m_vpPage->getMDIViewPage() != nullptr)) {
+        // the page got another template, or an open page its own one back by an undo. An item
+        // draws one kind of template only.
+        attachTemplate(newTemplate);
         return;
     }
 
