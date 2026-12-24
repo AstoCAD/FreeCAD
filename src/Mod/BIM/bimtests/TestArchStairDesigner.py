@@ -4151,6 +4151,42 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
             across = [angle for angle, _height in outline]
             self.assertAlmostEqual(max(across) - min(across), math.radians(120.0), places=6)
 
+    def test_narrow_housings_opposite_each_other_leave_the_outline_whole(self):
+        """Each seen face of the board has a notch there, only the floor of the housing spans it:
+        with a narrow one all its corners lie on the outline, which kept the notch."""
+        from stairdesigner.stair_bom import _flatten
+        from stairdesigner.stair_nesting import polygon_area
+
+        for width in (3.0, 5.0, 5.5, 18.0):
+            with self.subTest(width=width):
+                board = Part.makeBox(1000.0, 200.0, 30.0)
+                for level in (-1.0, 21.0):
+                    corner = FreeCAD.Vector(400.0, -1.0, level)
+                    board = board.cut(Part.makeBox(width, 121.0, 10.0, corner))
+                piece = _flatten("Stringer", "Board", board, FreeCAD.Vector(0.0, 0.0, 1.0))
+                self.assertAlmostEqual(abs(polygon_area(piece.outline)), 200000.0, delta=1.0)
+
+    def test_outline_takes_a_face_that_only_another_one_joins_to_it(self):
+        """Where the kernel fuses the faces one by one only, the largest come first: the end of
+        the board, which touches nothing before the narrow strip has joined it."""
+        from unittest.mock import patch
+
+        from stairdesigner import stair_bom
+        from stairdesigner.stair_nesting import polygon_area
+
+        board = Part.makeBox(1000.0, 200.0, 30.0)
+        strip = Part.makeBox(50.0, 200.0, 20.0, FreeCAD.Vector(1000.0, 0.0, 5.0))
+        end = Part.makeBox(200.0, 200.0, 30.0, FreeCAD.Vector(1050.0, 0.0, 0.0))
+        board = board.fuse([strip, end])
+        joined = stair_bom._joined
+        with patch.object(
+            stair_bom,
+            "_joined",
+            lambda face, others: face if len(others) > 1 else joined(face, others),
+        ):
+            piece = stair_bom._flatten("Stringer", "Board", board, FreeCAD.Vector(0.0, 0.0, 1.0))
+        self.assertAlmostEqual(abs(polygon_area(piece.outline)), 250000.0, delta=1.0)
+
     def test_flat_pieces_know_how_they_lie_in_their_part(self):
         from stairdesigner.stair_bom import flat_pieces
 

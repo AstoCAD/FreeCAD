@@ -367,19 +367,30 @@ def _corners_and_middles(face):
     ]
 
 
-def _along_sides(face, step=5.0):
-    """Return points along the sides of a flat polygon ``face``, its corners
-    among them, no more than ``step`` apart."""
+def _along_sides(face, step=2.0):
+    """Return points along the sides of a flat polygon ``face``, no more than
+    ``step`` apart, its corners and the middles of its sides among them."""
 
     corners = [(vertex.X, vertex.Y) for vertex in face.OuterWire.OrderedVertexes]
     points = []
     for (x0, y0), (x1, y1) in zip(corners, corners[1:] + corners[:1]):
-        count = max(1, math.ceil(math.hypot(x1 - x0, y1 - y0) / step))
+        count = 2 * max(1, math.ceil(math.hypot(x1 - x0, y1 - y0) / step / 2.0))
         points.extend(
             (x0 + (x1 - x0) * index / count, y0 + (y1 - y0) * index / count)
             for index in range(count)
         )
     return points
+
+
+def _joined(face, others):
+    """Return the largest face ``face`` makes with the ``others``: ``face``
+    itself where the kernel makes nothing of them."""
+
+    try:
+        merged = face.fuse(others).removeSplitter()
+    except (Part.OCCError, ValueError):
+        return face
+    return max([face, *merged.Faces], key=lambda item: item.Area)
 
 
 def _seen_faces(piece, up, project):
@@ -497,26 +508,29 @@ def _flatten(kind, label, piece, normal, going=None):
     beyond = set(points_beyond(set().union(*marks), outline, 0.5))
     outside = [face for face, points in zip(faces[1:], marks) if not beyond.isdisjoint(points)]
     if outside:
-        # All at once, or, where the kernel makes nothing of that, as it may
-        # of a grooved tread with round ends, one by one. A face the outline
-        # has come to cover is left out: a board's many small ones would take
-        # the kernel long, or for ever. A side can cross a notch of the
-        # outline between its corners and its middle. Faces that do not fuse
-        # leave the outline of the largest face.
-        for groups in ([outside], [[face] for face in outside]):
-            union = largest
-            for group in groups:
-                points = {point for face in group for point in _along_sides(face)}
-                if not points_beyond(points, _face_outline(union), 0.5):
-                    continue
-                try:
-                    merged = union.fuse(group).removeSplitter()
-                except (Part.OCCError, ValueError):
-                    continue
-                union = max([union, *merged.Faces], key=lambda face: face.Area)
-            if union.Area > largest.Area + 1.0:
-                outline = _face_outline(union)
-                break
+        # All at once, then one by one what still reaches past the outline:
+        # the kernel may make nothing of them all, as of a grooved tread with
+        # round ends. A face the outline has come to cover is left out: a
+        # board's many small ones would take the kernel long, or for ever.
+        # Along all its sides: one can cross a notch of the outline between
+        # its corners and its middle. Again while the outline grows: a face
+        # may only touch it once another one has joined them. Faces that do
+        # not fuse leave the outline of the largest face.
+        union = _joined(largest, outside)
+        sides = [(face, _along_sides(face)) for face in outside]
+        area = 0.0
+        while union.Area > area + 1.0:
+            area = union.Area
+            sides = [
+                (face, points)
+                for face, points in sides
+                if points_beyond(points, _face_outline(union), 0.5)
+            ]
+            for face, points in sides:
+                if points_beyond(points, _face_outline(union), 0.5):
+                    union = _joined(union, [face])
+        if union.Area > largest.Area + 1.0:
+            outline = _face_outline(union)
     x0 = min(x for x, _y in outline)
     y0 = min(y for _x, y in outline)
     outline = [(x - x0, y - y0) for x, y in outline]
