@@ -832,6 +832,16 @@ class _Roof(ArchComponent.Component):
         if custom_subvolume:
             return custom_subvolume.Shape
 
+        original = getattr(obj, "CloneOf", None)
+        if original and utils.get_type(original) == "Roof":
+            # A clone has no Base, it takes the shape of the original roof.
+            subvolume = original.Proxy.getSubVolume(original)
+            if subvolume:
+                subvolume = subvolume.copy()
+                displacement = obj.Placement.multiply(original.Placement.inverse())
+                subvolume.Placement = displacement.multiply(subvolume.Placement)
+            return subvolume
+
         if not obj.Base:
             return None
 

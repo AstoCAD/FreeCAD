@@ -1014,7 +1014,9 @@ class Component(ArchIFC.IfcProduct):
                     )  # pass host obj (mostly Wall)
                 elif (Draft.getType(o) == "Roof") or (Draft.isClone(o, "Roof")):
                     # roofs define their own special subtraction volume
-                    subvolume = o.Proxy.getSubVolume(o).copy()
+                    subvolume = o.Proxy.getSubVolume(o)
+                    if subvolume:
+                        subvolume = subvolume.copy()
                 elif hasattr(o, "Subvolume") and hasattr(o.Subvolume, "Shape"):
                     # Any other object with a Subvolume property
                     ## TODO - Part.Shape() instead?

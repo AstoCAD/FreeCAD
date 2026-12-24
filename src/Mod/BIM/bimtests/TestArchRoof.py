@@ -171,3 +171,35 @@ class TestArchRoof(TestArchBase.TestArchBase):
         App.ActiveDocument.recompute()
         vol_new = wall.Shape.Volume
         self.assertNotEqual(vol, vol_new, "Roof sub volume is incorrect")
+
+    def test_roof_clone_subtraction(self):
+        """A clone of a roof is subtracted from a wall like the roof itself."""
+        operation = "Arch Roof subtraction of a clone"
+        self.printTestMessage(operation)
+
+        wire = Draft.make_rectangle(4000, 3000)
+        wire.recompute()  # required before calling Arch.makeRoof
+        roof = Arch.makeRoof(wire, angles=[45.0, 45.0, 45.0, 45.0])
+        line = Draft.make_wire([App.Vector(0, 1500, 0), App.Vector(4000, 1500, 0)])
+        wall = Arch.makeWall(line, width=200, height=5000)
+        offset = App.Vector(10000, 2000, 500)
+        far_line = Draft.make_wire([point + offset for point in line.Points])
+        far_wall = Arch.makeWall(far_line, width=200, height=5000)
+        App.ActiveDocument.recompute()
+        full_volume = wall.Shape.Volume
+
+        clone = Draft.make_clone(roof, delta=offset)
+        clone.Placement.Base = roof.Placement.Base + offset
+        wall.Subtractions = [roof]
+        far_wall.Subtractions = [clone]
+        App.ActiveDocument.recompute()
+
+        self.assertTrue(far_wall.isValid())
+        self.assertLess(wall.Shape.Volume, full_volume * 0.9)
+        self.assertAlmostEqual(far_wall.Shape.Volume / wall.Shape.Volume, 1.0, places=6)
+
+        # The clone keeps its shape without the original roof, and the wall can still be built.
+        App.ActiveDocument.removeObject(roof.Name)
+        clone.touch()
+        App.ActiveDocument.recompute()
+        self.assertTrue(far_wall.isValid())
