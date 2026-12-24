@@ -4159,6 +4159,9 @@ short toPixel(float position, short size)
 {
     using Limits = std::numeric_limits<short>;
     const float pixel = std::round(position * static_cast<float>(size));
+    if (std::isnan(pixel)) {
+        return Limits::max();  // no position, for example the eye of a perspective camera
+    }
     return static_cast<short>(
         std::clamp(pixel, static_cast<float>(Limits::min()), static_cast<float>(Limits::max()))
     );

@@ -22,7 +22,9 @@
 #include "Gui/Application.h"
 #include "Gui/MDIView.h"
 
+#include <algorithm>
 #include <functional>
+#include <limits>
 
 #include <Inventor/actions/SoGetMatrixAction.h>
 #include <Inventor/nodes/SoAnnotation.h>
@@ -780,7 +782,13 @@ Base::Vector3d ViewProviderMeasure::getTextPosition()
 
     // Convert to screenspace, offset and convert back to world space
     SbVec2s screenPos = viewer->getPointOnViewport(SbVec3f(basePoint.x, basePoint.y, basePoint.z));
-    SbVec3f vec = viewer->getPointOnFocalPlane(screenPos + SbVec2s(30.0, 30.0));
+    constexpr int offset = 30;
+    constexpr int limit = std::numeric_limits<short>::max();
+    const SbVec2s textPixel(
+        static_cast<short>(std::min(screenPos[0] + offset, limit)),
+        static_cast<short>(std::min(screenPos[1] + offset, limit))
+    );
+    SbVec3f vec = viewer->getPointOnFocalPlane(textPixel);
     Base::Vector3d textPos(vec[0], vec[1], vec[2]);
 
     return textPos - basePoint;
