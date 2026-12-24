@@ -4,6 +4,7 @@
 import time
 import unittest
 
+import FreeCAD as App
 import FreeCADGui as Gui
 from PySide import QtCore, QtWidgets
 
@@ -122,3 +123,50 @@ class TestPreferencesSearchPopupGui(unittest.TestCase):
         # allow for rounding of fractional display scaling
         self.assertLessEqual(abs(after[0] - before[0]), 2, (before, after))
         self.assertLessEqual(abs(after[1] - before[1]), 2, (before, after))
+
+
+class TestPreferencesThemeGui(unittest.TestCase):
+    """The General page must show the theme in use, also when its preference pack was renamed."""
+
+    def setUp(self):
+        self.group = App.ParamGet("User parameter:BaseApp/Preferences/MainWindow")
+        self.stored = {name: self.group.GetString(name) for name in ("Theme", "StyleSheet")}
+
+    def tearDown(self):
+        for name, value in self.stored.items():
+            if value:
+                self.group.SetString(name, value)
+            else:
+                self.group.RemString(name)
+
+    def shownTheme(self):
+        """Open the preferences, and return the theme they show"""
+        shown = []
+
+        def inspect():
+            dialog = QtWidgets.QApplication.activeModalWidget()
+            try:
+                shown.append(dialog.findChild(QtWidgets.QComboBox, "themesCombobox").currentText())
+            finally:
+                dialog.reject()
+
+        QtCore.QTimer.singleShot(500, inspect)
+        Gui.showPreferences()
+        return shown[0]
+
+    def testRenamedTheme(self):
+        # Both, as the theme of the system must not decide
+        for name in ("Dark", "Light"):
+            for former in ("FreeCAD " + name, ""):
+                with self.subTest(theme=name, former=former):
+                    self.group.SetString("StyleSheet", "FreeCAD " + name + ".qss")
+                    self.group.SetString("Theme", former)
+                    self.assertEqual(self.shownTheme(), name)
+                    self.assertEqual(self.group.GetString("Theme"), name)
+
+    def testSuggestedThemeIsNotStored(self):
+        """A theme that is only suggested was not applied: it can still be chosen"""
+        self.group.SetString("StyleSheet", "")
+        self.group.SetString("Theme", "FreeCAD Classic")
+        self.assertIn(self.shownTheme(), ("Dark", "Light"))
+        self.assertEqual(self.group.GetString("Theme"), "FreeCAD Classic")

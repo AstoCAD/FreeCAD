@@ -481,7 +481,10 @@ void DlgSettingsGeneral::loadThemes()
             if (packName.contains(themeClassic, Qt::CaseInsensitive)) {
                 themeClassic = QString::fromStdString(pack.first);
             }
-            if (packName.contains(currentStyleSheet, Qt::CaseInsensitive)) {
+            // The packs are called "Dark" and "Light", their style sheets "FreeCAD Dark.qss"
+            // and "FreeCAD Light.qss"
+            if (packName.contains(currentStyleSheet, Qt::CaseInsensitive)
+                || currentStyleSheet == QLatin1String("FreeCAD ") + packName) {
                 similarTheme = QString::fromStdString(pack.first);
             }
             ui->themesCombobox->addItem(QString::fromStdString(pack.first));
@@ -502,10 +505,17 @@ void DlgSettingsGeneral::loadThemes()
 
     int index = ui->themesCombobox->findText(currentTheme);
     if (index < 0 && !currentTheme.isEmpty()) {
-        currentTheme = Gui::isSystemInDarkMode() ? QStringLiteral("Dark") : QStringLiteral("Light");
-        index = ui->themesCombobox->findText(currentTheme);
-        if (index >= 0) {
-            hGrp->SetASCII("Theme", currentTheme.toStdString());
+        if (!currentStyleSheet.isEmpty() && !similarTheme.isEmpty()) {
+            // A theme that was renamed: the one whose style sheet is in use
+            index = ui->themesCombobox->findText(similarTheme);
+            hGrp->SetASCII("Theme", similarTheme.toStdString());
+        }
+        else {
+            // Only a suggestion. It is not stored as the current theme, as it is not applied:
+            // saveThemes() would then ignore the choice of this theme.
+            currentTheme = Gui::isSystemInDarkMode() ? QStringLiteral("Dark")
+                                                     : QStringLiteral("Light");
+            index = ui->themesCombobox->findText(currentTheme);
         }
     }
     if (index >= 0 && index < ui->themesCombobox->count()) {
