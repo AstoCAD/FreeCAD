@@ -114,7 +114,8 @@ class Snapshot:
         if prop != "Components":
             return
         old_names = _componentsBeforeChange.pop(_snapshotKey(snapshot_obj), None)
-        if App.isRestoring() or not old_names:
+        # Undo, redo and rollback restore the lists themselves.
+        if App.isRestoring() or snapshot_obj.Document.Transacting or not old_names:
             return
 
         # Deleting a captured component removes it from the Components link list.
@@ -268,6 +269,10 @@ class Snapshot:
         # Determine limits in case property list lengths do not match
         n = min(len(components), len(placements), len(visibilities))
 
+        # When a sub-assembly was made rigid or flexible since, its parts, or the sub-assembly
+        # as a whole, are no components any more. Their placements then follow from others.
+        current_components = assembly.getComponents()
+
         for i in range(n):
             part = components[i]
             # Skip if referenced part was deleted
@@ -275,7 +280,8 @@ class Snapshot:
                 continue
 
             # Restore Placement & Visibility
-            part.Placement = placements[i]
+            if part in current_components:
+                part.Placement = placements[i]
             part.Visibility = visibilities[i]
 
             part.purgeTouched()
