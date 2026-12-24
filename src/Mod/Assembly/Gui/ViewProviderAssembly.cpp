@@ -1473,7 +1473,10 @@ bool ViewProviderAssembly::canDelete(App::DocumentObject* objBeingDeleted) const
 
 void ViewProviderAssembly::setDraggerVisibility(bool val)
 {
-    asmDraggerSwitch->whichChild = val ? SO_SWITCH_ALL : SO_SWITCH_NONE;
+    // A tool that closes with the document gets here after the edit mode has ended
+    if (asmDraggerSwitch) {
+        asmDraggerSwitch->whichChild = val ? SO_SWITCH_ALL : SO_SWITCH_NONE;
+    }
 }
 bool ViewProviderAssembly::getDraggerVisibility()
 {

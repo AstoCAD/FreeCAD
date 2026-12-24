@@ -57,7 +57,7 @@ bool ViewProviderBom::doubleClicked()
                                 "obj = App.getDocument('"
         + doc_name + "').getObject('" + obj_name
         + "')\n"
-          "Gui.Control.showDialog(CommandCreateBom.TaskAssemblyCreateBom(obj))";
+          "CommandCreateBom.showBomTask(CommandCreateBom.TaskAssemblyCreateBom(obj))";
 
     Gui::Command::runCommand(Gui::Command::App, pythonCommand.c_str());
 

@@ -19,6 +19,7 @@ class _Move:
         self.Label = "Test move"
         self.MoveType = move_type
         self.MovementTransform = placement
+        self.Visibility = True
 
 
 class TestCommandCreateView(unittest.TestCase):

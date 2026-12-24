@@ -2,6 +2,7 @@
 """Exploded-view task re-entry preserves drafts and ordinary task switching."""
 
 import unittest
+from unittest import mock
 from uuid import uuid4
 
 import FreeCAD as App
@@ -251,6 +252,146 @@ class TestExplodedViewReentryGui(unittest.TestCase):
         self.assertEqual(self.doc.getObject(view.Name), view)
         self.assertEqual(len(view.Group), 1)
         self.assertFalse(self.doc.HasPendingTransaction)
+
+    def _assert_free_selection(self):
+        # Neither a selection gate nor the observer of a closed panel is left
+        other = App.newDocument("ExplodedFree_" + uuid4().hex[:10])
+        try:
+            other.addObject("Part::Box", "Free")
+            other.recompute()
+            Gui.Selection.clearSelection()
+            Gui.Selection.addSelection(other.Name, "Free", "Face1")
+            self.assertEqual(len(Gui.Selection.getSelectionEx(other.Name)), 1)
+            Gui.Selection.clearSelection()
+        finally:
+            App.closeDocument(other.Name)
+
+    def test_closed_document_leaves_no_gate_or_observer(self):
+        calls = []
+        allow, cleared = Views.ExplodedViewSelGate.allow, Views.TaskAssemblyCreateView.clearSelection
+        with (
+            mock.patch.object(
+                Views.ExplodedViewSelGate,
+                "allow",
+                lambda *args: calls.append("gate") or allow(*args),
+            ),
+            mock.patch.object(
+                Views.TaskAssemblyCreateView,
+                "clearSelection",
+                lambda *args: calls.append("observer") or cleared(*args),
+            ),
+        ):
+            self._create_and_record()
+            Gui.Selection.clearSelection()
+            self.assertEqual(set(calls), {"gate", "observer"})
+            App.closeDocument(self.doc_name)
+            self._pump()
+            calls.clear()
+            self._assert_free_selection()
+            self.assertEqual(calls, [])
+
+    def test_document_closed_with_a_selected_component(self):
+        """The panel hid the dragger of the assembly after its edit mode had ended"""
+        Gui.runCommand("Assembly_CreateView")
+        self._pump()
+        self.retained.append(Gui.doCommandEval("panel"))
+        Gui.Selection.addSelection(self.doc_name, self.assembly.Name, self.second.Name + ".")
+        self._pump()
+        self.assertTrue(self.assembly.ViewObject.DraggerVisibility)
+        done = []  # the error itself does not get out of the selection observer
+        enable = Views.TaskAssemblyCreateView.enableDragger
+        with mock.patch.object(
+            Views.TaskAssemblyCreateView,
+            "enableDragger",
+            lambda panel, value: (done.append("begin"), enable(panel, value), done.append("end")),
+        ):
+            App.closeDocument(self.doc_name)
+            self._pump()
+        self.assertEqual(done, ["begin", "end"])
+        self.assertNotIn(self.doc_name, App.listDocuments())
+        self._assert_free_selection()
+
+    def test_undo_closes_new_view_panel(self):
+        panel = self._create_and_record()
+        name = panel.viewObj.Name
+        self.doc.undo()
+        self._pump()
+        self.assertIsNone(Gui.Control.activeTaskDialog())
+        self.assertIsNone(self.doc.getObject(name))
+        self._assert_original()
+        self._assert_free_selection()
+        App.setActiveDocument(self.doc_name)
+        # The view comes back without its panel
+        self.doc.redo()
+        self._pump()
+        view = self.doc.getObject(name)
+        self.assertEqual(len(view.Group), 1)
+        self.assertIsNone(view.Proxy.stepsChangedCallback)
+        self._assert_original()
+        self.assertFalse(view.Group[0].Visibility)
+        self.doc.undo()
+
+    def test_undo_closes_edit_panel(self):
+        view = self._save_view()
+        self._double_click(view)
+        self._current_panel(view)
+        self.doc.undo()
+        self._pump()
+        self.assertIsNone(Gui.Control.activeTaskDialog())
+        self.assertIsNone(view.Proxy.stepsChangedCallback)
+        self.assertEqual(len(view.Group), 1)
+        self._assert_original()
+        self.doc.redo()
+        self._pump()
+        self._assert_original()
+
+    def test_closed_transaction_keeps_the_preview(self):
+        """Another command, for example Delete, ends the transaction while the panel is open"""
+        panel = self._create_and_record()
+        self.doc.openTransaction("Other")
+        self._assert_original()
+        panel.onMovesChanged()
+        self.assertAlmostEqual(self.second.Placement.Base.x, 22)
+        self.assertTrue(panel.viewObj.Group[0].Visibility)
+        Gui.Control.activeTaskDialog().accept()
+        self._pump()
+        self._assert_original()
+
+    def test_cancel_after_a_closed_transaction_restores_the_components(self):
+        panel = self._create_and_record()
+        view = panel.viewObj
+        self.doc.openTransaction("Other")
+        self.doc.commitTransaction()
+        panel.onMovesChanged()
+        self.assertAlmostEqual(self.second.Placement.Base.x, 22)
+        self._reject_current()
+        self._assert_original()
+        self.assertFalse(view.Group[0].Visibility)
+
+    def test_undo_closes_bill_of_materials_panel(self):
+        Gui.runCommand("Assembly_CreateBom")
+        self._pump()
+        self.assertIsNotNone(Gui.Control.activeTaskDialog())
+        self.doc.undo()
+        self._pump()
+        self.assertIsNone(Gui.Control.activeTaskDialog())
+        self.assertFalse([obj for obj in self.doc.Objects if obj.TypeId == "Assembly::BomObject"])
+
+    def test_undo_closes_opened_bill_of_materials_panel(self):
+        Gui.runCommand("Assembly_CreateBom")
+        self._pump()
+        Gui.Control.activeTaskDialog().accept()
+        self._pump()
+        bom = next(obj for obj in self.doc.Objects if obj.TypeId == "Assembly::BomObject")
+        columns = list(bom.columnsNames)
+        bom.ViewObject.doubleClicked()
+        self._pump()
+        self.assertIsNotNone(Gui.Control.activeTaskDialog())
+        bom.columnsNames = columns[:2]
+        self.doc.undo()
+        self._pump()
+        self.assertIsNone(Gui.Control.activeTaskDialog())
+        self.assertEqual(list(bom.columnsNames), columns)
 
     def test_other_saved_view_still_switches_and_only_its_preview_is_applied(self):
         first_view = self._save_view(7)

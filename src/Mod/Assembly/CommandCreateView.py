@@ -75,6 +75,7 @@ class CommandCreateView:
         Gui.doCommandGui("dialog = Gui.Control.showDialog(panel)")
         dialog = Gui.doCommandEval("dialog")
         if dialog is not None:
+            dialog.setAutoCloseOnTransactionChange(True)
             dialog.setAutoCloseOnDeletedDocument(True)
             dialog.setDocumentName(App.ActiveDocument.Name)
 
@@ -389,6 +390,7 @@ class ViewProviderExplodedView:
         panel = TaskAssemblyCreateView(vobj.Object)
         dialog = Gui.Control.showDialog(panel)
         if dialog is not None:
+            dialog.setAutoCloseOnTransactionChange(True)
             dialog.setAutoCloseOnDeletedDocument(True)
             dialog.setDocumentName(App.ActiveDocument.Name)
 
@@ -854,7 +856,11 @@ class TaskAssemblyCreateView(QtCore.QObject):
         )
         Gui.Selection.addObserver(self, Gui.Selection.ResolveMode.NoResolve)
 
-        self.viewObj.Proxy.setMovesChangedCallback(self.onMovesChanged)
+        App.addDocumentObserver(self)
+        # Kept, as an undo can take the view object away while the panel is open
+        self.viewProxy = self.viewObj.Proxy
+        self.viewName = self.viewObj.Name
+        self.viewProxy.setMovesChangedCallback(self.onMovesChanged)
         self.callbackMove = view.addEventCallback("SoLocation2Event", self.moveMouse)
         self.callbackClick = view.addEventCallback("SoMouseButtonEvent", self.clickMouse)
         self.callbackKey = view.addEventCallback("SoKeyboardEvent", self.KeyboardEvent)
@@ -889,10 +895,38 @@ class TaskAssemblyCreateView(QtCore.QObject):
     def reject(self):
         self.deactivate()
         Gui.ActiveDocument.abortCommand()
+        # Another command may have ended the transaction of this panel before
+        UtilsAssembly.restoreAssemblyPartsPlacements(self.assembly, self.initialPlcs)
+        view = self.assembly.Document.getObject(self.viewName)
+        if view is not None:
+            for move in view.Group:
+                move.Visibility = False
         App.activeDocument().recompute()
         return True
 
+    def slotBeforeCloseTransaction(self, abort):
+        # Undo commits what this panel has changed. Take the exploded positions out of
+        # it first, otherwise a redo leaves the components at them.
+        doc = self.assembly.Document
+        if abort or doc != App.ActiveDocument or not doc.HasPendingTransaction:
+            return
+        if Gui.Control.activeDialog(Gui.getDocument(doc)):  # not closed by a script
+            UtilsAssembly.restoreAssemblyPartsPlacements(self.assembly, self.initialPlcs)
+            for move in self.viewObj.Group:
+                move.Visibility = False
+
+    def autoClosedOnTransactionChange(self):
+        # The undo or redo has already put the model in order
+        self.deactivate()
+
+    def autoClosedOnDeletedDocument(self):
+        App.removeDocumentObserver(self)
+        # These do not go away with the document
+        Gui.Selection.removeSelectionGate()
+        Gui.Selection.removeObserver(self)
+
     def deactivate(self):
+        App.removeDocumentObserver(self)
         pref = Preferences.preferences()
         pref.SetBool("PartsAsSingleSolid", self.form.CheckBox_PartsAsSingleSolid.isChecked())
 
@@ -907,7 +941,7 @@ class TaskAssemblyCreateView(QtCore.QObject):
         Gui.Selection.removeObserver(self)
         Gui.Selection.clearSelection()
 
-        self.viewObj.Proxy.setMovesChangedCallback(None)
+        self.viewProxy.setMovesChangedCallback(None)
         view.removeEventCallback("SoLocation2Event", self.callbackMove)
         view.removeEventCallback("SoMouseButtonEvent", self.callbackClick)
         view.removeEventCallback("SoKeyboardEvent", self.callbackKey)
@@ -989,6 +1023,9 @@ class TaskAssemblyCreateView(QtCore.QObject):
     def onMovesChanged(self):
         # First reset positions
         UtilsAssembly.restoreAssemblyPartsPlacements(self.assembly, self.initialPlcs)
+        for move in self.viewObj.Group:
+            if not move.Visibility:
+                move.Visibility = True  # another command has closed the transaction
 
         self.viewObj.Proxy.applyMoves(self.viewObj, self.com, self.size)
 
