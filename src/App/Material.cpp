@@ -417,15 +417,19 @@ bool sameValues(const Material& first, const Material& second)
     return left == right;
 }
 
-bool identical(const std::vector<Material>& first, const std::vector<Material>& second)
+/// @a appearance already shows @a wanted. An appearance without card that has the wanted values
+/// stays without: Material::operator== takes materials with the same card for equal, so a colour
+/// set on top of the card would not differ from another object with that card, and booleans,
+/// mirrors and compounds would not take over the colours of their sources.
+bool shows(const std::vector<Material>& appearance, const std::vector<Material>& wanted)
 {
     return std::equal(
-        first.begin(),
-        first.end(),
-        second.begin(),
-        second.end(),
+        appearance.begin(),
+        appearance.end(),
+        wanted.begin(),
+        wanted.end(),
         [](const Material& left, const Material& right) {
-            return left.uuid == right.uuid && sameValues(left, right);
+            return (left.uuid.empty() || left.uuid == right.uuid) && sameValues(left, right);
         }
     );
 }
@@ -555,7 +559,7 @@ bool AppearanceOverrides::followMaterial(
         }
     }
     collapseIfUniform(result);
-    return !identical(result, appearance);
+    return !shows(appearance, result);
 }
 
 void AppearanceOverrides::reset(

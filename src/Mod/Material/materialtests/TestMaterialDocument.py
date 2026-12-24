@@ -169,8 +169,9 @@ class MaterialLookTestCases(unittest.TestCase):
         return mat
 
     def assertColor(self, material, color):
+        # A saved file holds the colours with 8 bits
         for actual, expected in zip(material.DiffuseColor[:3], color):
-            self.assertAlmostEqual(actual, expected, places=3)
+            self.assertAlmostEqual(actual, expected, delta=0.5 / 255 + 1e-5)
 
     def newBox(self, uuid=WOOD_UUID):
         box = self.doc.addObject("Part::Box")
@@ -263,6 +264,17 @@ class MaterialLookTestCases(unittest.TestCase):
         plain = self.newBox()
         names = (painted.Name, plain.Name)
 
+        def dropFromProperties(match):
+            text, dropped = re.subn(
+                r'<Property name="AppearanceOverrides".*?</Property>',
+                "",
+                match.group(0),
+                flags=re.DOTALL,
+            )
+            # The number of properties has to fit, else the rest of the file is not read
+            count = int(match.group(1)) - dropped
+            return re.sub(r'^<Properties Count="\d+"', f'<Properties Count="{count}"', text)
+
         def dropOverrides(path):
             with zipfile.ZipFile(path) as archive:
                 entries = {info: archive.read(info.filename) for info in archive.infolist()}
@@ -271,8 +283,8 @@ class MaterialLookTestCases(unittest.TestCase):
                     if info.filename == "GuiDocument.xml":
                         text = data.decode("utf-8")
                         text = re.sub(
-                            r'<Property name="AppearanceOverrides".*?</Property>',
-                            "",
+                            r'<Properties Count="(\d+)".*?</Properties>',
+                            dropFromProperties,
                             text,
                             flags=re.DOTALL,
                         )

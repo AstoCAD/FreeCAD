@@ -158,6 +158,11 @@ TEST(AppearanceOverrides, sameMaterialChangesNothing)
 {
     Looks result;
     EXPECT_FALSE(AppearanceOverrides::followMaterial({}, {aluminium}, aluminium, result));
+
+    // The look of a new object has the values of its material, but no card: it gets none
+    Material plain = aluminium;
+    plain.uuid.clear();
+    EXPECT_FALSE(AppearanceOverrides::followMaterial({}, {plain}, aluminium, result));
 }
 
 namespace
