@@ -149,7 +149,7 @@ bool ViewProviderMirror::setEdit(int ModNum)
         pcRoot->addChild(pcEditNode);
     }
     else {
-        ViewProviderPart::setEdit(ModNum);
+        return ViewProviderPart::setEdit(ModNum);
     }
 
     return true;
@@ -320,8 +320,7 @@ bool ViewProviderFillet::setEdit(int ModNum)
         return true;
     }
     else {
-        ViewProviderPart::setEdit(ModNum);
-        return true;
+        return ViewProviderPart::setEdit(ModNum);
     }
 }
 
@@ -441,8 +440,7 @@ bool ViewProviderChamfer::setEdit(int ModNum)
         return true;
     }
     else {
-        ViewProviderPart::setEdit(ModNum);
-        return true;
+        return ViewProviderPart::setEdit(ModNum);
     }
 }
 

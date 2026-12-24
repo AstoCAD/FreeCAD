@@ -73,8 +73,7 @@ bool ViewProviderPrimitive::setEdit(int ModNum)
         return true;
     }
     else {
-        ViewProviderPart::setEdit(ModNum);
-        return true;
+        return ViewProviderPart::setEdit(ModNum);
     }
 }
 
