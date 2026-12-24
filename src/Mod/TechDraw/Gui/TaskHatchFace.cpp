@@ -25,6 +25,7 @@
 #include <QComboBox>
 #include <QFileDialog>
 #include <QMessageBox>
+#include <QTimer>
 #include <QDirIterator>
 #include <QDoubleSpinBox>
 #include <QDesktopServices>
@@ -42,6 +43,7 @@
 #include <Gui/Application.h>
 #include <Gui/BitmapFactory.h>
 #include <Gui/Command.h>
+#include <Gui/Control.h>
 #include <Gui/Document.h>
 #include <Gui/ViewProvider.h>
 #include <Gui/QuantitySpinBox.h>
@@ -90,6 +92,8 @@ TaskHatchFace::TaskHatchFace(TechDraw::DrawViewPart* dvp,
     }
 
     m_doc->openCommand(QObject::tr("Create Hatch").toStdString().c_str());
+    m_deletedObjectConnection = doc->signalDeletedObject.connect(
+        [this](const App::DocumentObject& object) { slotDeletedObject(object); });
 
     PatternEntry initialPattern;
     if (ui->patternComboBox->currentIndex() >= 0) {
@@ -211,6 +215,8 @@ TaskHatchFace::TaskHatchFace(App::DocumentObject* hatchObjectToEdit, QWidget* pa
     // loadFromObject loads UI from the existing object properties
     // m_isLoading is still true, so onPatternChanged from setCurrentIndex won't trigger preview yet
     loadFromObject(m_targetHatchObject);
+    m_deletedObjectConnection = doc->signalDeletedObject.connect(
+        [this](const App::DocumentObject& object) { slotDeletedObject(object); });
     saveOriginalState();  // Saves full current state of original object for reference
 
     m_isLoading = false;  // Now allow live updates
@@ -221,6 +227,27 @@ TaskHatchFace::TaskHatchFace(App::DocumentObject* hatchObjectToEdit, QWidget* pa
 }
 
 TaskHatchFace::~TaskHatchFace() = default;  // Definition for unique_ptr
+
+//! The hatch or its view can be deleted while the task is open: close the task then.
+void TaskHatchFace::slotDeletedObject(const App::DocumentObject& object)
+{
+    const bool viewDeleted = &object == m_dvp;
+    if (viewDeleted) {
+        m_dvp = nullptr;
+    }
+    else if (&object == m_targetHatchObject) {
+        m_targetHatchObject = nullptr;
+    }
+    else {
+        return;
+    }
+    QTimer::singleShot(0, this, [this, viewDeleted, doc = object.getDocument()]() {
+        // The task itself replaces the hatch when the pattern type changes.
+        if ((viewDeleted || !m_targetHatchObject) && Gui::Control().activeDialog(doc)) {
+            Gui::Control().reject(doc);
+        }
+    });
+}
 
 void TaskHatchFace::init()
 {
@@ -958,6 +985,8 @@ TaskDlgHatchFace::TaskDlgHatchFace(TechDraw::DrawViewPart* dvp,
                                    const std::vector<std::string>& subNames)
     : Gui::TaskView::TaskDialog()
 {
+    // Undo removes the hatch this task has created.
+    setAutoCloseOnTransactionChange(true);
     widget = new TaskHatchFace(dvp, subNames);
     taskbox = new Gui::TaskView::TaskBox(Gui::BitmapFactory().pixmap("TechDraw_TreeHatch"),
                                          widget->windowTitle(),
@@ -970,6 +999,8 @@ TaskDlgHatchFace::TaskDlgHatchFace(TechDraw::DrawViewPart* dvp,
 TaskDlgHatchFace::TaskDlgHatchFace(App::DocumentObject* hatchObjectToEdit)
     : Gui::TaskView::TaskDialog()
 {
+    // Undo while editing can remove the hatch this task points to.
+    setAutoCloseOnTransactionChange(true);
     widget = new TaskHatchFace(hatchObjectToEdit);
     taskbox = new Gui::TaskView::TaskBox(Gui::BitmapFactory().pixmap("TechDraw_TreeHatch"),
                                          widget->windowTitle(),

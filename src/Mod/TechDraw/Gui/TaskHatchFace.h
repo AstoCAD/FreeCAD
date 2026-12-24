@@ -27,6 +27,8 @@
 #include <QWidget>
 #include <memory>  // For std::unique_ptr
 
+#include <fastsignals/signal.h>
+
 #include <Gui/TaskView/TaskDialog.h>
 #include <Gui/TaskView/TaskView.h>
 
@@ -106,6 +108,7 @@ private Q_SLOTS:
 
 private:
     void init();
+    void slotDeletedObject(const App::DocumentObject& object);
     void updateUIControlsForPatternType(PatternUIType type);
     void loadDefaults();                            // For new hatch UI setup
     void loadFromObject(App::DocumentObject* obj);  // For edit mode UI setup
@@ -122,6 +125,7 @@ private:
     Gui::Document* m_doc {nullptr};
 
     App::DocumentObject* m_targetHatchObject;
+    fastsignals::scoped_connection m_deletedObjectConnection;
     bool m_isEditMode;
     bool m_isLoading;
 
