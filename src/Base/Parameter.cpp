@@ -734,10 +734,12 @@ void ParameterGrp::SetASCII(const char* Name, const char* sValue)
     }
 
     Base::XMLElement* pcElem = FindElement(GetRootNode(), TEXT_TAG, Name);
-    if (!pcElem) {
+    // A new entry is a change even if it is empty: before, its readers got their default
+    const bool isNew = !pcElem;
+    if (isNew) {
         pcElem = CreateElement(GetRootNode(), TEXT_TAG, Name);
     }
-    if (pcElem->content != sValue) {
+    if (isNew || pcElem->content != sValue) {
         pcElem->content = sValue;
         NotifyChange(ParamType::FCText, Name, sValue);
         Notify(Name);
