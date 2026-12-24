@@ -88,6 +88,7 @@
 #include <QtConcurrentRun>
 #include <ShapeExtend_WireData.hxx>
 #include <TopExp.hxx>
+#include <TopLoc_Location.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopTools_IndexedMapOfShape.hxx>
 #include <TopoDS.hxx>
@@ -724,6 +725,15 @@ void DrawComplexSection::makeAlignedPieces(const TopoDS_Shape& rawShape)
     // the remaining material shape, so we will reverse the normal at time of use.
     std::vector<std::pair<int, Base::Vector3d>> faceNormals = getSegmentViewDirections(profileWire, uSectionNormal);
 
+    struct ShownSegment
+    {
+        TopoDS_Face face;
+        int index;
+        Base::Vector3d normal;
+        bool cutsMaterial;
+    };
+    std::vector<ShownSegment> shownSegments;
+
     // faceNormals are not in the same order as the faces(sometimes??).
     TopExp_Explorer expFaces(m_toolFaceShape, TopAbs_FACE);
     for (; expFaces.More(); expFaces.Next()) {
@@ -776,19 +786,47 @@ void DrawComplexSection::makeAlignedPieces(const TopoDS_Shape& rawShape)
             continue;
         }
 
+        // A segment cuts material only when its bounded cutting face crosses
+        // the source with a non-zero area.
+        const bool cutsMaterial = !faceShapeIntersect(face, rawShape).empty();
+        shownSegments.push_back({face, segmentIndex, segmentNormal, cutsMaterial});
+    }
+
+    // The cutting prism represents the material retained beyond a profile
+    // segment. It can reach the source even when the bounded segment itself
+    // misses it. Before the first and after the last segment that cuts
+    // material this would manufacture an unrelated sliver in the unfolded
+    // view. Between them the segment lies in an opening of the source, like a
+    // hole, and the material beyond it is seen through that opening.
+    int firstCutting = static_cast<int>(edgesAll.size());
+    int lastCutting = -1;
+    for (const auto& segment : shownSegments) {
+        if (segment.cutsMaterial) {
+            firstCutting = std::min(firstCutting, segment.index);
+            lastCutting = std::max(lastCutting, segment.index);
+        }
+    }
+
+    for (const auto& segment : shownSegments) {
+        const int segmentIndex = segment.index;
+        if (segmentIndex < firstCutting || segmentIndex > lastCutting) {
+            continue;
+        }
+
         Base::Vector3d segmentDirection =
             segmentEnds.at(segmentIndex) - segmentStarts.at(segmentIndex);
         segmentDirection.Normalize();
         double pieceVertical{0};
         double materialMinimum{0.0};
         double materialMaximum{0.0};
+        double materialDepth{0.0};
         TopoDS_Shape rotatedPiece = cutAndRotatePiece(
-            rawShape, face, segmentIndex, segmentNormal, pieceVertical,
-            segmentStarts.at(segmentIndex), segmentDirection,
-            materialMinimum, materialMaximum);
+            rawShape, segment.face, segmentIndex, segment.normal, pieceVertical,
+            segmentStarts.at(segmentIndex), segmentDirection, segment.cutsMaterial,
+            materialMinimum, materialMaximum, materialDepth);
         if (rotatedPiece.IsNull()) {
-            // A complex path commonly has segments outside the source shape.
-            // They do not contribute a piece, but must not prevent later
+            // There is no material beyond a segment in a gap of the source.
+            // It does not contribute a piece, but must not prevent later
             // segments that cross the source from being processed.
             continue;
         }
@@ -811,13 +849,15 @@ void DrawComplexSection::makeAlignedPieces(const TopoDS_Shape& rawShape)
             BRepTools::Write(sizeResponse.alignedPiece, ss.str().c_str());//debug
         }
 
-        auto pieceOnPlane = movePieceToPaperPlane(sizeResponse.alignedPiece, sizeResponse.zMax);
+        auto pieceOnPlane = movePieceToPaperPlane(sizeResponse.alignedPiece,
+                                                  sizeResponse.zMax + materialDepth);
         if (debugSection()) {
             stringstream ss;
             ss << "DCSpieceOnPlane" << segmentIndex << ".brep";
             BRepTools::Write(pieceOnPlane, ss.str().c_str());//debug
         }
-        // pieceOnPlane is on the paper plane, with piece centroid at the origin
+        // pieceOnPlane is on the paper plane, or behind it when its segment lies in an opening,
+        // with piece centroid at the origin
         pieces.at(segmentIndex) = pieceOnPlane;
     }
 
@@ -1787,7 +1827,8 @@ AlignedSizeResponse DrawComplexSection::getAlignedSize(const TopoDS_Shape& piece
 }
 
 //! cut the rawShape with a tool derived from the segmentFace and align the result with the
-//! page plane.  Also supplies the piece size.
+//! page plane.  Also supplies the extent of the material along the segment and its distance
+//! behind the segment, which is zero for a segment that cuts material.
 TopoDS_Shape DrawComplexSection::cutAndRotatePiece(const TopoDS_Shape& rawShape,
                                                       const TopoDS_Face& segmentFace,
                                                       int iPiece,               // for debug only
@@ -1795,18 +1836,11 @@ TopoDS_Shape DrawComplexSection::cutAndRotatePiece(const TopoDS_Shape& rawShape,
                                                       double& pieceVertical,
                                                       const Base::Vector3d& segmentStart,
                                                       const Base::Vector3d& segmentDirection,
+                                                      bool cutsMaterial,
                                                       double& materialMinimum,
-                                                      double& materialMaximum)
+                                                      double& materialMaximum,
+                                                      double& materialDepth)
 {
-    // The cutting prism represents the material retained beyond a profile
-    // segment.  It can reach the source even when the bounded segment itself
-    // misses it, which would manufacture an unrelated sliver in the unfolded
-    // view.  A segment contributes only when its actual cutting face crosses
-    // the source with a non-zero area.
-    if (faceShapeIntersect(segmentFace, rawShape).empty()) {
-        return {};
-    }
-
     auto segmentNormal = Base::convertTo<gp_Vec>(uOrientedSegmentNormal);
     auto rotateAxis = Base::convertTo<gp_Vec>(getReferenceAxis());
     gp_Vec extrudeVec = segmentNormal * m_shapeSize;
@@ -1815,6 +1849,10 @@ TopoDS_Shape DrawComplexSection::cutAndRotatePiece(const TopoDS_Shape& rawShape,
     TopoDS_Shape segmentTool = mkPrism.Shape();
     TopoDS_Shape intersect = shapeShapeIntersect(segmentTool, rawShape);
     if (intersect.IsNull()) {
+        if (!cutsMaterial) {
+            // Material on the other side is in front of the section.
+            return {};
+        }
         // Concave and strongly bent profiles can make the helper solid infer
         // the opposite face orientation. The section plane is still valid,
         // so try the other half-space before discarding this segment.
@@ -1835,20 +1873,39 @@ TopoDS_Shape DrawComplexSection::cutAndRotatePiece(const TopoDS_Shape& rawShape,
         ss.str(std::string());
     }
 
-    materialMinimum = std::numeric_limits<double>::max();
-    materialMaximum = std::numeric_limits<double>::lowest();
-    for (TopExp_Explorer vertexExplorer(intersect, TopAbs_VERTEX);
-         vertexExplorer.More(); vertexExplorer.Next()) {
-        const gp_Pnt point =
-            BRep_Tool::Pnt(TopoDS::Vertex(vertexExplorer.Current()));
-        const Base::Vector3d vectorPoint(point.X(), point.Y(), point.Z());
-        const double station =
-            (vectorPoint - segmentStart).Dot(segmentDirection);
-        materialMinimum = std::min(materialMinimum, station);
-        materialMaximum = std::max(materialMaximum, station);
+    materialDepth = 0.0;
+    if (cutsMaterial) {
+        materialMinimum = std::numeric_limits<double>::max();
+        materialMaximum = std::numeric_limits<double>::lowest();
+        for (TopExp_Explorer vertexExplorer(intersect, TopAbs_VERTEX);
+             vertexExplorer.More(); vertexExplorer.Next()) {
+            const gp_Pnt point =
+                BRep_Tool::Pnt(TopoDS::Vertex(vertexExplorer.Current()));
+            const Base::Vector3d vectorPoint(point.X(), point.Y(), point.Z());
+            const double station =
+                (vectorPoint - segmentStart).Dot(segmentDirection);
+            materialMinimum = std::min(materialMinimum, station);
+            materialMaximum = std::max(materialMaximum, station);
+        }
+        if (materialMinimum > materialMaximum) {
+            return {};
+        }
     }
-    if (materialMinimum > materialMaximum) {
-        return {};
+    else {
+        // The material starts somewhere behind the segment, and it can be
+        // round, so that no vertex lies on its outline.
+        const gp_Ax3 segmentCS(Base::convertTo<gp_Pnt>(segmentStart),
+                               gp_Dir(segmentNormal),
+                               Base::convertTo<gp_Dir>(segmentDirection));
+        gp_Trsf toSegment;
+        toSegment.SetTransformation(gp_Ax3(), segmentCS);
+        Bnd_Box materialBox;
+        materialBox.SetGap(0.0);
+        BRepBndLib::AddOptimal(intersect.Moved(TopLoc_Location(toSegment)), materialBox, false);
+        double yMin = 0.0;
+        double yMax = 0.0;
+        double zMax = 0.0;
+        materialBox.Get(materialMinimum, yMin, materialDepth, materialMaximum, yMax, zMax);
     }
 
     // move intersection shape to the origin so we can rotate it without worrying about

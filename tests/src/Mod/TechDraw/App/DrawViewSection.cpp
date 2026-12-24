@@ -3,11 +3,13 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include <BRepAlgoAPI_Cut.hxx>
 #include <BRepBuilderAPI_MakePolygon.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <gp_Pnt.hxx>
@@ -198,4 +200,51 @@ TEST_F(TestDrawViewSection, complexSectionArrowDirsBeforeFirstRecompute)
         EXPECT_TRUE(before.first.IsEqual(after.first, tolerance));
         EXPECT_TRUE(before.second.IsEqual(after.second, tolerance));
     }
+}
+
+// The middle segment of the profile lies in a rectangular opening and is parallel to the wall
+// behind it. That wall is seen through the opening. It is not cut, so it must not be hatched.
+TEST_F(TestDrawViewSection, alignedSegmentInOpeningDoesNotCutTheWallBehindIt)
+{
+    const TopoDS_Shape plate = BRepPrimAPI_MakeBox(gp_Pnt(-60.0, -30.0, 0.0), 120.0, 60.0, 20.0).Shape();
+    const TopoDS_Shape opening = BRepPrimAPI_MakeBox(gp_Pnt(-20.0, -20.0, -1.0), 40.0, 40.0, 22.0).Shape();
+    auto* source = document()->addObject<Part::Feature>("Plate");
+    source->Shape.setValue(BRepAlgoAPI_Cut(plate, opening).Shape());
+
+    auto* base = document()->addObject<TechDraw::DrawViewPart>("View");
+    base->overrideKeepUpdated(true);
+    base->Source.setValues({source});
+    base->Direction.setValue(0.0, 0.0, 1.0);
+    base->XDirection.setValue(1.0, 0.0, 0.0);
+
+    BRepBuilderAPI_MakePolygon polygon;
+    polygon.Add(gp_Pnt(-60.0, -5.0, 10.0));
+    polygon.Add(gp_Pnt(-10.0, 0.0, 10.0));
+    polygon.Add(gp_Pnt(10.0, 0.0, 10.0));
+    polygon.Add(gp_Pnt(60.0, -5.0, 10.0));
+    auto* profile = document()->addObject<Part::Feature>("Profile");
+    profile->Shape.setValue(polygon.Wire());
+
+    auto* section = document()->addObject<TechDraw::DrawComplexSection>("ComplexSection");
+    section->overrideKeepUpdated(true);
+    section->ScaleType.setValue("Custom");
+    section->Scale.setValue(1.0);
+    section->BaseView.setValue(base);
+    section->Source.setValues({source});
+    section->CuttingToolWireObject.setValue(profile);
+    section->ProjectionStrategy.setValue("Aligned");
+    section->Direction.setValue(0.0, -1.0, 0.0);
+    section->SectionNormal.setValue(0.0, -1.0, 0.0);
+    section->XDirection.setValue(1.0, 0.0, 0.0);
+    section->SectionOrigin.setValue(0.0, 0.0, 10.0);
+    document()->recompute();
+    ASSERT_TRUE(section->hasGeometry());
+
+    double cutArea = 0.0;
+    for (const auto& face : section->getTDFaceGeometry()) {
+        cutArea += std::abs(face->getArea());
+    }
+    // Both outer segments cross 40 of the plate in X, which is 20 thick.
+    const double cutLength = 40.0 * std::hypot(50.0, 5.0) / 50.0;
+    EXPECT_NEAR(cutArea, 2.0 * cutLength * 20.0, 1.0e-3);
 }

@@ -190,8 +190,10 @@ private:
                                       double& pieceVertical,
                                       const Base::Vector3d& segmentStart,
                                       const Base::Vector3d& segmentDirection,
+                                      bool cutsMaterial,
                                       double& materialMinimum,
-                                      double& materialMaximum);
+                                      double& materialMaximum,
+                                      double& materialDepth);
     TopoDS_Shape movePieceToPaperPlane(const TopoDS_Shape& piece, double sizeMax);
     TopoDS_Shape distributePiece(const TopoDS_Shape& piece,
                            double verticalDisplace,

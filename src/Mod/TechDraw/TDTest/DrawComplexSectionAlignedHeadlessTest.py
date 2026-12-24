@@ -128,6 +128,111 @@ class DrawComplexSectionAlignedHeadlessTest(unittest.TestCase):
                     [point.x for point in points if point.y > top - 0.001], (0, normalX * 30)
                 )
 
+    def _frontSection(self, shape, profilePoints, strategy="Aligned"):
+        """Section shape along a profile in the XY plane, and look at it from the front."""
+        source = self.doc.addObject("Part::Feature", "Plate")
+        source.Shape = shape
+        base = self.doc.addObject("TechDraw::DrawViewPart", "TopView")
+        self.page.addView(base)
+        base.Source = [source]
+        base.Direction = FreeCAD.Vector(0, 0, 1)
+        base.XDirection = FreeCAD.Vector(1, 0, 0)
+        profile = self.doc.addObject("Part::Feature", "PlateProfile")
+        profile.Shape = Part.makePolygon([FreeCAD.Vector(x, y, 10) for x, y in profilePoints])
+        section = self.doc.addObject("TechDraw::DrawComplexSection", "PlateSection")
+        self.page.addView(section)
+        section.Source = [source]
+        section.BaseView = base
+        section.CuttingToolWireObject = profile
+        section.ProjectionStrategy = strategy
+        section.SectionOrigin = FreeCAD.Vector(0, 0, 10)
+        section.Direction = FreeCAD.Vector(0, -1, 0)
+        section.SectionNormal = FreeCAD.Vector(0, -1, 0)
+        section.XDirection = FreeCAD.Vector(1, 0, 0)
+        section.ScaleType = "Custom"
+        section.Scale = 1.0
+        self.doc.recompute()
+        return section
+
+    def _outlineSpans(self, section):
+        """The spans in X that the upper outline of a section covers."""
+        ends = [
+            sorted((edge.Vertexes[0].Point, edge.Vertexes[-1].Point), key=lambda point: point.x)
+            for edge in section.getVisibleEdges(True)
+        ]
+        self.assertTrue(ends, "Section did not generate")
+        top = max(point.y for pair in ends for point in pair)
+        spans = []
+        for start, end in sorted(
+            (first.x, last.x)
+            for first, last in ends
+            if first.y > top - 0.001 and last.y > top - 0.001 and last.x > first.x + 0.001
+        ):
+            if spans and start < spans[-1][1] + 0.001:
+                spans[-1][1] = max(spans[-1][1], end)
+            else:
+                spans.append([start, end])
+        return spans
+
+    def _assertSpans(self, section, expected):
+        spans = self._outlineSpans(section)
+        self.assertEqual(len(spans), len(expected), spans)
+        for span, expectedSpan in zip(spans, expected):
+            self.assertAlmostEqual(span[0], expectedSpan[0], places=2)
+            self.assertAlmostEqual(span[1], expectedSpan[1], places=2)
+
+    PLATE = ((-60, -5), (-10, 0), (10, 0), (60, -5))
+    PLATE_HALF = 10 + 2525**0.5  # half of the unfolded length of the profile
+
+    def testSegmentInsideHoleShowsTheWallBehindIt(self):
+        """The outline does not stop where a segment lies in the middle of a hole."""
+        plate = Part.makeBox(120, 60, 20, FreeCAD.Vector(-60, -30, 0))
+        round_hole = Part.makeCylinder(20, 20)
+        square_hole = Part.makeBox(40, 40, 20, FreeCAD.Vector(-20, -20, 0))
+        for name, hole in (("round", round_hole), ("square", square_hole)):
+            for strategy in ("Aligned", "NoParallel"):
+                with self.subTest(hole=name, strategy=strategy):
+                    section = self._frontSection(plate.cut(hole), self.PLATE, strategy)
+                    self._assertSpans(section, [(-self.PLATE_HALF, self.PLATE_HALF)])
+
+    def testSegmentInGapBetweenSolids(self):
+        """A gap between two solids stays empty unless something stands behind it."""
+        left = Part.makeBox(40, 60, 20, FreeCAD.Vector(-60, -30, 0))
+        right = Part.makeBox(40, 60, 20, FreeCAD.Vector(20, -30, 0))
+        # the outer segments are oblique and see the solids up to their corners at y = 30
+        inner = self.PLATE_HALF - (40 * 50 + 35 * 5) / 2525**0.5
+        outer = [(-self.PLATE_HALF, -inner), (inner, self.PLATE_HALF)]
+
+        with self.subTest("nothing behind"):
+            section = self._frontSection(Part.makeCompound([left, right]), self.PLATE)
+            self._assertSpans(section, outer)
+        with self.subTest("post in front"):
+            post = Part.makeCylinder(4, 20, FreeCAD.Vector(3, -15, 0))
+            section = self._frontSection(Part.makeCompound([left, right, post]), self.PLATE)
+            self._assertSpans(section, outer)
+        with self.subTest("post behind"):
+            post = Part.makeCylinder(4, 20, FreeCAD.Vector(3, 15, 0))
+            section = self._frontSection(Part.makeCompound([left, right, post]), self.PLATE)
+            self._assertSpans(section, [outer[0], (-1, 7), outer[1]])
+
+    def testSegmentsBeforeAndAfterTheSourceAddNothing(self):
+        """The material behind the ends of a profile outside the source is not shown."""
+        plate = Part.makeBox(120, 60, 20, FreeCAD.Vector(-60, -30, 0))
+        path = ((-80, -50), (-40, -40), (-20, 0), (20, 0), (40, -40), (80, -50))
+        section = self._frontSection(plate, path)
+        # the segments from (-40, -40) to (40, -40)
+        half = 20 + 2000**0.5
+        self._assertSpans(section, [(-half, half)])
+
+    def testProfileThatOnlyPassesHoleIsEmpty(self):
+        """There is no section when no segment cuts material."""
+        plate = Part.makeBox(120, 60, 20, FreeCAD.Vector(-60, -30, 0)).cut(
+            Part.makeCylinder(20, 20)
+        )
+        section = self._frontSection(plate, ((-12, -3), (-4, 0), (4, 0), (12, -3)))
+        self.assertIn("Up-to-date", section.State)
+        self.assertEqual(section.getVisibleEdges(), [])
+
     def _offsetStepPoints(self, sourceHeight, profileHeight, viewDirection):
         """Cut the box along a stepped profile and return the drawn vertices."""
         self.box.Placement.Base = FreeCAD.Vector(0, 0, sourceHeight)
