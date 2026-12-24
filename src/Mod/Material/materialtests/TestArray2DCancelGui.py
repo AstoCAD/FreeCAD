@@ -743,3 +743,97 @@ class TestArray2DCancelGui(unittest.TestCase):
 
     def test_valid_remove_rows_api_cancel_preserves_material(self):
         self._check_row_api("remove", False)
+
+
+@unittest.skipUnless(App.GuiUp, "Requires the FreeCAD GUI")
+class TestArray3DDeleteDepthGui(unittest.TestCase):
+    """The table of a 3D array follows the depth rows when some are deleted"""
+
+    ARRAY3D = "MatGui::Array3D"
+    # first column of the table of each depth in the Test Material card, in micrometres
+    TABLES = {10: [11, 21], 20: [], 30: [10, 20, 30]}
+
+    _owned_profile = TestArray2DCancelGui._owned_profile
+
+    def setUp(self):
+        self._owned_profile()
+        import MatGui  # noqa: F401
+        self.addCleanup(cleanup)
+        self.editor = open_editor()
+
+    @staticmethod
+    def _numbers(table, scale=1):
+        model = table.model()
+        return [
+            round(quantity(model.data(model.index(row, 0), QtCore.Qt.DisplayRole))["value"] * scale)
+            for row in range(model.rowCount() - 1)
+        ]
+
+    def _delete_depths(self, rows):
+        """Delete the depth rows one after the other. Returns the depths left and the shown
+        table after each deletion."""
+        tree = one(self.editor, QtWidgets.QTreeView, "treePhysicalProperties")
+        index = find_index(tree.model(), enum_int(QtCore.Qt.UserRole) + 1, "TestArray3D")
+        require(index.isValid(), "TestArray3D property absent")
+        point = show_index(tree, index.sibling(index.row(), 1))
+        result, errors = [], []
+        deadline = time.monotonic() + TIMEOUT
+
+        def confirm():
+            box = QtWidgets.QApplication.activeModalWidget()
+            if isinstance(box, QtWidgets.QMessageBox):
+                box.button(QtWidgets.QMessageBox.Ok).click()
+            elif time.monotonic() < deadline:
+                QtCore.QTimer.singleShot(20, confirm)
+
+        def operate():
+            found = dialogs(self.ARRAY3D)
+            if not found:
+                if time.monotonic() < deadline:
+                    QtCore.QTimer.singleShot(20, operate)
+                return
+            try:
+                depths = one(found[0], QtWidgets.QTableView, "table3D")
+                table = one(found[0], QtWidgets.QTableView, "table2D")
+                for row in rows:
+                    left = depths.model().rowCount() - 1
+                    depths.setCurrentIndex(depths.model().index(row, 0))
+                    QtCore.QTimer.singleShot(20, confirm)
+                    # queued, so that an exception does not pass through Python
+                    QtCore.QMetaObject.invokeMethod(
+                        depths.actions()[0], "trigger", QtCore.Qt.QueuedConnection)
+                    wait(lambda: depths.model().rowCount() == left
+                         and QtWidgets.QApplication.activeModalWidget() == found[0],
+                         "The depth row was not deleted", 5)
+                    result.append(
+                        (self._numbers(depths), self._numbers(table, 1000), table.isEnabled()))
+            except BaseException:
+                errors.append(traceback.format_exc())
+            finally:
+                found[0].reject()
+
+        QtCore.QTimer.singleShot(20, operate)
+        QtTest.QTest.mouseDClick(tree.viewport(), QtCore.Qt.LeftButton,
+                                 QtCore.Qt.NoModifier, point)
+        wait(lambda: errors or len(result) == len(rows), "The depth rows were not deleted")
+        self.assertFalse(errors, "\n".join(errors))
+        return result
+
+    def test_deleted_first_depth_shows_the_next(self):
+        self.assertEqual(self._delete_depths([0]), [([20, 30], self.TABLES[20], True)])
+
+    def test_deleted_last_depth_shows_the_one_before(self):
+        self.assertEqual(
+            self._delete_depths([2, 1]),
+            [([10, 20], self.TABLES[20], True), ([10], self.TABLES[10], True)],
+        )
+
+    def test_delete_all_depths(self):
+        self.assertEqual(
+            self._delete_depths([0, 0, 0]),
+            [
+                ([20, 30], self.TABLES[20], True),
+                ([30], self.TABLES[30], True),
+                ([], [], False),
+            ],
+        )

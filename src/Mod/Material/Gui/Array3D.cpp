@@ -21,6 +21,8 @@
 
 #include <QMenu>
 #include <QMessageBox>
+#include <algorithm>
+
 #include <QPushButton>
 
 
@@ -296,11 +298,12 @@ void Array3D::deleteDepthSelected()
     auto index = selectionModel->currentIndex();
     model->deleteRow(index);
 
-    auto depth = _value->currentDepth();
-    if (depth >= _value->depth()) {
-        depth = depth - 1;
+    // Before the row goes the table selects the next one, which changes the current depth. The
+    // next row has moved to the place of the deleted one. Without any row there is no depth to set.
+    const int depth = std::min(index.row(), _value->depth() - 1);
+    if (depth >= 0) {
+        _value->setCurrentDepth(depth);
     }
-    _value->setCurrentDepth(depth);
     update2DArray();
 }
 
