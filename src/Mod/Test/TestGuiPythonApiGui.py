@@ -178,6 +178,58 @@ class TestTaskDialogAfterCloseGui(unittest.TestCase):
         self.assertIsInstance(dialog.getStandardButtons(), int)
 
 
+class TestWidgetsOfClosedPanelGui(unittest.TestCase):
+    """The Python objects of the widgets of a closed task panel must not be used for the widgets
+    of the next one, which can get the same addresses."""
+
+    UI = """<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0"><class>Form</class><widget class="QWidget" name="Form">
+<layout class="QVBoxLayout" name="layout">
+<item><widget class="QLineEdit" name="probeEdit"/></item>
+<item><widget class="QCheckBox" name="probeCheck"/></item>
+</layout></widget></ui>"""
+
+    def setUp(self):
+        self.doc = FreeCAD.newDocument("TestWidgetsOfClosedPanel")
+
+    def tearDown(self):
+        FreeCADGui.Control.closeDialog()
+        FreeCAD.closeDocument(self.doc.Name)
+
+    def test_open_and_close(self):
+        import os
+        import tempfile
+
+        class Panel:
+            def __init__(self, path):
+                self.form = FreeCADGui.PySideUic.loadUi(path)
+
+        main_window = FreeCADGui.getMainWindow()
+        kept = []
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "panel.ui")
+            with open(path, "w", encoding="utf-8") as file:
+                file.write(self.UI)
+            for _ in range(30):
+                panel = Panel(path)
+                widgets = [panel.form, panel.form.probeEdit, panel.form.probeCheck]
+                FreeCADGui.Control.showDialog(panel)
+                for kind, name in (
+                    (QtWidgets.QLineEdit, "probeEdit"),
+                    (QtWidgets.QCheckBox, "probeCheck"),
+                ):
+                    found = main_window.findChild(kind, name)
+                    self.assertIs(type(found), kind)
+                    self.assertEqual(found.objectName(), name)
+                FreeCADGui.Control.closeDialog()
+                QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.DeferredDelete)
+                kept.append(widgets)
+        for widgets in kept:
+            for widget in widgets:
+                # and not a crash
+                self.assertRaises(RuntimeError, widget.objectName)
+
+
 class TestClosedDocumentObjectGui(unittest.TestCase):
     """Objects of a closed document have no C++ object any more."""
 
