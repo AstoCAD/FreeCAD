@@ -368,6 +368,50 @@ class TestExplodedViewReentryGui(unittest.TestCase):
         self._assert_original()
         self.assertFalse(view.Group[0].Visibility)
 
+    def test_edit_mode_ended_with_the_panel_open(self):
+        """The panel used the dragger, which goes away with the edit mode of the assembly"""
+        panel = self._create_and_record()
+        Gui.getDocument(self.doc_name).resetEdit()
+        self._pump()
+        self.assertFalse(self.assembly.ViewObject.isInEditMode())
+        self.assembly.ViewObject.DraggerPlacement = App.Placement(App.Vector(1, 0, 0), App.Rotation())
+        self.assertTrue(self.assembly.ViewObject.DraggerPlacement.isIdentity())
+        panel.alignMode = "Center"
+        panel.setDraggerObjectPlc()
+        self._reject_current()
+        self._assert_original()
+        self._assert_free_selection()
+
+    def test_component_waiting_for_a_recompute_keeps_waiting(self):
+        """The panel took the mark away, and the component kept its old shape for good"""
+        # A box has its new shape before the recompute, an extrusion has not
+        profile = self.doc.addObject("Part::Plane", "Profile")
+        profile.Length = profile.Width = 10
+        self.second = self.assembly.newObject("Part::Extrusion", "Extrusion")
+        self.second.Base = profile
+        self.second.DirMode = "Normal"
+        self.second.Solid = True
+        self.second.LengthFwd = 10
+        self.second.Placement = self.original
+        self.doc.recompute()
+        self.assertAlmostEqual(self.second.Shape.Volume, 1000)
+        for close in ("accept", "reject", "undo"):
+            with self.subTest(close=close):
+                self.second.LengthFwd = 20
+                self._create_and_record()
+                self.retained.append(Gui.Control.activeTaskDialog())
+                if close == "undo":
+                    self.doc.undo()
+                else:
+                    getattr(Gui.Control.activeTaskDialog(), close)()
+                self._pump()
+                self.assertFalse(Gui.Control.activeDialog())
+                self.assertLess((self.second.Placement.Base - self.original.Base).Length, 1e-8)
+                self.doc.recompute()
+                self.assertAlmostEqual(self.second.Shape.Volume, 2000)
+                self.second.LengthFwd = 10
+                self.doc.recompute()
+
     def test_undo_closes_bill_of_materials_panel(self):
         Gui.runCommand("Assembly_CreateBom")
         self._pump()

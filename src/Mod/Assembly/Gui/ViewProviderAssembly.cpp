@@ -1489,12 +1489,20 @@ bool ViewProviderAssembly::getDraggerVisibility()
 
 void ViewProviderAssembly::setDraggerPlacement(Base::Placement plc)
 {
+    if (!asmDragger) {
+        return;
+    }
+
     asmDragger->rotation.setValue(Base::convertTo<SbRotation>(plc.getRotation()));
     asmDragger->translation.setValue(Base::convertTo<SbVec3f>(plc.getPosition()));
 }
 
 Base::Placement ViewProviderAssembly::getDraggerPlacement()
 {
+    if (!asmDragger) {
+        return {};
+    }
+
     return {
         Base::convertTo<Base::Vector3d>(asmDragger->translation.getValue()),
         Base::convertTo<Base::Rotation>(asmDragger->rotation.getValue())

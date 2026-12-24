@@ -806,6 +806,7 @@ class TaskAssemblyCreateView(QtCore.QObject):
         self.assembly.ViewObject.EnableMovement = False
         self.com, self.size = UtilsAssembly.getComAndSize(self.assembly)
         self.asmDragger = self.assembly.ViewObject.getDragger()
+        self.asmDragger.ref()  # the edit mode, which owns it, can end before this panel
         self.cbFin = view.addDraggerCallback(
             self.asmDragger, "addFinishCallback", self.draggerFinished
         )
@@ -833,6 +834,12 @@ class TaskAssemblyCreateView(QtCore.QObject):
         self.form.CheckBox_PartsAsSingleSolid.setChecked(pref.GetBool("PartsAsSingleSolid", True))
 
         self.initialPlcs = UtilsAssembly.saveAssemblyPartsPlacements(self.assembly)
+        # The preview takes this mark from the parts it moves
+        self.partsToRecompute = [
+            part.Name
+            for part in UtilsAssembly.getMovablePartsWithin(self.assembly)
+            if "Touched" in part.State
+        ]
         self.moveSpinboxes = {}
         self.moveDirections = {}
         self.selectedRefs = []
@@ -876,9 +883,18 @@ class TaskAssemblyCreateView(QtCore.QObject):
 
         self.viewObj.purgeTouched()
 
+    def restoreParts(self):
+        UtilsAssembly.restoreAssemblyPartsPlacements(self.assembly, self.initialPlcs)
+        self.touchParts()
+
+    def touchParts(self):
+        for part in UtilsAssembly.getMovablePartsWithin(self.assembly):
+            if part.Name in self.partsToRecompute:
+                part.touch()
+
     def accept(self):
         self.deactivate()
-        UtilsAssembly.restoreAssemblyPartsPlacements(self.assembly, self.initialPlcs)
+        self.restoreParts()
         for move in self.viewObj.Group:
             move.Visibility = False
         commands = ""
@@ -896,7 +912,7 @@ class TaskAssemblyCreateView(QtCore.QObject):
         self.deactivate()
         Gui.ActiveDocument.abortCommand()
         # Another command may have ended the transaction of this panel before
-        UtilsAssembly.restoreAssemblyPartsPlacements(self.assembly, self.initialPlcs)
+        self.restoreParts()
         view = self.assembly.Document.getObject(self.viewName)
         if view is not None:
             for move in view.Group:
@@ -918,8 +934,10 @@ class TaskAssemblyCreateView(QtCore.QObject):
     def autoClosedOnTransactionChange(self):
         # The undo or redo has already put the model in order
         self.deactivate()
+        self.touchParts()
 
     def autoClosedOnDeletedDocument(self):
+        self.asmDragger.unref()
         App.removeDocumentObserver(self)
         # These do not go away with the document
         Gui.Selection.removeSelectionGate()
@@ -933,6 +951,7 @@ class TaskAssemblyCreateView(QtCore.QObject):
         view = Gui.activeDocument().activeView()
         view.removeDraggerCallback(self.asmDragger, "addFinishCallback", self.cbFin)
         view.removeDraggerCallback(self.asmDragger, "addMotionCallback", self.cbMov)
+        self.asmDragger.unref()
 
         self.assembly.ViewObject.DraggerVisibility = False
         self.assembly.ViewObject.EnableMovement = True
