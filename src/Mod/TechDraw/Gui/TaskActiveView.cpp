@@ -26,6 +26,7 @@
 
 # include <QMessageBox>
 # include <QPushButton>
+# include <QTimer>
 
 #include <App/Document.h>
 #include <App/DocumentObject.h>
@@ -33,6 +34,7 @@
 #include <Gui/Application.h>
 #include <Gui/BitmapFactory.h>
 #include <Gui/Command.h>
+#include <Gui/Control.h>
 #include <Gui/Document.h>
 #include <Gui/MainWindow.h>
 #include <Gui/View3DInventor.h>
@@ -83,6 +85,9 @@ TaskActiveView::TaskActiveView(TechDraw::DrawPage* pageFeat)
         return;
     }
 
+    m_deletedObjectConnection = m_pageFeat->getDocument()->signalDeletedObject.connect(
+        [this](const App::DocumentObject& object) { slotDeletedObject(object); });
+
     connect(ui->gbFraming, &QGroupBox::toggled, this, &TaskActiveView::onCropChanged);
 
     connect(ui->qsbWidth, &Gui::QuantitySpinBox::editingFinished, this, &TaskActiveView::updatePreview);
@@ -115,12 +120,24 @@ bool TaskActiveView::accept()
 
 bool TaskActiveView::reject()
 {
-    if (m_previewImageFeat) {
-        Gui::Command::abortCommand(m_tid);
-        m_previewImageFeat = nullptr;
-    }
+    Gui::Command::abortCommand(m_tid);
+    m_previewImageFeat = nullptr;
     Gui::Command::doCommand(Gui::Command::Gui, "Gui.ActiveDocument.resetEdit()");
     return true;
+}
+
+//! Std_Delete works while the task is open: close the task if its picture or page is deleted
+void TaskActiveView::slotDeletedObject(const App::DocumentObject& object)
+{
+    if (&object != m_pageFeat && &object != m_previewImageFeat) {
+        return;
+    }
+    m_previewImageFeat = nullptr;
+    QTimer::singleShot(0, this, [doc = object.getDocument()]() {
+        if (Gui::Control().activeDialog(doc)) {
+            Gui::Control().reject(doc);
+        }
+    });
 }
 
 void TaskActiveView::updatePreview()
@@ -311,6 +328,8 @@ TaskDlgActiveView::TaskDlgActiveView(TechDraw::DrawPage* page) : TaskDialog()
                                          widget->windowTitle(), true, nullptr);
     taskbox->groupLayout()->addWidget(widget);
     Content.push_back(taskbox);
+    // Not in edit mode, so nothing closes the dialog if undo deletes the image it created
+    setAutoCloseOnTransactionChange(true);
 }
 
 TaskDlgActiveView::~TaskDlgActiveView() {}

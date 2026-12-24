@@ -102,6 +102,26 @@ class DrawTaskUndoGuiTest(unittest.TestCase):
         self.assertFalse(Gui.Control.activeDialog(),
                          "The task must close when undo removes the view it edits")
 
+    def test_undo_closes_active_view_task(self):
+        # Changing the background in the task that stayed open crashed.
+        if QtGui.QGuiApplication.platformName() == "offscreen":
+            self.skipTest("The picture of the 3D view needs OpenGL")
+        self._create_then_undo("TechDraw_ActiveView")
+
+    def test_delete_closes_active_view_task(self):
+        if QtGui.QGuiApplication.platformName() == "offscreen":
+            self.skipTest("The picture of the 3D view needs OpenGL")
+        for name in ("ActiveView", "Page"):
+            Gui.Selection.clearSelection()
+            Gui.runCommand("TechDraw_ActiveView")
+            self.assertTrue(self._wait(Gui.Control.activeDialog), "The task did not open")
+            self._pump(300)
+            self.doc.openTransaction("Delete")
+            self.doc.removeObject(name)
+            self.doc.commitTransaction()
+            self._pump(300)
+            self.assertFalse(Gui.Control.activeDialog(), f"The task must close without {name}")
+
     def test_undo_closes_view_task(self):
         self._create_then_undo("TechDraw_View")
 

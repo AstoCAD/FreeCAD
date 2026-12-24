@@ -24,6 +24,8 @@
 
 #pragma once
 
+#include <fastsignals/signal.h>
+
 #include <Gui/TaskView/TaskDialog.h>
 #include <Gui/TaskView/TaskView.h>
 #include <Mod/TechDraw/TechDrawGlobal.h>
@@ -31,6 +33,11 @@
 
 class QPushButton;
 class Ui_TaskActiveView;
+
+namespace App
+{
+class DocumentObject;
+}
 
 namespace TechDraw
 {
@@ -72,6 +79,7 @@ protected:
 
     TechDraw::DrawViewImage* createActiveView();
     void enableCrop(bool state);
+    void slotDeletedObject(const App::DocumentObject& object);
 
 private Q_SLOTS:
     void onCropChanged();
@@ -94,6 +102,7 @@ private:
     QPushButton* m_btnOK;
     QPushButton* m_btnCancel;
     int m_tid;
+    fastsignals::scoped_connection m_deletedObjectConnection;
 };
 
 
