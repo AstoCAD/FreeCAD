@@ -156,15 +156,36 @@ class TestUserParametersGui(unittest.TestCase):
         self.assertNotIn("Length", self.expressions(self.holder))
 
     def test_dialog_assignment_whose_binding_fails_leaves_no_parameter(self):
-        # myVar = Length * 2 is valid, binding Length to myVar is a cycle
         self.bind(self.holder, "Length")
-        self.openDialog().setPlainText("myVar = Length * 2")
+        editor = self.openDialog()
+        # A cycle in the typed expression itself is refused up front
+        editor.setPlainText("myVar = Length * 2")
         Gui.updateGui()
-        self.dialog.accept()  # even if the dialog would refuse it up front
+        self.assertFalse(self.okButton().isEnabled())
+        # myVar = 23 mm is valid, but the parameters already depend on the holder: binding
+        # Length to myVar is a cycle
+        self.doc.addUserParameter(self.other, "first", "Holder.Length * 2")
+        editor.setPlainText("myVar = 23 mm")
         Gui.updateGui()
-        self.assertEqual(self.doc.getUserParameters(), [])
+        self.assertTrue(self.okButton().isEnabled())
+        self.okButton().click()
+        Gui.updateGui()
+        self.assertTrue(self.dialog.isVisible())  # not accepted
+        self.assertEqual([name for _, name in self.doc.getUserParameters()], ["first"])
+        self.assertNotIn("myVar", self.parameters().PropertiesList)
         self.assertNotIn("myVar", self.holder.PropertiesList)
         self.assertNotIn("Length", self.expressions(self.holder))
+
+    def test_parameter_from_property_named_with_its_own_object(self):
+        # `Holder.Length` given for Holder itself is written for the object of the parameters
+        for name, text in (("a", "Holder.Length * 2"), ("b", "<<Holder>>.Length * 2")):
+            self.doc.addUserParameter(self.holder, name, text)
+        self.assertIn(self.holder, self.parameters().OutList)
+        self.holder.Length = 5
+        self.doc.recompute()
+        self.assertTrue(self.parameters().isValid())
+        self.assertAlmostEqual(self.parameters().a.Value, 10.0)
+        self.assertAlmostEqual(self.parameters().b.Value, 10.0)
 
     def test_dialog_resolves_parameter_of_other_object_and_shows_short_name(self):
         self.doc.addUserParameter(self.holder, "myVar", "23 mm")

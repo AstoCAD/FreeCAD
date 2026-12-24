@@ -178,6 +178,7 @@ public:
 
 /// Gives what an expression names from its owner the name of that owner, so that the text of
 /// the expression means the same for another object: `Length` typed in a Pad is `Pad.Length`.
+/// So is `Pad.Length` typed in that Pad.
 class OwnerQualifyVisitor: public ExpressionVisitor
 {
 public:
@@ -193,11 +194,10 @@ public:
             return;
         }
         ObjectIdentifier path = var->getPath();
-        // `Length` and `.Length`; `Other.Length` already says whose property it is.
-        if (path.getOwner() != owner
-            || (path.hasDocumentObjectName() && !path.isLocalProperty())) {
+        if (path.getOwner() != owner || !path.getSubObjectName().empty()) {
             return;
         }
+        // `Other.Length` already says whose property it is.
         const Property* prop = path.getProperty();
         if (!prop || prop->getContainer() != owner) {
             return;
@@ -206,8 +206,11 @@ public:
         // owner, the text would still be `Length`.
         ObjectIdentifier qualified(target);
         qualified.setDocumentObjectName(owner, true);
-        for (const auto& component : path.getComponents()) {
-            qualified << component;
+        int index = 0;
+        path.getPropertyComponent(0, &index);
+        const auto& components = path.getComponents();
+        for (std::size_t i = index; i < components.size(); ++i) {
+            qualified << components[i];
         }
         var->setPath(qualified);
     }
