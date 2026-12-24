@@ -267,6 +267,58 @@ class TestViewProviderAssembly(unittest.TestCase):
         outer.Proxy.redrawJointPlacements(outer)
         self.assertEqual(after, self._markers(outer), "The markers must be at the joint")
 
+    def test_undo_of_deleting_a_joint_shows_both_markers(self):
+        """The placements of the joint may come back before its references. The marker of a
+        reference that was not there yet stayed hidden."""
+        import JointObject
+
+        joints = self.assembly.newObject("Assembly::JointGroup", "Joints")
+        joint = joints.newObject("App::FeaturePython", "Fixed")
+        JointObject.Joint(joint, JointObject.JointTypes.index("Fixed"))
+        JointObject.ViewProviderJoint(joint.ViewObject)
+        refs = [(self.first, ["Face6", "Vertex7"]), (self.second, ["Face5", "Vertex1"])]
+        joint.Proxy.setJointConnectors(joint, refs)
+        self.doc.recompute()
+
+        def shown():
+            proxy = self.doc.getObject("Fixed").ViewObject.Proxy
+            switches = (proxy.switch_JCS1, proxy.switch_JCS2)
+            return [switch.whichChild.getValue() != -1 for switch in switches]
+
+        self.assertEqual(shown(), [True, True])
+        markers = self._markers(joint)
+        self.doc.UndoMode = 1
+        self.doc.openTransaction("Delete")
+        self.doc.removeObject("Fixed")
+        self.doc.commitTransaction()
+        self.doc.undo()
+        self.assertEqual(shown(), [True, True])
+        self.assertEqual(self._markers(self.doc.getObject("Fixed")), markers)
+
+    def test_link_array_of_component_opens_its_panel(self):
+        """The link array commands replace a link component by the array. The panel of the
+        array did not open then, and the transaction stayed open."""
+        import FreeCADGui as Gui
+        import PartGui
+
+        link = self.assembly.newObject("App::Link", "Link")
+        link.LinkedObject = self.doc.addObject("Part::Box", "Source")
+        self.doc.recompute()
+        self.doc.UndoMode = 1
+        view = Gui.activeDocument().activeView()
+        view.setActiveObject("assembly", self.assembly)
+        self.addCleanup(Gui.Selection.clearSelection)
+        Gui.Selection.clearSelection()
+        Gui.Selection.addSelection(self.doc.Name, self.assembly.Name, "Link.")
+        Gui.runCommand("Part_LinkArrayLinear")
+        self.assertIsNone(self.doc.getObject("Link"))
+        opened = Gui.Control.activeDialog()
+        if opened:
+            Gui.Control.closeDialog()
+        self.doc.abortTransaction()
+        self.assertTrue(opened, "The panel of the link array did not open")
+        self.assertIsNotNone(self.doc.getObject("Link"))
+
     def test_only_edited_assembly_shows_solver_messages(self):
         # https://github.com/FreeCAD/FreeCAD/issues/34492
         # An assembly that is no longer edited showed its solver messages again when the

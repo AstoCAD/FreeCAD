@@ -1499,6 +1499,18 @@ def createPart(partName, doc):
     return part, body
 
 
+def _replaceInPath(root, sub, component, names):
+    """The path 'sub' from the object 'root', with the names of the list 'names' in the place of
+    the component, through any number of sub-assemblies. Unchanged without the component."""
+    path = sub.split(".")
+    if root is None or root == component:
+        return sub
+    for i in range(len(path) - 1):
+        if root.getSubObject(".".join(path[: i + 1]) + ".", 1) == component:
+            return ".".join(path[:i] + names + path[i + 1 :])
+    return sub
+
+
 def replaceComponentByLinkArray(component, array):
     """Make a link array take the place of a component of an assembly that is a link.
 
@@ -1506,7 +1518,11 @@ def replaceComponentByLinkArray(component, array):
     the component, so its first element is where the component was. The joints of the
     component, and its grounding, then refer to this first element, the rigid groups of the
     component hold the array instead, and the component is removed. To the user, the
-    component became the first instance of the pattern.
+    component became the first instance of the pattern. The inputs of simulations, the
+    snapshots and the exploded views of the component follow in the same way. So do the joints
+    of the assemblies of this document that hold a path to the component through links to its
+    assembly. An assembly link has copies of the components, made again when it is computed: a
+    joint to the copy of the component gets invalid, as one in another document.
 
     component: an App::Link, a component of the assembly that holds the array.
     array: a Part::LinkArray without linked object yet.
@@ -1520,18 +1536,56 @@ def replaceComponentByLinkArray(component, array):
 
     elements = array.ElementList
     first = (elements[0].Name if elements else "0") + "."
+    names = [array.Name, first[:-1]]
 
-    for obj in component.InList:
-        for prop in ("Reference1", "Reference2"):
+    # Not only the InList of the component: it leaves out hidden links and links by path
+    for obj in component.Document.Objects:
+        for prop in ("Reference1", "Reference2", "Point", "Reference"):
             ref = getattr(obj, prop, None)
-            if ref and len(ref) == 2 and ref[0] == component:
+            if not isinstance(ref, tuple) or len(ref) != 2:
+                continue
+            if ref[0] == component:
                 setattr(obj, prop, (array, [first + sub for sub in ref[1]]))
-        if getattr(obj, "ObjectToGround", None) == component:
-            obj.ObjectToGround = array
-        members = getattr(obj, "ObjectsToRigidGroup", None)
-        if members and component in members:
-            # The array is at the place of the component: the group keeps its relative placement
-            obj.ObjectsToRigidGroup = [array if member == component else member for member in members]
+                continue
+            subs = [_replaceInPath(ref[0], sub, component, names) for sub in ref[1]]
+            if subs != list(ref[1]):
+                setattr(obj, prop, (ref[0], subs))
+        support = getattr(obj, "AttachmentSupport", None)
+        if hasattr(obj, "BodyI") and any(ref[0] == component for ref in support or []):
+            # A load. The attacher does not take the elements of an array: the load keeps its
+            # place on the component, as one that is created on such an element
+            obj.MapMode = "Deactivated"
+            obj.AttachmentSupport = [
+                (array, [first + sub for sub in ref[1]]) if ref[0] == component else ref
+                for ref in support
+            ]
+        for prop in ("ObjectToGround", "BodyI", "BodyJ", "Component", "ComponentI", "ComponentJ"):
+            if getattr(obj, prop, None) == component:
+                setattr(obj, prop, array)
+        # The array is at the place of the component: a rigid group keeps its relative placement
+        # and a snapshot its captured one
+        for prop in (
+            "ObjectsToRigidGroup",
+            "ComponentsI",
+            "ComponentsJ",
+            "Components",
+            *getattr(obj, "ExcludedPairs", []),
+        ):
+            members = getattr(obj, prop, None)
+            if isinstance(members, list) and component in members:
+                setattr(obj, prop, [array if member == component else member for member in members])
+        # The steps of an exploded view hold paths from the assembly. One that moves the
+        # component moves the array.
+        ref = getattr(obj, "References", None)
+        if isinstance(ref, tuple) and len(ref) == 2:
+            subs = []
+            for sub in ref[1]:
+                new = _replaceInPath(ref[0], sub, component, names)
+                if new != sub and new.endswith("." + first):
+                    new = new[: -len(first)]
+                subs.append(new)
+            if subs != list(ref[1]):
+                obj.References = (ref[0], subs)
 
     component.Document.removeObject(component.Name)
 

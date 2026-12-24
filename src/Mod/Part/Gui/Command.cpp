@@ -2588,6 +2588,12 @@ void activateLinkArrayCommand(
         objectType,
         objectName
     );
+    // Not after the replacement of a component: the active object is then an element of the array
+    App::DocumentObject* array = App::GetApplication().getActiveDocument()->getActiveObject();
+    if (!array) {
+        command.abortCommand();
+        return;
+    }
     App::DocumentObject* component = getAssemblyComponentToReplace(source);
     if (source && !component) {
         Gui::Command::_doCommand(
@@ -2614,12 +2620,6 @@ void activateLinkArrayCommand(
             "import UtilsAssembly\nUtilsAssembly.replaceComponentByLinkArray(%s, obj)",
             componentCmd.c_str()
         );
-    }
-
-    App::DocumentObject* array = App::GetApplication().getActiveDocument()->getActiveObject();
-    if (!array) {
-        command.abortCommand();
-        return;
     }
 
     if (source && array->getDocument()->recomputeFeature(array)) {
