@@ -130,6 +130,27 @@ class TestCommandInsertLink(AssemblyTestBase):
             self.assertAlmostEqual(task.totalTranslation.Length, 0, places=9)
             self.assertEqual(item.text(0), source.Label)
 
+    def test_undo_removes_the_copy_in_a_link_to_the_assembly(self):
+        """The assembly link got its copy of the component after the undo step was closed"""
+        parent = self.doc.addObject("Assembly::AssemblyObject", "Parent")
+        link = parent.newObject("Assembly::AssemblyLink", "Instance")
+        link.LinkedObject = self.assembly
+        self.doc.recompute()
+        before = list(link.Group)
+        self.doc.UndoMode = 1
+        with self._live_insertion_task() as (task, source):
+            self._insert_occurrence(task, source)
+            self.assertTrue(task.accept())
+            after = [obj.Name for obj in link.Group]
+            self.assertEqual(len(after), len(before) + 1)
+            for _ in range(2):
+                self.doc.undo()
+                self.assertEqual(link.Group, before)
+                self.doc.redo()
+                self.assertEqual([obj.Name for obj in link.Group], after)
+            self.doc.recompute()
+            self.assertEqual([obj.Name for obj in link.Group], after)
+
     def test_delete_occurrences_while_source_is_filtered_out(self):
         with self._live_insertion_task() as (task, source):
             first = self._insert_occurrence(task, source)
@@ -165,10 +186,12 @@ class TestCommandInsertLink(AssemblyTestBase):
         self, count=1, rigid=None, displaced=False, final_placement=None
     ):
         replay_doc = None
+        # A turned component: the placement of a rigid link was computed from it, and lost
+        box_placement = App.Placement(App.Vector(12, -34, 5), App.Rotation(App.Vector(1, 2, 3), 40))
         with self._live_insertion_task() as (task, source):
             if rigid is not None:
                 source = self.doc.addObject("Assembly::AssemblyObject", "SubassemblySource")
-                source.newObject("Part::Box", "SubassemblyBox")
+                source.newObject("Part::Box", "SubassemblyBox").Placement = box_placement
                 self.doc.recompute()
                 task.buildPartList()
                 task.form.CheckBox_RigidSubAsm.setChecked(rigid)
@@ -221,7 +244,8 @@ class TestCommandInsertLink(AssemblyTestBase):
                     replay_doc.addObject("Part::Box", source.Name)
                 else:
                     replay_source = replay_doc.addObject("Assembly::AssemblyObject", source.Name)
-                    replay_source.newObject("Part::Box", "SubassemblyBox")
+                    replay_box = replay_source.newObject("Part::Box", "SubassemblyBox")
+                    replay_box.Placement = box_placement
                 replay_doc.recompute()
                 namespace = {"App": App, "UtilsAssembly": CommandInsertLink.UtilsAssembly}
                 with patch.object(
@@ -252,6 +276,34 @@ class TestCommandInsertLink(AssemblyTestBase):
                 if replay_doc is not None:
                     App.closeDocument(replay_doc.Name)
                 App.setActiveDocument(self.doc.Name)
+
+    def _check_rigid_subassembly_position(self, mirrored):
+        with self._live_insertion_task() as (task, _source):
+            source = self.doc.addObject("Assembly::AssemblyObject", "SubassemblySource")
+            box = source.newObject("Part::Box", "SubassemblyBox")
+            box.Placement = App.Placement(
+                App.Vector(12, -34, 5), App.Rotation(App.Vector(1, 2, 3), 40)
+            )
+            self.doc.recompute()
+            task.buildPartList()
+            task.form.CheckBox_RigidSubAsm.setChecked(True)
+            task.form.CheckBox_Mirror.setChecked(mirrored)
+            self._insert_occurrence(task, source)
+            # The next occurrence is beside the one before
+            insertion = self._insert_occurrence(task, source)
+            link = insertion["addedObject"]
+            self.assertTrue(link.Rigid)
+            self.assertEqual(link.Scale, -1 if mirrored else 1)
+            self.assertGreater(insertion["translation"].Length, 1)
+            self.assertTrue(
+                link.Placement.isSame(insertion["placementBeforeRigid"], 1e-9), link.Placement
+            )
+
+    def test_rigid_subassembly_keeps_its_position(self):
+        self._check_rigid_subassembly_position(False)
+
+    def test_mirrored_rigid_subassembly_keeps_its_position(self):
+        self._check_rigid_subassembly_position(True)
 
     def test_macro_preserves_single_occurrence_placement(self):
         self._check_macro_occurrence_state()

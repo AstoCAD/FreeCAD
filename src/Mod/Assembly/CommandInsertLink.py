@@ -204,8 +204,8 @@ class TaskAssemblyInsertLink(QtCore.QObject):
                 f"{placement.Base.y!r}, {placement.Base.z!r}), "
                 f"App.Rotation(*{placement.Rotation.Q!r}))\n"
             )
-            if isAssemblyLink:
-                commands += f"item.Rigid = {object.Rigid!r}\n"
+            if isAssemblyLink and not object.Rigid:
+                commands += "item.Rigid = False\n"
 
         # Ground the first item if that happened
         if self.groundedObj:
@@ -215,6 +215,8 @@ class TaskAssemblyInsertLink(QtCore.QObject):
             )
 
         Gui.doCommandSkip(commands[:-1])  # Get rid of last \n
+        # The links to this assembly get a copy of the new components: part of the same undo step
+        App.ActiveDocument.recompute()
         Gui.ActiveDocument.commitCommand()
         return True
 
@@ -512,7 +514,10 @@ class TaskAssemblyInsertLink(QtCore.QObject):
         # AssemblyLink::onChanged to handle positioning correctly.
         if selectedPart.isDerivedFrom("Assembly::AssemblyObject"):
             insertionDict["placementBeforeRigid"] = App.Placement(addedObject.Placement)
-            addedObject.Rigid = self.form.CheckBox_RigidSubAsm.isChecked()
+            # A new link is rigid. Setting that again would compute its placement from its
+            # first component, and lose the position it was just given.
+            if not self.form.CheckBox_RigidSubAsm.isChecked():
+                addedObject.Rigid = False
 
         # highlight the link
         Gui.Selection.clearSelection()

@@ -174,7 +174,8 @@ void AssemblyLink::onChanged(const App::Property* prop)
             }
         }
 
-        if (Rigid.getValue()) {
+        // A flexible link has a joint group. A link that was rigid already keeps its placement.
+        if (Rigid.getValue() && getJointGroup(this)) {
             // movePlc needs to be computed before updateContents.
             App::DocumentObject* firstLink = nullptr;
             for (auto* obj : Group.getValues()) {
@@ -202,7 +203,11 @@ void AssemblyLink::onChanged(const App::Property* prop)
                     );
 
                     if (propSource && propLink) {
-                        movePlc = propLink->getValue() * propSource->getValue().inverse();
+                        // A scaled link has its components at scaled positions,
+                        // see synchronizeComponents()
+                        Base::Placement sourcePlc = propSource->getValue();
+                        sourcePlc.setPosition(sourcePlc.getPosition() * Scale.getValue());
+                        movePlc = propLink->getValue() * sourcePlc.inverse();
                     }
                 }
             }
