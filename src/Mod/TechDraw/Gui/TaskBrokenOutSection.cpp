@@ -27,6 +27,7 @@
 #include <vector>
 
 #include <App/Document.h>
+#include <App/DocumentObserver.h>
 #include <Gui/BitmapFactory.h>
 #include <Gui/Control.h>
 #include <Gui/InputHint.h>
@@ -148,7 +149,7 @@ public:
 
     void initializeFromFeature()
     {
-        if (!m_section || !m_base || !viewPage || !viewPage->getScene()) {
+        if (!m_section.get() || !m_base || !viewPage || !viewPage->getScene()) {
             return;
         }
         for (QGraphicsItem* item : viewPage->getScene()->items()) {
@@ -541,14 +542,14 @@ private:
 
     void completeOutline()
     {
-        if (m_section && m_editingExisting) {
+        if (m_section.get() && m_editingExisting) {
             m_section->Outline.setValues(modelPoints());
             m_section->Depth.setValue(m_task->depth());
         }
         else {
             m_section = m_base->addBrokenOutSection(modelPoints(), m_task->depth());
         }
-        if (!m_section) {
+        if (!m_section.get()) {
             return;
         }
         m_mode = Mode::Adjust;
@@ -561,7 +562,7 @@ private:
 
     void updateObject()
     {
-        if (!m_section) {
+        if (!m_section.get()) {
             return;
         }
         m_section->Outline.setValues(modelPoints());
@@ -571,7 +572,7 @@ private:
     void updateDepth(double depth)
     {
         dropDeletedBase();
-        if (!m_section) {
+        if (!m_section.get()) {
             return;
         }
         m_section->Depth.setValue(depth);
@@ -602,7 +603,7 @@ private:
     void resetOutline()
     {
         dropDeletedBase();
-        if (m_section && m_editingExisting) {
+        if (m_section.get() && m_editingExisting) {
             m_section->Outline.setValues(std::vector<Base::Vector3d>{});
             m_points.clear();
             m_selectedIndex = -1;
@@ -615,7 +616,7 @@ private:
             updateHint();
             return;
         }
-        if (m_section && m_section->getDocument()) {
+        if (m_section.get()) {
             App::Document* document = m_section->getDocument();
             document->removeObject(m_section->getNameInDocument());
         }
@@ -646,7 +647,8 @@ private:
     // a QGIView is a QObject: the pointer is cleared when the scene deletes the item
     QPointer<QGIViewPart> m_baseItem;
     DrawViewPart* m_base{nullptr};
-    DrawViewBrokenOutSection* m_section{nullptr};
+    // the section can be deleted while the task is open (it allows document changes)
+    App::WeakPtrT<DrawViewBrokenOutSection> m_section;
     QGraphicsPathItem* m_outline{nullptr};
     std::vector<BrokenOutPointHandle*> m_handles;
     std::vector<QPointF> m_points;
