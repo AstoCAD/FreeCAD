@@ -1529,7 +1529,12 @@ def replace_use_with_reference(file_path):
         for _event, (prefix, uri) in parser:
             if uri:  # empty for xmlns=""
                 ns_prefix = "" if prefix == "svg" else prefix
-                ET.register_namespace(ns_prefix, uri)
+                try:
+                    ET.register_namespace(ns_prefix, uri)
+                except ValueError:
+                    # ElementTree keeps "ns0", "ns1"... for itself and picks a
+                    # prefix when it writes the tree. It also writes such files.
+                    pass
                 uris.add(uri)
         if svg_uri in uris:
             # The tags are recognized without prefix, also if a nested element

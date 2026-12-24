@@ -112,6 +112,27 @@ class DraftSVG(test_base.DraftTestCaseDoc):
 class DraftSVGImportRegression(test_base.DraftTestCaseDoc):
     """Regression tests for SVG import edge cases."""
 
+    def test_read_svg_generated_prefixes(self):
+        """The prefixes ElementTree generates (ns0, ns1...) must not stop the import."""
+        svg = (
+            '<ns0:svg xmlns:ns0="http://www.w3.org/2000/svg" '
+            'xmlns:ns1="http://www.w3.org/1999/xlink" '
+            'width="100mm" height="100mm" viewBox="0 0 100 100">'
+            '<ns0:rect id="r" width="10" height="20"/>'
+            '<ns0:use ns1:href="#r" x="30"/></ns0:svg>\n'
+        )
+        with tempfile.TemporaryDirectory() as temp_dir:
+            in_file = os.path.join(temp_dir, "generated_prefixes.svg")
+            with open(in_file, "w", encoding="utf-8") as svg_file:
+                svg_file.write(svg)
+            importSVG.insert(in_file, self.doc.Name)
+        boxes = [o.Shape.BoundBox for o in self.doc.Objects if hasattr(o, "Shape")]
+        self.assertEqual(len(boxes), 2)
+        for box, x_min in zip(sorted(boxes, key=lambda b: b.XMin), (0.0, 30.0)):
+            self.assertAlmostEqual(box.XMin, x_min, places=3)
+            self.assertAlmostEqual(box.XLength, 10.0, places=3)
+            self.assertAlmostEqual(box.YLength, 20.0, places=3)
+
     def test_read_svg_recursive_use(self):
         """Recursive use tags and use tags pointing to defs must not hang the import."""
         body = (
