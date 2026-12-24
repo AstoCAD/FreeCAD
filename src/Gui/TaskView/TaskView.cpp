@@ -817,6 +817,7 @@ void TaskView::setShowTaskWatcher(bool show)
     showTaskWatcher = show;
     if (show) {
         addTaskWatcher(currentIndex());
+        updateWatcher();
     }
     else {
         clearTaskWatcher();
@@ -912,7 +913,9 @@ void TaskView::clearTaskWatcher()
 
 void TaskView::addTaskWatcher(TaskIndex index)
 {
-    if (!isIndexValid(index)) {
+    // A layout shows widgets that have never been hidden, and updateWatcher() does not
+    // hide the ones without a match while the watchers are switched off.
+    if (!showTaskWatcher || !isIndexValid(index)) {
         return;
     }
 

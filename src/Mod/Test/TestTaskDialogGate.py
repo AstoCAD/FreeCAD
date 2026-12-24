@@ -2,17 +2,17 @@
 # SPDX-FileCopyrightText: 2026 FreeCAD contributors
 # SPDX-FileNotice: Part of the FreeCAD project.
 
-"""GUI regression tests for selection gates of task dialogs.
+"""GUI regression tests for selection gates of task dialogs and for task watchers.
 
 To run tests:
-    FreeCAD -t TestTaskDialogGate.TestTaskDialogGate
+    FreeCAD -t TestTaskDialogGate
 """
 
 import unittest
 
 import FreeCAD
 import FreeCADGui
-from PySide6 import QtWidgets
+from PySide6 import QtCore, QtWidgets
 
 
 class RejectAllGate:
@@ -57,3 +57,69 @@ class TestTaskDialogGate(unittest.TestCase):
         FreeCADGui.ActiveDocument = FreeCADGui.getDocument(self.doc.Name)
 
         self.assertFalse(self.is_box_selectable())
+
+
+class LabelWatcher:
+    def __init__(self, show):
+        self.title = "Watcher"
+        self.label = QtWidgets.QLabel("Watcher")
+        self.widgets = [self.label]
+        self.show = show
+
+    def shouldShow(self):
+        return self.show
+
+
+class TestTaskWatcherPreference(unittest.TestCase):
+    """Watchers follow the preference 'Suggest actions in the task view' (#33878)."""
+
+    def setUp(self):
+        self.parameters = FreeCAD.ParamGet("User parameter:BaseApp/Preferences/General")
+        self.had_parameter = "ShowTaskWatcher" in self.parameters.GetBools()
+        self.show_watcher = self.parameters.GetBool("ShowTaskWatcher", True)
+        self.view = next(
+            widget
+            for widget in FreeCADGui.getMainWindow().findChildren(QtWidgets.QStackedWidget)
+            if widget.inherits("Gui::TaskView::TaskView")
+        )
+        self.matching = LabelWatcher(True)
+        self.other = LabelWatcher(False)
+        self.doc = None
+
+    def tearDown(self):
+        FreeCADGui.Control.clearTaskWatcher()
+        if self.doc:
+            FreeCAD.closeDocument(self.doc.Name)
+        self.parameters.SetBool("ShowTaskWatcher", self.show_watcher)
+        if not self.had_parameter:
+            self.parameters.RemBool("ShowTaskWatcher")
+
+    def open_document_with_watchers(self):
+        FreeCADGui.Control.addTaskWatcher([self.matching, self.other])
+        self.doc = FreeCAD.newDocument("TestTaskWatcher")
+        # The watchers are added to the panel of a new document after 100 ms
+        loop = QtCore.QEventLoop()
+        QtCore.QTimer.singleShot(300, loop.quit)
+        loop.exec()
+
+    def shown(self):
+        return [w.label.isVisibleTo(self.view) for w in (self.matching, self.other)]
+
+    def test_only_matching_watcher_is_shown(self):
+        self.parameters.SetBool("ShowTaskWatcher", True)
+        self.open_document_with_watchers()
+
+        self.assertEqual(self.shown(), [True, False])
+
+    def test_no_watcher_is_shown_when_switched_off(self):
+        self.parameters.SetBool("ShowTaskWatcher", False)
+        self.open_document_with_watchers()
+
+        self.assertEqual(self.shown(), [False, False])
+
+    def test_switching_on_shows_only_matching_watcher(self):
+        self.parameters.SetBool("ShowTaskWatcher", False)
+        self.open_document_with_watchers()
+        self.parameters.SetBool("ShowTaskWatcher", True)
+
+        self.assertEqual(self.shown(), [True, False])
