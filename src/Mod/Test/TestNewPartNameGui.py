@@ -7,7 +7,10 @@ name with an apostrophe raised a SyntaxError and no part was created.
 To run: FreeCAD -t TestNewPartNameGui
 """
 
+import os
+import tempfile
 import unittest
+import warnings
 
 import FreeCAD as App
 
@@ -62,3 +65,17 @@ class TestNewPartNameGui(unittest.TestCase):
         name = "Bob's \"best\" part"
         parts = self.createPart(name)
         self.assertEqual([p.Label for p in parts], [name])
+
+    def testSaveFile(self):
+        """The file is saved, without a warning about a call that will be removed"""
+        with tempfile.TemporaryDirectory() as folder:
+            # A document that has a file: no dialog asks for its name
+            self.doc.saveAs(os.path.join(folder, "part.FCStd"))
+            self.group.SetBool("NewObjectAddInNewFile", True)
+            self.group.SetBool("NewObjectSaveFile", True)
+            with warnings.catch_warnings(record=True) as raised:
+                warnings.simplefilter("always")
+                parts = self.createPart("Saved")
+            self.assertEqual(len(parts), 1)
+            self.assertFalse(Gui.getDocument(self.doc.Name).Modified)
+            self.assertEqual([str(w.message) for w in raised], [])

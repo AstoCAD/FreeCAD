@@ -139,11 +139,12 @@ bool TaskBoxNewObject::accept()
         }
     }
 
-    if (ui->addInNewFile->isChecked() && ui->saveFile->isChecked()) {
-        Command::doCommand(Command::Gui, "Gui.SendMsgToActiveView(\"Save\")");
-    }
-
+    // Before saving, which may ask for the name of the file
     guiDoc->commitCommand();
+
+    if (ui->addInNewFile->isChecked() && ui->saveFile->isChecked()) {
+        Command::doCommand(Command::Gui, "Gui.activeView().sendMessage('Save')");
+    }
 
     return true;
 }
