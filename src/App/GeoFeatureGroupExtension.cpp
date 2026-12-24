@@ -154,6 +154,15 @@ std::vector<DocumentObject*> GeoFeatureGroupExtension::getObjectsToAdd(DocumentO
     // so transfer this and remove from the old group. if not a group then get CSRelevantLinks
     if (!object->hasExtension(GeoFeatureGroupExtension::getExtensionClassTypeId())) {
         links = getCSRelevantLinks(object);
+
+        // An object that is already somewhere below this group, in a nested group like a Body,
+        // stays there. Only what lives in the same group as the added object moves along with it.
+        const auto* current = getGroupOfObject(object);
+        std::erase_if(links, [this, current](const DocumentObject* link) {
+            const auto* group = getGroupOfObject(link);
+            return group && group != current && group != getExtendedObject()
+                && hasObject(group, true);
+        });
     }
     links.push_back(object);
 

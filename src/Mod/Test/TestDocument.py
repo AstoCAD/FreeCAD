@@ -3722,6 +3722,31 @@ class DocumentGroupCases(unittest.TestCase):
         self.assertEqual(sorted(o.Name for o in P.Group), ["Base", "User1", "User2"])
         self.Doc.recompute()
 
+    def testAddObjectKeepsLinkedObjectInNestedPart(self):
+        # Adding an object to a Part took the object it links to out of a nested group:
+        # a mirrored feature of a Body left its Body (#26099)
+        Outer = self.Doc.addObject("App::Part", "Outer")
+        Middle = self.Doc.addObject("App::Part", "Middle")
+        Inner = self.Doc.addObject("App::Part", "Inner")
+        Outer.addObject(Middle)
+        Middle.addObject(Inner)
+        base = self.Doc.addObject("App::FeatureTest", "Base")
+        user = self.Doc.addObject("App::FeatureTest", "User")
+        Inner.addObject(base)
+        user.Link = base
+        self.assertEqual(Outer.addObject(user), [user])
+        self.assertEqual([o.Name for o in Inner.Group], ["Base"])
+        self.assertEqual([o.Name for o in Outer.Group], ["Middle", "User"])
+
+        # objects of one group still move together, also to the Part around that group
+        user2 = self.Doc.addObject("App::FeatureTest", "User2")
+        user.Link = None
+        Inner.addObject(user2)
+        user2.Link = base
+        Outer.addObject(user2)
+        self.assertEqual(Inner.Group, [])
+        self.assertEqual(sorted(o.Name for o in Outer.Group), ["Base", "Middle", "User", "User2"])
+
     def testAddObjectsRefusedKeepsOriginLinks(self):
         # App::Part relinked the origin features an object links to before the object
         # was refused as cyclic, so it stayed in its Part but linked the other Part's origin
