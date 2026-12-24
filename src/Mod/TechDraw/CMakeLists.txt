@@ -272,6 +272,7 @@ SET(TDTest_SRCS
     TDTest/TestDimensionLabelSnapGui.py
     TDTest/DrawTaskUndoGuiTest.py
     TDTest/DrawProjGroupTaskCancelGuiTest.py
+    TDTest/DrawPageSketchGuiTest.py
     TDTest/DrawSectionTabOrderGuiTest.py
     TDTest/DrawSectionPageClosedGuiTest.py
     TDTest/DrawSectionResetCancelGuiTest.py

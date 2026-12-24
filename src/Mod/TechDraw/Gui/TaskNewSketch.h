@@ -27,7 +27,9 @@
 #include <QWidget>
 #include <vector>
 
+#include <App/DocumentObserver.h>
 #include <Gui/TaskView/TaskDialog.h>
+#include <Mod/TechDraw/App/DrawPage.h>
 #include <Mod/TechDraw/TechDrawGlobal.h>
 
 class QTreeWidget;
@@ -40,7 +42,6 @@ class DocumentObject;
 
 namespace TechDraw
 {
-class DrawPage;
 class DrawView;
 }
 
@@ -59,7 +60,8 @@ private:
     void addViewChildren(TechDraw::DrawView* owner, QTreeWidgetItem* parent);
     TechDraw::DrawView* selectedOwner() const;
 
-    TechDraw::DrawPage* m_page;
+    // the page can be deleted while the task is open
+    App::WeakPtrT<TechDraw::DrawPage> m_page;
     QTreeWidget* m_ownerTree;
     std::vector<TechDraw::DrawView*> m_views;
 };

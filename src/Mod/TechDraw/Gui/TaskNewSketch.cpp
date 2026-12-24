@@ -70,11 +70,11 @@ TaskNewSketch::TaskNewSketch(TechDraw::DrawPage* page, QWidget* parent)
     m_ownerTree->setSelectionMode(QAbstractItemView::SingleSelection);
     layout->addWidget(m_ownerTree);
 
-    if (!m_page) {
+    if (!page) {
         return;
     }
 
-    auto* pageItem = new QTreeWidgetItem(m_ownerTree, {objectLabel(m_page)});
+    auto* pageItem = new QTreeWidgetItem(m_ownerTree, {objectLabel(page)});
     pageItem->setData(0, Qt::UserRole, QString());
     pageItem->setIcon(0, QIcon(Gui::BitmapFactory().pixmap("actions/TechDraw_PageDefault")));
     pageItem->setExpanded(true);
@@ -119,7 +119,7 @@ TechDraw::DrawView* TaskNewSketch::selectedOwner() const
         return nullptr;
     }
     const QByteArray objectName = item->data(0, Qt::UserRole).toString().toUtf8();
-    if (objectName.isEmpty() || !m_page || !m_page->getDocument()) {
+    if (objectName.isEmpty() || !m_page.get() || !m_page->getDocument()) {
         return nullptr;
     }
     return freecad_cast<TechDraw::DrawView*>(
@@ -129,7 +129,7 @@ TechDraw::DrawView* TaskNewSketch::selectedOwner() const
 
 bool TaskNewSketch::createSketch()
 {
-    if (!m_page || !m_page->isAttachedToDocument()) {
+    if (!m_page.get() || !m_page->isAttachedToDocument()) {
         return false;
     }
 
@@ -163,7 +163,7 @@ bool TaskNewSketch::createSketch()
     }
 
     auto* pageProvider = freecad_cast<ViewProviderPage*>(
-        Gui::Application::Instance->getViewProvider(m_page)
+        Gui::Application::Instance->getViewProvider(m_page.get())
     );
     if (!pageProvider) {
         return true;

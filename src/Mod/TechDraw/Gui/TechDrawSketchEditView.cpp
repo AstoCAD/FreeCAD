@@ -252,6 +252,9 @@ bool TechDrawSketchEditView::startSketchEdit()
             if (viewProvider.getObject() != m_sketch) {
                 return;
             }
+            // Now, as Sketcher does for other sketches: when the document is closing, this view
+            // is gone before the queued call.
+            restoreWorkbench();
             const QPointer<TechDrawSketchEditView> guardedThis(this);
             QMetaObject::invokeMethod(this, [guardedThis]() {
                 if (guardedThis) {
