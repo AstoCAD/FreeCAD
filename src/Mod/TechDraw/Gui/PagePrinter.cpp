@@ -98,10 +98,12 @@ PaperAttributes PagePrinter::getPaperAttributes(TechDraw::DrawPage* dPage)
     }
     double width = A4Widthmm;
     double height = A4Heightmm;
+    auto orientation = QPageLayout::Orientation::Portrait;
     auto pageTemplate(dynamic_cast<TechDraw::DrawTemplate*>(dPage->Template.getValue()));
     if (pageTemplate) {
         width = pageTemplate->Width.getValue();
         height = pageTemplate->Height.getValue();
+        orientation = static_cast<QPageLayout::Orientation>(dPage->getOrientation());
     }
     // Qt's page size determination assumes Portrait orientation. To get the right paper size
     // we need to ask in the proper form.
@@ -109,7 +111,6 @@ PaperAttributes PagePrinter::getPaperAttributes(TechDraw::DrawPage* dPage)
         QPageSize::id(QSizeF(std::min(width, height), std::max(width, height)),
                       QPageSize::Millimeter, QPageSize::FuzzyOrientationMatch);
 
-    auto orientation = static_cast<QPageLayout::Orientation>(dPage->getOrientation());
     if (paperSizeId == QPageSize::Ledger) {
         // Ledger size paper orientation is reversed inside Qt
         orientation = (QPageLayout::Orientation)(1 - orientation);
@@ -431,8 +432,8 @@ void PagePrinter::printPdf(const std::vector<ViewProviderPage*>& vpPages, const 
 
     // set up the page layout by modifying the default
     QPageLayout pageLayout = pdfWriter.pageLayout();
-    double width = firstPage->getPageWidth();
-    double height = firstPage->getPageHeight();
+    double width{0};
+    double height{0};
     makePageLayout(firstPage, pageLayout, width, height);
     pdfWriter.setPageLayout(pageLayout);
 

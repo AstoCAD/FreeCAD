@@ -89,6 +89,7 @@
 #include "QGIWeldSymbol.h"
 #include "QGSPage.h"
 #include "MDIViewPage.h"
+#include "PagePrinter.h"
 #include "Rez.h"
 #include "ScreenScalable.h"
 #include "ViewProviderDrawingView.h"
@@ -269,8 +270,17 @@ void QGSPage::attachTemplate(TechDraw::DrawTemplate* obj)
 void QGSPage::updateTemplate(bool forceUpdate)
 {
     App::DocumentObject* templObj = m_vpPage->getDrawPage()->Template.getValue();
-    // TODO: what if template has been deleted? templObj will be NULL. segfault?
     if (!templObj) {
+        // its item refers to the template, which may have been deleted
+        removeTemplate();
+        return;
+    }
+
+    if (!getTemplate() && m_vpPage->getMDIViewPage()) {
+        // an open page got its template back, for example by an undo
+        if (auto* newTemplate = freecad_cast<TechDraw::DrawTemplate*>(templObj)) {
+            attachTemplate(newTemplate);
+        }
         return;
     }
 
@@ -1263,8 +1273,9 @@ void QGSPage::saveSvg(QString filename)
     svgGen.setResolution(Rez::guiX(25.4));
 
     // Set size in pixels, which Qt recomputes using DPI to mm.
-    int pixelWidth = Rez::guiX(page->getPageWidth());
-    int pixelHeight = Rez::guiX(page->getPageHeight());
+    const PaperAttributes paper = PagePrinter::getPaperAttributes(page);
+    int pixelWidth = Rez::guiX(paper.pageWidth());
+    int pixelHeight = Rez::guiX(paper.pageHeight());
     svgGen.setSize(QSize(pixelWidth, pixelHeight));
 
     //"By default this property is set to QSize(-1, -1), which indicates that the generator should not output
@@ -1291,8 +1302,8 @@ void QGSPage::saveSvg(QString filename)
 
     refreshViews();
 
-    double width = Rez::guiX(page->getPageWidth());
-    double height = Rez::guiX(page->getPageHeight());
+    double width = Rez::guiX(paper.pageWidth());
+    double height = Rez::guiX(paper.pageHeight());
     QRectF sourceRect(0.0, -height, width, height);
     QRectF targetRect(0.0, 0.0, width, height);
 

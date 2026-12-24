@@ -24,6 +24,7 @@
  ***************************************************************************/
 
 # include <algorithm>
+# include <cmath>
 
 # include <QAction>
 # include <QList>
@@ -61,6 +62,7 @@
 
 #include "ViewProviderPage.h"
 #include "MDIViewPage.h"
+#include "PagePrinter.h"
 #include "PreferencesGui.h"
 #include "QGITemplate.h"
 #include "QGSPage.h"
@@ -524,6 +526,9 @@ void ViewProviderPage::setTemplateMarkers(bool state) const
 {
     App::DocumentObject* templateFeat = nullptr;
     templateFeat = getDrawPage()->Template.getValue();
+    if (!templateFeat) {
+        return;
+    }
     Gui::Document* guiDoc = Gui::Application::Instance->getDocument(templateFeat->getDocument());
     Gui::ViewProvider* vp = guiDoc->getViewProvider(templateFeat);
     auto* vpt = freecad_cast<ViewProviderTemplate*>(vp);
@@ -601,19 +606,10 @@ void ViewProviderPage::setGrid()
     if (!dPage) {
         return;
     }
-    constexpr int A4LandscapeWide{298};
-    constexpr int A4LandscapeHigh{215};
-
-    int pageWidth{A4LandscapeWide};
-    int pageHeight{A4LandscapeHigh};
-    //
+    const PaperAttributes paper = PagePrinter::getPaperAttributes(dPage);
+    const int pageWidth = std::max(1, static_cast<int>(std::floor(paper.pageWidth())));
+    const int pageHeight = std::max(1, static_cast<int>(std::floor(paper.pageHeight())));
     double gridStep = GridSpacing.getValue() > 0 ? GridSpacing.getValue() : 10.0;
-    if (dPage) {
-        pageWidth = floor(dPage->getPageWidth()); // combining these 2 lines
-        pageWidth = std::max(1, pageWidth);       // causes 'no matching function' error
-        pageHeight = floor(dPage->getPageHeight());   // and again
-        pageHeight = std::max(1, pageHeight);
-    }
     QGVPage* widget = getQGVPage();
     if (widget) {
         if (ShowGrid.getValue()) {

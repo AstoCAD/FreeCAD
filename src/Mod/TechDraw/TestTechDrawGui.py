@@ -62,7 +62,10 @@ from TDTest.DrawArchViewDocumentTest import DrawArchViewDocumentTest  # noqa: F4
 from TDTest.DrawViewLineCapGuiTest import DrawViewLineCapGuiTest  # noqa: F401
 from TDTest.DrawImportFilenameTest import DrawImportFilenameTest  # noqa: F401
 from TDTest.DrawPagePdfFilenameTest import DrawPagePdfFilenameTest  # noqa: F401
-from TDTest.DrawPageUnshownExportTest import DrawPageUnshownExportTest  # noqa: F401
+from TDTest.DrawPageUnshownExportTest import (  # noqa: F401
+    DrawPageUnshownExportTest,
+    DrawPageWithoutTemplateTest,
+)
 from TDTest.DrawPagesPdfExportTest import DrawPagesPdfExportTest  # noqa: F401
 from TDTest.HatchFaceLastUsedGuiTest import HatchFaceLastUsedGuiTest  # noqa: F401
 from TDTest.CascadeSpacingPreferenceGuiTest import CascadeSpacingPreferenceGuiTest  # noqa: F401

@@ -811,10 +811,11 @@ QString MDIViewPage::defaultFileName()
     std::string docLabel{doc->Label.getValue()};
     std::string pageLabel{getPage()->Label.getValue()};
     auto pageTemplate = dynamic_cast<TechDraw::DrawTemplate*>(getPage()->Template.getValue());
-    auto textMap = pageTemplate->EditableTexts.getValues();
-    auto drawingNumber = textMap["drawing_number"];
-    auto revision = textMap["revision_index"];
-    auto defaultName = docLabel + separator + pageLabel + separator + drawingNumber + separator + revision;
+    auto defaultName = docLabel + separator + pageLabel;
+    if (pageTemplate) {
+        auto textMap = pageTemplate->EditableTexts.getValues();
+        defaultName += separator + textMap["drawing_number"] + separator + textMap["revision_index"];
+    }
 
     return QString::fromStdString(defaultName);
 }

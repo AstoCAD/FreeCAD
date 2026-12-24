@@ -58,6 +58,7 @@
 #include "QGIView.h"
 #include "ViewPlacement.h"
 #include "MDIViewPage.h"
+#include "PagePrinter.h"
 #include "PreferencesGui.h"
 #include "QGCustomClip.h"
 #include "QGCustomImage.h"
@@ -502,9 +503,10 @@ void QGIView::snapSectionView(const TechDraw::DrawViewSection* sectionView,
         const QRectF bounds = mapRectToScene(boundingRect()).translated(
             origin - mapToScene(QPointF()));
         const double gap = Rez::guiX(5.0);
-        const QRectF paper(0.0, -Rez::guiX(page->getPageHeight()),
-                           Rez::guiX(page->getPageWidth()),
-                           Rez::guiX(page->getPageHeight()));
+        const PaperAttributes size = PagePrinter::getPaperAttributes(page);
+        const QRectF paper(0.0, -Rez::guiX(size.pageHeight()),
+                           Rez::guiX(size.pageWidth()),
+                           Rez::guiX(size.pageHeight()));
         std::vector<QRectF> obstacles;
         for (auto* view : pageScene->getViews()) {
             if (view != this && view->isVisible()

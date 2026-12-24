@@ -9,6 +9,7 @@ import FreeCAD as App
 import FreeCADGui as Gui
 import TechDraw  # noqa: F401
 import TechDrawGui
+from PySide import QtCore, QtWidgets
 
 from .TechDrawTestUtilities import createPageWithSVGTemplate
 
@@ -64,3 +65,68 @@ class DrawPageUnshownExportTest(unittest.TestCase):
         self.assertGreater(shownSize, 0)
         # without the template, the export is only a small fraction of the full drawing
         self.assertGreater(unshownSize, 0.8 * shownSize, (unshownSize, shownSize))
+
+
+class DrawPageWithoutTemplateTest(DrawPageUnshownExportTest):
+    """A page whose template was deleted can still be opened and exported."""
+
+    def setUp(self):
+        super().setUp()
+        self.page.Template = None
+        self.doc.removeObject("Template")
+        self.doc.recompute()
+
+    def testSvgOfUnshownPageIncludesTemplate(self):
+        path = self.root / "page.svg"
+        TechDrawGui.exportPageAsSvg(self.page, path.as_posix())
+        self.assertIn("<path", path.read_text(encoding="utf-8"))
+
+    def testTemplateDeletedFromOpenPage(self):
+        """The open page kept drawing the deleted template, and its SVG export crashed."""
+        template = self.doc.addObject("TechDraw::DrawSVGTemplate", "Template")
+        template.Template = Path(__file__).with_name("TestTemplate.svg").as_posix()
+        self.page.Template = template
+        self.doc.recompute()
+        self.page.ViewObject.show()
+        Gui.updateGui()
+        name = Path(template.PageResult).name
+
+        def export():
+            path = self.root / "open.svg"
+            TechDrawGui.exportPageAsSvg(self.page, path.as_posix())
+            return path.read_text(encoding="utf-8")
+
+        self.assertIn(name, export())
+        self.doc.UndoMode = 1
+        self.doc.openTransaction("Delete the template")
+        self.doc.removeObject(template.Name)
+        self.doc.commitTransaction()
+        self.assertNotIn(name, export())
+        self.doc.undo()
+        self.assertIn(name, export())
+        self.doc.redo()
+        self.assertNotIn(name, export())
+
+    def testFileNameProposedByExportCommand(self):
+        """The command crashed when it made a file name of the texts of the template."""
+        parameters = App.ParamGet("User parameter:BaseApp/Preferences/Dialog")
+        native = parameters.GetBool("DontUseNativeDialog", False)
+        parameters.SetBool("DontUseNativeDialog", True)
+        self.addCleanup(parameters.SetBool, "DontUseNativeDialog", native)
+        self.page.ViewObject.show()
+        proposed = []
+
+        def closeDialog():
+            dialog = QtWidgets.QApplication.activeModalWidget()
+            if isinstance(dialog, QtWidgets.QFileDialog):
+                proposed.extend(Path(name).name for name in dialog.selectedFiles())
+                dialog.reject()
+
+        timer = QtCore.QTimer()
+        timer.timeout.connect(closeDialog)
+        timer.start(50)
+        Gui.Selection.clearSelection()
+        Gui.runCommand("TechDraw_ExportPageSVG")
+        timer.stop()
+        self.assertEqual(len(proposed), 1)
+        self.assertIn(f"{self.doc.Label}_{self.page.Label}", proposed[0])
