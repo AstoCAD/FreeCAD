@@ -117,12 +117,15 @@ class TaskAssemblyInsertFastener:
         self.placeholder = False
         # The names of the joints made by this task: named after the fastener at the end
         self.new_joints = []
+        # The names of the fasteners and of their group made by this task: removed at the end
+        # if nothing uses them
+        self.new_sources = []
         # The label of the fastener that the edited link uses: the link is named after the
         # fastener at the end if it still has this label
         source = link.LinkedObject if self.editing else None
         self.source_label = source.Label if source is not None else None
 
-        self.doc.openTransaction("Edit Fasteners" if self.editing else "Insert Fastener")
+        self._begin()
 
         # The holes selected before the tool, that get the fasteners of a new link
         self.pending_holes = [] if self.editing else self._selected_holes()
@@ -146,10 +149,28 @@ class TaskAssemblyInsertFastener:
     # ------------------------------------------------------------------------------------
     # Task
 
+    @property
+    def link(self):
+        """The fastener link, None when there is none yet, or when the user deleted it in the
+        tree while the task is open"""
+        return self.doc.getObject(self._link_name) if self._link_name else None
+
+    @link.setter
+    def link(self, link):
+        self._link_name = link.Name if link is not None else None
+
+    def _begin(self):
+        """Have a transaction open before a change. A command that the user runs while the task
+        is open, as Delete in the tree, ends the one of the task."""
+        if not self.doc.HasPendingTransaction:
+            self.doc.openTransaction("Edit Fasteners" if self.editing else "Insert Fastener")
+
     def accept(self):
         if self.link is None:
             return self.reject()
 
+        self._begin()
+        self._remove_unused_sources()
         source = self.link.LinkedObject
         if self.rename_source and isFastener(source):
             t = source.Type
@@ -183,8 +204,38 @@ class TaskAssemblyInsertFastener:
             if joint is not None:
                 joint.Label = FastenerLinkObject.jointLabel(source)
 
+    def _remove_new_link(self):
+        """Remove the link made by this task and its joints, if they are still there after the
+        transaction was aborted: Delete in the tree committed them."""
+        if self.editing or self.link is None:
+            return
+        self._begin()
+        for name in self.new_joints:
+            if self.doc.getObject(name) is not None:
+                self.doc.removeObject(name)
+        link = self.link
+        link.ElementCount = 0
+        self.doc.removeObject(link.Name)
+
+    def _remove_unused_sources(self):
+        """Remove the fasteners made by this task whose link the user deleted in the tree"""
+        for name in self.new_sources:
+            source = self.doc.getObject(name)
+            if source is None:
+                continue
+            if source.isDerivedFrom("App::DocumentObjectGroup"):
+                used = source.Group
+            else:
+                used = [o for o in source.InList if not o.isDerivedFrom("App::DocumentObjectGroup")]
+            if not used:
+                self._begin()
+                self.doc.removeObject(name)
+
     def reject(self):
         self.doc.abortTransaction()
+        self._remove_new_link()
+        self._remove_unused_sources()
+        self.doc.commitTransaction()
         self.doc.recompute()
         return True
 
@@ -373,6 +424,7 @@ class TaskAssemblyInsertFastener:
         if not source_group:
             source_group = self.doc.addObject("App::DocumentObjectGroup", "Source_shapes")
             source_group.Label = "Source shapes"
+            self.new_sources.append(source_group.Name)  # after its fasteners
         return source_group
 
     def _find_existing_fastener(self, t, d, l):
@@ -400,6 +452,7 @@ class TaskAssemblyInsertFastener:
 
     def _make_fastener(self, t):
         fastener = self.doc.addObject("Part::FeaturePython", "Fastener")
+        self.new_sources.insert(0, fastener.Name)
         FastenersCmd.FSScrewObject(fastener, t, None)
         FastenersCmd.FSViewProviderTree(fastener.ViewObject)
         self._get_or_create_source_group().addObject(fastener)
@@ -469,6 +522,7 @@ class TaskAssemblyInsertFastener:
         if not t or not d:
             return
 
+        self._begin()
         source, unused = self._source_for(t, d, l)
         if self.link is None:
             self._create_link(source)
@@ -605,6 +659,7 @@ class TaskAssemblyInsertFastener:
         for ref in self._selected_holes():
             if any(k[0] == ref[0] and k[1][0] == ref[1][0] for k in known):
                 continue
+            self._begin()
             component = self._component_for_new_hole()
             self._attach(component, ref)
             known.append(ref)
@@ -631,6 +686,7 @@ class TaskAssemblyInsertFastener:
         if self.link is None:
             return
         self.placeholder = False
+        self._begin()
         FastenerLinkObject.addFastener(self.link, self._screen_center())
         self._refresh()
 
@@ -642,6 +698,7 @@ class TaskAssemblyInsertFastener:
         for row in rows:
             if len(FastenerLinkObject.components(self.link)) < 2:
                 break  # a link has at least one fastener
+            self._begin()
             FastenerLinkObject.removeFastener(self.link, row)
             removed = True
         self.form.lw_refs.clearSelection()
@@ -657,6 +714,7 @@ class TaskAssemblyInsertFastener:
         menu.exec_(self.form.lw_refs.viewport().mapToGlobal(pos))
 
     def on_reverse(self, component):
+        self._begin()
         FastenerLinkObject.reverse(component)
         self._refresh()
 
@@ -683,13 +741,17 @@ def editFastenerLink(link):
     if UtilsAssembly.activeAssembly() != assembly:
         gui_doc.setEdit(assembly)
 
-    panel = TaskAssemblyInsertFastener(assembly, gui_doc.activeView(), link)
+    showTask(TaskAssemblyInsertFastener(assembly, gui_doc.activeView(), link))
+    return True
+
+
+def showTask(panel):
+    """Show the task. It closes when its transaction ends otherwise, by an undo"""
     dialog = Gui.Control.showDialog(panel)
     if dialog is not None:
         dialog.setAutoCloseOnTransactionChange(True)
         dialog.setAutoCloseOnDeletedDocument(True)
-        dialog.setDocumentName(link.Document.Name)
-    return True
+        dialog.setDocumentName(panel.doc.Name)
 
 
 class CommandInsertFastener:
@@ -719,7 +781,7 @@ class CommandInsertFastener:
         if not assembly:
             return
         view = Gui.activeDocument().activeView()
-        Gui.Control.showDialog(TaskAssemblyInsertFastener(assembly, view))
+        showTask(TaskAssemblyInsertFastener(assembly, view))
 
 
 if App.GuiUp:

@@ -6,6 +6,7 @@ from AssemblyTests.TestLoadUI import TestLoadUI
 from AssemblyTests.TestInitialVelocityUI import TestInitialVelocityUI
 from AssemblyTests.TestCommandInsertLink import TestCommandInsertLink
 from AssemblyTests.TestGroupedInsertGui import TestGroupedAssemblyInsert
+from AssemblyTests.TestInsertFastenerGui import TestInsertFastenerGui
 from AssemblyTests.TestBomRestoredColumnsGui import TestBomRestoredColumns
 from AssemblyTests.TestCommandCreateView import TestCommandCreateView
 from AssemblyTests.TestExplodedViewReentryGui import TestExplodedViewReentryGui
@@ -25,6 +26,7 @@ True if TestLoadUI else False
 True if TestInitialVelocityUI else False
 True if TestCommandInsertLink else False
 True if TestGroupedAssemblyInsert else False
+True if TestInsertFastenerGui else False
 True if TestBomRestoredColumns else False
 True if TestCommandCreateView else False
 True if TestExplodedViewReentryGui else False
