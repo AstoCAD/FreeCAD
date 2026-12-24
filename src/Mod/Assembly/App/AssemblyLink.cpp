@@ -128,7 +128,9 @@ void AssemblyLink::onChanged(const App::Property* prop)
     if (prop == &Group && !isRemoving()) {
         // (not while this link is being deleted, see AssemblyObject::onChanged)
         for (auto* obj : getInList()) {
-            if (auto* assemblyLink = freecad_cast<AssemblyLink*>(obj)) {
+            auto* assemblyLink = freecad_cast<AssemblyLink*>(obj);
+            // Not during undo/redo, see AssemblyObject::onChanged
+            if (assemblyLink && !assemblyLink->getDocument()->isPerformingTransaction()) {
                 assemblyLink->updateContents();
             }
         }

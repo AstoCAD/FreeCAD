@@ -1341,6 +1341,114 @@ class TestCore(AssemblyTestBase):
         self.doc.recompute()
         check(1)
 
+    def test_scaled_assembly_link_turns_rigid_in_place(self):
+        """A mirrored or scaled sub-assembly stays where it is when it is made rigid, or set
+        rigid again. It was moved and lost its rotation."""
+        source = self.doc.addObject("Assembly::AssemblyObject", "Source")
+        box = source.newObject("Part::Box", "SourceBox")
+        box.Placement = App.Placement(App.Vector(12, -34, 5), App.Rotation(App.Vector(1, 2, 3), 40))
+        self.doc.recompute()
+        placement = App.Placement(App.Vector(100, 0, 0), App.Rotation(App.Vector(0, 0, 1), 40))
+        for scale in (1, -1, 2):
+            with self.subTest(scale=scale):
+                link = self.assembly.newObject("Assembly::AssemblyLink", "Link")
+                link.LinkedObject = source
+                link.Scale = scale
+                link.Placement = placement
+                self.doc.recompute()
+                for rigid in (True, False, True):
+                    link.Rigid = rigid
+                    self.doc.recompute()
+                self.assertTrue(link.Placement.isSame(placement, 1e-9), str(link.Placement))
+
+    def test_undo_in_a_linked_sub_assembly_restores_its_components(self):
+        """The links to the sub-assembly were synchronized while undo restored its components:
+        undo failed with an access violation, and a deleted component was lost for good."""
+        for rigid in (True, False):
+            for add, delete in ((True, False), (False, True), (True, True)):
+                with self.subTest(rigid=rigid, add=add, delete=delete):
+                    doc = App.newDocument("UndoInSubAssembly")
+                    self.addCleanup(App.closeDocument, doc.Name)
+                    doc.UndoMode = 1
+                    sub = doc.addObject("Assembly::AssemblyObject", "Sub")
+                    sub.newObject("Part::Box", "A")
+                    sub.newObject("Part::Box", "B")
+                    top = doc.addObject("Assembly::AssemblyObject", "Top")
+                    link = top.newObject("Assembly::AssemblyLink", "Link")
+                    link.LinkedObject = sub
+                    link.Rigid = rigid
+                    doc.recompute()
+
+                    def names():
+                        return [[obj.Name for obj in owner.Group] for owner in (sub, link)]
+
+                    before = names()
+                    doc.openTransaction("Change components")
+                    if delete:
+                        doc.removeObject("B")
+                    if add:
+                        sub.newObject("Part::Box", "C")
+                    doc.commitTransaction()
+                    doc.recompute()
+                    after = names()
+                    self.assertNotEqual(before, after)
+                    for _ in range(2):
+                        doc.undo()
+                        doc.recompute()
+                        self.assertEqual(names(), before)
+                        doc.redo()
+                        doc.recompute()
+                        self.assertEqual(names(), after)
+
+    def test_undo_of_inserting_a_component_leaves_no_broken_copy(self):
+        """The copy of a component inserted as a link is made when the link has its linked
+        object. That can be after the undo step was closed: undo then left the copy behind,
+        without linked object and for good. It has to stay as long as redo refers to it."""
+        for rigid in (True, False):
+            with self.subTest(rigid=rigid):
+                doc = App.newDocument("UndoInsertInSubAssembly")
+                self.addCleanup(App.closeDocument, doc.Name)
+                doc.UndoMode = 1
+                source = doc.addObject("Part::Box", "Source")
+                sub = doc.addObject("Assembly::AssemblyObject", "Sub")
+                sub.newObject("Part::Box", "A")
+                top = doc.addObject("Assembly::AssemblyObject", "Top")
+                link = top.newObject("Assembly::AssemblyLink", "Link")
+                link.LinkedObject = sub
+                link.Rigid = rigid
+                doc.recompute()
+                before = [obj.Name for obj in link.Group]
+
+                doc.openTransaction("Insert Component")
+                sub.newObject("App::Link", "Inserted").LinkedObject = source
+                doc.commitTransaction()
+                doc.recompute()
+                self.assertEqual(len(link.Group), len(before) + 1)
+
+                for _ in range(2):
+                    doc.undo()
+                    doc.recompute()
+                    # Redo wrote to the freed copy: one of these links got the linked object
+                    others = [doc.addObject("App::Link", "Other") for _ in range(300)]
+                    doc.redo()
+                    doc.recompute()
+                    self.assertEqual([obj for obj in others if obj.LinkedObject], [])
+                    self.assertEqual(len(link.Group), len(before) + 1)
+                    copies = [obj for obj in link.Group if obj.Name not in before]
+                    self.assertEqual(copies[0].LinkedObject, doc.getObject("Inserted"))
+                    self.assertTrue(link.isValid())
+
+                doc.undo()
+                doc.openTransaction("Change something else")
+                sub.newObject("Part::Box", "B")
+                doc.commitTransaction()
+                self.assertEqual(doc.RedoCount, 0)
+                doc.recompute()
+                doc.recompute()
+                self.assertEqual(len(link.Group), len(before) + 1)
+                self.assertTrue(all(obj.LinkedObject for obj in link.Group if obj.Name != "Joints"))
+                self.assertTrue(link.isValid())
+
     def test_assembly_link_rejects_cyclic_link(self):
         """An assembly link to an object that depends on it (its own parent assembly, or a
         link back to itself) used to crash on recompute or hang forever."""
