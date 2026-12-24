@@ -32,6 +32,8 @@ import OpenSCADUtils
 
 if FreeCAD.GuiUp:
     import FreeCADGui
+    # The icons: a custom toolbar can load a command without its workbench.
+    import OpenSCAD_rc  # noqa: F401
     from PySide import QtCore, QtGui
     gui = True
 else:

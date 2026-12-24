@@ -30,6 +30,10 @@ from ...assets.ui import AssetSaveDialog
 from ..serializers import all_serializers as toolbit_serializers
 from .file import ToolBitOpenDialog
 
+# A custom toolbar can load a command without its workbench; PathGui has the icons.
+if FreeCAD.GuiUp:
+    import PathGui  # noqa: F401
+
 if False:
     Path.Log.setLevel(Path.Log.Level.DEBUG, Path.Log.thisModule())
     Path.Log.trackModule(Path.Log.thisModule())

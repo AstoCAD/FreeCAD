@@ -41,7 +41,6 @@ class FormsWorkbench(Gui.Workbench):
 
     def Initialize(self):
         icon_path = os.path.join(App.getResourceDir(), "Mod", "Forms", "Resources", "icons")
-        Gui.addIconPath(icon_path)
         # Preference groups look up icons by their normalized group name.
         with open(os.path.join(icon_path, "Forms_Workbench.svg"), encoding="utf-8") as icon:
             Gui.addIcon("preferences-forms", icon.read(), "SVG")
@@ -119,4 +118,6 @@ class FormsWorkbench(Gui.Workbench):
         return "Gui::PythonWorkbench"
 
 
+# Not in Initialize(): a custom toolbar can load a command without its workbench.
+Gui.addIconPath(os.path.join(App.getResourceDir(), "Mod", "Forms", "Resources", "icons"))
 Gui.addWorkbench(FormsWorkbench())

@@ -33,6 +33,10 @@ from Machine.models.machine import MachineFactory
 from PySide import QtCore, QtGui
 from PySide.QtCore import QT_TRANSLATE_NOOP
 
+# A custom toolbar can load a command without its workbench; PathGui has the icons.
+if FreeCAD.GuiUp:
+    import PathGui  # noqa: F401
+
 LOG_MODULE = Path.Log.thisModule()
 
 DEBUG = True

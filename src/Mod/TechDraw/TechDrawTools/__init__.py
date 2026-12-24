@@ -31,6 +31,12 @@ __date__    = "2022-01-11"
 #  \ingroup TechDraw
 #  \brief TechDrawTools Package for TechDraw workbench
 
+import FreeCAD
+
+if FreeCAD.GuiUp:
+    # The icons: a custom toolbar can load a command without its workbench.
+    import TechDrawGui  # noqa: F401
+
 from .TDToolsMovers import *
 from .TDToolsUtil import *
 from .CommandShareView import CommandShareView

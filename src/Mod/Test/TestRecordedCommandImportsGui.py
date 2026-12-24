@@ -585,5 +585,46 @@ class TestRecordedUnicodeBoundary12604(unittest.TestCase):
         self._record_and_replay(command, module)
 
 
+@unittest.skipIf(not App.GuiUp, "GUI tests require FreeCAD GUI mode")
+class TestCommandModulesLoadTheirIcons(unittest.TestCase):
+    """A custom toolbar imports the module of a command, not its workbench. The command keeps the
+    icon it finds then, so the module has to load the one that registers the icons, issue #23537."""
+
+    def check(self, icons, *modules):
+        try:
+            importlib.import_module(icons)
+        except ImportError:
+            self.skipTest(icons + " is not part of this build")
+        for module in modules:
+            with self.subTest(module=module):
+                # Load the module anew. The import of the icons stops it, before it registers a
+                # command a second time.
+                loaded = {name: sys.modules.pop(name, None) for name in (module, icons)}
+                sys.modules[icons] = None
+                try:
+                    with self.assertRaises(ImportError) as caught:
+                        importlib.import_module(module)
+                    self.assertEqual(caught.exception.name, icons)
+                finally:
+                    for name, previous in loaded.items():
+                        sys.modules.pop(name, None)
+                        if previous is not None:
+                            sys.modules[name] = previous
+
+    def test_openscad(self):
+        self.check("OpenSCAD_rc", "OpenSCADCommands")
+
+    def test_assembly(self):
+        # imported by all command modules of the workbench
+        self.check("AssemblyGui", "UtilsAssembly")
+
+    def test_techdraw(self):
+        self.check("TechDrawGui", "TechDrawTools")
+
+    def test_cam(self):
+        self.check("PathGui", "PathCommands", "Path.Main.Gui", "Path.Op.Gui", "Path.Dressup.Gui",
+                   "Path.Post.Command", "Path.Tool.library.ui.cmd", "Path.Tool.toolbit.ui.cmd")
+
+
 if __name__ == "__main__":
     unittest.main()

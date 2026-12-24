@@ -25,6 +25,8 @@ import FreeCAD as App
 import Part
 
 if App.GuiUp:
+    # The icons: a custom toolbar can load a command without its workbench.
+    import AssemblyGui  # noqa: F401
     import FreeCADGui as Gui
     from PySide import QtCore, QtGui, QtWidgets
 

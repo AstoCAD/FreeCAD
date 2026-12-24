@@ -32,6 +32,8 @@ from PySide.QtWidgets import QApplication
 
 if FreeCAD.GuiUp:
     import FreeCADGui
+    # A custom toolbar can load a command without its workbench; PathGui has the icons.
+    import PathGui  # noqa: F401
 
 translate = FreeCAD.Qt.translate
 
