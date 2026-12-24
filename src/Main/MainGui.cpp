@@ -364,7 +364,15 @@ int main(int argc, char** argv)
         }
     }
     catch (const Base::SystemExitException& e) {
-        exit(e.getExitCode());
+        const auto exitCode = static_cast<int>(e.getExitCode());
+        std::cout.rdbuf(oldcout);
+        std::clog.rdbuf(oldclog);
+        std::cerr.rdbuf(oldcerr);
+
+        // Clean up as at the normal end below. This saves the parameters and ends Python: PySide's
+        // cleanup of the last Qt objects crashes when Python still runs while the process ends.
+        App::Application::destruct();
+        exit(exitCode);
     }
     catch (const Base::Exception& e) {
         e.reportException();
