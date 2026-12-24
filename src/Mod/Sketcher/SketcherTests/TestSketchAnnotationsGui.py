@@ -120,6 +120,37 @@ class TestSketchAnnotationsGui(SketcherGuiTestCase):
         self.flush_gui(100)
         self.assertEqual(len(self.s.Annotations), 2)
 
+    def testEditorLiesOnItsTextInANarrowView(self):
+        """In a view taller than wide the editor was drawn beside the text."""
+        self.enter()
+        view = Gui.activeDocument().activeView()
+        window = view.graphicsView()
+        while not isinstance(window, QtGui.QMdiSubWindow):
+            window = window.parentWidget()
+        window.showNormal()
+        for size in ((300, 560), (560, 300)):
+            with self.subTest(size=size):
+                window.resize(*size)
+                self.flush_gui(150)
+                width, height = view.getSize()
+                self.assertEqual(width < height, size[0] < size[1])
+                view.setCamera(
+                    "#Inventor V2.1 ascii\nOrthographicCamera { position 0 0 100 "
+                    "orientation 0 0 1 0 focalDistance 100 height 100 }"
+                )
+                self.tree.itemDoubleClicked.emit(self.tree.item(0))
+                self.flush_gui(150)
+                editor = self.text_editor()
+                self.assertIsNotNone(editor)
+                # The camera shows its height across the smaller side of the view
+                pixels = min(width, height) / 100
+                ratio = view.graphicsView().devicePixelRatioF()
+                corner = editor.mapToScene(QtCore.QPointF(0, 0))
+                self.assertAlmostEqual(corner.x(), width / 2 / ratio, delta=2)
+                self.assertAlmostEqual(corner.y(), (height / 2 - 10 * pixels) / ratio, delta=2)
+                self.key_click(view.graphicsView().viewport(), QtCore.Qt.Key_Escape)
+                self.flush_gui(150)
+
     def testTypingAFontSizeKeepsTheSelectedText(self):
         self.enter()
         # Real keys go to the view, the focus proxy of its viewport.

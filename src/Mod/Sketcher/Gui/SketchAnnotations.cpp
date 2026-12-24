@@ -639,8 +639,11 @@ private:
         const auto world = view.getDocument()->getEditingTransform() * local;
         auto* manager = viewer->getSoRenderManager();
         const auto& region = manager->getViewportRegion();
-        const SbViewVolume volume
-            = manager->getCamera()->getViewVolume(region.getViewportAspectRatio());
+        const float aspect = region.getViewportAspectRatio();
+        SbViewVolume volume = manager->getCamera()->getViewVolume(aspect);
+        if (aspect < 1) {  // taller than wide: as the camera is drawn, see getPointOnViewport()
+            volume.scale(1 / aspect);
+        }
         SbVec3f screen;
         volume.projectToScreen(SbVec3f(float(world.x), float(world.y), float(world.z)), screen);
         const auto size = region.getViewportSizePixels();
