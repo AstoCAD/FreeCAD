@@ -24,6 +24,8 @@
 
 #pragma once
 
+#include <fastsignals/signal.h>
+
 #include <Gui/TaskView/TaskDialog.h>
 #include <Gui/TaskView/TaskView.h>
 #include <Mod/TechDraw/TechDrawGlobal.h>
@@ -31,6 +33,7 @@
 
 namespace App
 {
+class Document;
 class DocumentObject;
 }
 
@@ -50,8 +53,9 @@ class TaskGeomHatch : public QWidget
     Q_OBJECT
 
 public:
-    TaskGeomHatch(TechDraw::DrawGeomHatch* inHatch, TechDrawGui::ViewProviderGeomHatch* inVp, bool mode);
-    ~TaskGeomHatch() override = default;
+    //! in create mode, tid is the transaction that has created the hatch
+    TaskGeomHatch(TechDraw::DrawGeomHatch* inHatch, TechDrawGui::ViewProviderGeomHatch* inVp, bool mode, int tid = 0);
+    ~TaskGeomHatch() override;
 
     virtual bool accept();
     virtual bool reject();
@@ -63,6 +67,7 @@ protected:
     void initUi();
     void updateValues();
     void getParameters();
+    void slotDeletedObject(const App::DocumentObject& object);
     QStringList listToQ(std::vector<std::string> inList);
 
 protected Q_SLOTS:
@@ -89,6 +94,10 @@ private:
     Base::Vector3d m_origOffset;
 
     bool m_createMode;
+    int m_tid;
+    App::Document* m_doc;
+    bool m_closing{false};  // the hatch or its view was deleted, the task closes
+    fastsignals::scoped_connection m_deletedObjectConnection;
 
 private Q_SLOTS:
         void onNameChanged();
@@ -105,7 +114,7 @@ class TaskDlgGeomHatch : public Gui::TaskView::TaskDialog
     Q_OBJECT
 
 public:
-    TaskDlgGeomHatch(TechDraw::DrawGeomHatch* inHatch, TechDrawGui::ViewProviderGeomHatch* inVp, bool mode);
+    TaskDlgGeomHatch(TechDraw::DrawGeomHatch* inHatch, TechDrawGui::ViewProviderGeomHatch* inVp, bool mode, int tid = 0);
     ~TaskDlgGeomHatch() override;
     const ViewProviderGeomHatch * getViewProvider() const { return viewProvider; }
 

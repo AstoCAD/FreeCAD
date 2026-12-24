@@ -23,12 +23,14 @@
  ***************************************************************************/
 
 # include <cmath>
+# include <QTimer>
 
 #include <App/Document.h>
 #include <Base/Console.h>
 #include <Base/Vector3D.h>
 #include <Gui/BitmapFactory.h>
 #include <Gui/Command.h>
+#include <Gui/Control.h>
 #include <Gui/ViewProvider.h>
 #include <Mod/TechDraw/App/DrawGeomHatch.h>
 #include <Mod/TechDraw/App/DrawView.h>
@@ -44,11 +46,13 @@ using namespace TechDraw;
 using namespace TechDrawGui;
 using DU = DrawUtil;
 
-TaskGeomHatch::TaskGeomHatch(TechDraw::DrawGeomHatch* inHatch, TechDrawGui::ViewProviderGeomHatch* inVp, bool mode) :
+TaskGeomHatch::TaskGeomHatch(TechDraw::DrawGeomHatch* inHatch, TechDrawGui::ViewProviderGeomHatch* inVp, bool mode, int tid) :
     ui(new Ui_TaskGeomHatch),
     m_hatch(inHatch),
     m_Vp(inVp),
-    m_createMode(mode)
+    m_createMode(mode),
+    m_tid(tid),
+    m_doc(inHatch->getDocument())
 {
     ui->setupUi(this);
     connect(ui->fcFile, &FileChooser::fileNameSelected, this, &TaskGeomHatch::onFileChanged);
@@ -56,6 +60,13 @@ TaskGeomHatch::TaskGeomHatch(TechDraw::DrawGeomHatch* inHatch, TechDrawGui::View
     m_source = m_hatch->Source.getValue();
     getParameters();
     initUi();
+    m_deletedObjectConnection = m_doc->signalDeletedObject.connect(
+        [this](const App::DocumentObject& object) { slotDeletedObject(object); });
+}
+
+TaskGeomHatch::~TaskGeomHatch()
+{
+    Gui::Command::abortCommand(m_tid);
 }
 
 void TaskGeomHatch::initUi()
@@ -92,6 +103,9 @@ void TaskGeomHatch::initUi()
 
 void TaskGeomHatch::onFileChanged()
 {
+    if (m_closing) {
+        return;
+    }
     auto filespec = ui->fcFile->fileName().toStdString();
     m_file = DU::cleanFilespecBackslash(filespec);
     std::vector<std::string> names = PATLineSpec::getPatternList(m_file);
@@ -105,6 +119,9 @@ void TaskGeomHatch::onFileChanged()
 
 void TaskGeomHatch::onNameChanged()
 {
+    if (m_closing) {
+        return;
+    }
     QString cText = ui->cbName->currentText();
     m_name = cText.toUtf8().constData();
     m_hatch->NamePattern.setValue(m_name);
@@ -112,6 +129,9 @@ void TaskGeomHatch::onNameChanged()
 
 void TaskGeomHatch::onScaleChanged()
 {
+    if (m_closing) {
+        return;
+    }
     m_scale = ui->sbScale->value().getValue();
     m_hatch->ScalePattern.setValue(ui->sbScale->value().getValue());
     TechDraw::DrawView* dv = static_cast<TechDraw::DrawView*>(m_source);
@@ -120,6 +140,9 @@ void TaskGeomHatch::onScaleChanged()
 
 void TaskGeomHatch::onRotationChanged()
 {
+    if (m_closing) {
+        return;
+    }
     m_rotation = ui->dsbRotation->value();
     m_hatch->PatternRotation.setValue(m_rotation);
     TechDraw::DrawView* dv = static_cast<TechDraw::DrawView*>(m_source);
@@ -128,6 +151,9 @@ void TaskGeomHatch::onRotationChanged()
 
 void TaskGeomHatch::onOffsetChanged()
 {
+    if (m_closing) {
+        return;
+    }
     Base::Vector3d offset(ui->dsbOffsetX->value(), ui->dsbOffsetY->value(), 0.0);
     m_offset = offset;
     m_hatch->PatternOffset.setValue(m_offset);
@@ -137,6 +163,9 @@ void TaskGeomHatch::onOffsetChanged()
 
 void TaskGeomHatch::onLineWeightChanged()
 {
+    if (m_closing) {
+        return;
+    }
     m_weight =ui->sbWeight->value().getValue();
     m_Vp->WeightPattern.setValue(ui->sbWeight->value().getValue());
     TechDraw::DrawView* dv = static_cast<TechDraw::DrawView*>(m_source);
@@ -145,16 +174,45 @@ void TaskGeomHatch::onLineWeightChanged()
 
 void TaskGeomHatch::onColorChanged()
 {
+    if (m_closing) {
+        return;
+    }
     m_color.setValue<QColor>(ui->ccColor->color());
     m_Vp->ColorPattern.setValue(m_color);
+}
+
+//! Std_Delete works while the task is open: close the task if its hatch or view is deleted
+void TaskGeomHatch::slotDeletedObject(const App::DocumentObject& object)
+{
+    if (&object != m_hatch && &object != m_source) {
+        return;
+    }
+    if (&object == m_hatch) {
+        m_hatch = nullptr;
+        m_Vp = nullptr;
+    }
+    else {
+        m_source = nullptr;
+    }
+    m_closing = true;
+    QTimer::singleShot(0, this, [doc = m_doc]() {
+        if (Gui::Control().activeDialog(doc)) {
+            Gui::Control().reject(doc);
+        }
+    });
 }
 
 bool TaskGeomHatch::accept()
 {
 //    Base::Console().message("TGH::accept()\n");
+    if (m_closing) {
+        return reject();
+    }
     updateValues();
     Gui::Command::doCommand(Gui::Command::Gui, "Gui.ActiveDocument.resetEdit()");
     m_hatch->recomputeFeature();                     //create the hatch lines
+    Gui::Command::commitCommand(m_tid);
+    m_tid = 0;
     TechDraw::DrawView* dv = static_cast<TechDraw::DrawView*>(m_source);
     dv->requestPaint();
     return true;
@@ -162,13 +220,20 @@ bool TaskGeomHatch::accept()
 
 bool TaskGeomHatch::reject()
 {
+    m_deletedObjectConnection.disconnect();
     if (getCreateMode()) {
-        std::string HatchName = m_hatch->getNameInDocument();
-        Gui::Command::doCommand(Gui::Command::Gui, "App.activeDocument().removeObject('%s')", HatchName.c_str());
+        Gui::Command::abortCommand(m_tid);  // removes the hatch
+        m_tid = 0;
+        // Delete ends the transaction and can remove the view
+        if (m_doc->isIn(m_hatch)) {
+            m_doc->removeObject(m_hatch);
+        }
         Gui::Command::doCommand(Gui::Command::Gui, "Gui.ActiveDocument.resetEdit()");
-        m_source->touch();
-        m_source->getDocument()->recompute();
-    } else {
+        if (m_doc->isIn(m_source)) {
+            m_source->touch();
+            m_doc->recompute();
+        }
+    } else if (m_hatch) {
         m_hatch->FilePattern.setValue(m_origFile);
         m_hatch->NamePattern.setValue(m_origName);
         m_hatch->ScalePattern.setValue(m_origScale);
@@ -236,11 +301,11 @@ void TaskGeomHatch::changeEvent(QEvent *event)
 }
 
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-TaskDlgGeomHatch::TaskDlgGeomHatch(TechDraw::DrawGeomHatch* inHatch, TechDrawGui::ViewProviderGeomHatch* inVp, bool mode) :
+TaskDlgGeomHatch::TaskDlgGeomHatch(TechDraw::DrawGeomHatch* inHatch, TechDrawGui::ViewProviderGeomHatch* inVp, bool mode, int tid) :
     TaskDialog(),
     viewProvider(nullptr)
 {
-    widget  = new TaskGeomHatch(inHatch, inVp, mode);
+    widget  = new TaskGeomHatch(inHatch, inVp, mode, tid);
     taskbox = new Gui::TaskView::TaskBox(Gui::BitmapFactory().pixmap("TechDraw_TreeView"),
                                          widget->windowTitle(), true, nullptr);
     taskbox->groupLayout()->addWidget(widget);

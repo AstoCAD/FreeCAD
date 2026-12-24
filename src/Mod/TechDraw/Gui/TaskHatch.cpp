@@ -24,6 +24,7 @@
  ***************************************************************************/
 
 # include <cmath>
+# include <QTimer>
 
 #include <App/Document.h>
 #include <App/DocumentObject.h>
@@ -33,6 +34,7 @@
 #include <Gui/Application.h>
 #include <Gui/BitmapFactory.h>
 #include <Gui/Command.h>
+#include <Gui/Control.h>
 #include <Gui/Document.h>
 #include <Gui/ViewProvider.h>
 #include <Mod/TechDraw/App/DrawHatch.h>
@@ -54,7 +56,9 @@ TaskHatch::TaskHatch(TechDraw::DrawViewPart* inDvp, std::vector<std::string> sub
     ui(new Ui_TaskHatch),
     m_hatch(nullptr),
     m_dvp(inDvp),
-    m_subs(subs)
+    m_subs(subs),
+    m_createMode(true),
+    m_doc(inDvp->getDocument())
 {
     ui->setupUi(this);
 
@@ -65,12 +69,16 @@ TaskHatch::TaskHatch(TechDraw::DrawViewPart* inDvp, std::vector<std::string> sub
     connect(ui->dsbOffsetX, qOverload<double>(&QDoubleSpinBox::valueChanged), this, &TaskHatch::onOffsetChanged);
     connect(ui->dsbOffsetY, qOverload<double>(&QDoubleSpinBox::valueChanged), this, &TaskHatch::onOffsetChanged);
     setUiPrimary();
+    m_deletedObjectConnection = m_doc->signalDeletedObject.connect(
+        [this](const App::DocumentObject& object) { slotDeletedObject(object); });
 }
 
 //ctor for edit
 TaskHatch::TaskHatch(TechDrawGui::ViewProviderHatch* inVp) :
     ui(new Ui_TaskHatch),
-    m_vp(inVp)
+    m_vp(inVp),
+    m_createMode(false),
+    m_doc(inVp->getViewObject()->getDocument())
 {
 //    Base::Console().message("TH::TH() - edit\n");
     ui->setupUi(this);
@@ -87,9 +95,12 @@ TaskHatch::TaskHatch(TechDrawGui::ViewProviderHatch* inVp) :
 
     saveHatchState();
     setUiEdit();
+    m_deletedObjectConnection = m_doc->signalDeletedObject.connect(
+        [this](const App::DocumentObject& object) { slotDeletedObject(object); });
 }
 TaskHatch::~TaskHatch()
 {
+    Command::abortCommand(m_tid);
 }
 
 void TaskHatch::setUiPrimary()
@@ -175,6 +186,9 @@ void TaskHatch::onOffsetChanged()
 void TaskHatch::apply(bool forceUpdate)
 {
     Q_UNUSED(forceUpdate)
+    if (m_closing) {
+        return;
+    }
 //    Base::Console().message("TH::apply() - m_hatch: {:X}\n", m_hatch);
     if (!m_hatch) {
         createHatch();
@@ -200,7 +214,7 @@ void TaskHatch::createHatch()
     const std::string objectName("Hatch");
     std::string FeatName = doc->getUniqueObjectName(objectName.c_str());
 
-    int tid = Command::openActiveDocumentCommand(QT_TRANSLATE_NOOP("Command", "Create Hatch"));
+    m_tid = Command::openActiveDocumentCommand(QT_TRANSLATE_NOOP("Command", "Create Hatch"));
 
     Command::doCommand(Command::Doc, "App.activeDocument().addObject('TechDraw::DrawHatch', '%s')", FeatName.c_str());
     Command::doCommand(Command::Doc, "App.activeDocument().%s.translateLabel('DrawHatch', 'Hatch', '%s')",
@@ -230,7 +244,6 @@ void TaskHatch::createHatch()
     } else {
         Base::Console().error("TaskHatch - hatch has no ViewProvider\n");
     }
-    Command::commitCommand(tid);
 }
 
 void TaskHatch::updateHatch()
@@ -238,7 +251,10 @@ void TaskHatch::updateHatch()
 //    Base::Console().message("TH::updateHatch()\n");
     std::string FeatName = m_hatch->getNameInDocument();
 
-    int tid = Command::openActiveDocumentCommand(QT_TRANSLATE_NOOP("Command", "Update Hatch"));
+    // a new hatch and its changes are one undo step
+    int tid = m_createMode
+        ? 0
+        : Command::openActiveDocumentCommand(QT_TRANSLATE_NOOP("Command", "Update Hatch"));
 
     auto filespec = ui->fcFile->fileName().toStdString();
     filespec = DU::cleanFilespecBackslash(filespec);
@@ -257,10 +273,33 @@ void TaskHatch::updateHatch()
     Command::commitCommand(tid);
 }
 
+//! Std_Delete works while the task is open: close the task if its hatch or view is deleted
+void TaskHatch::slotDeletedObject(const App::DocumentObject& object)
+{
+    if (&object != m_hatch && &object != m_dvp) {
+        return;
+    }
+    if (&object == m_hatch) {
+        m_hatch = nullptr;
+        m_vp = nullptr;
+    }
+    else {
+        m_dvp = nullptr;
+    }
+    m_closing = true;
+    QTimer::singleShot(0, this, [doc = m_doc]() {
+        if (Gui::Control().activeDialog(doc)) {
+            Gui::Control().reject(doc);
+        }
+    });
+}
+
 bool TaskHatch::accept()
 {
 //    Base::Console().message("TH::accept()\n");
     apply(true);
+    Command::commitCommand(m_tid);
+    m_tid = 0;
 
     Gui::Command::doCommand(Gui::Command::Gui, "Gui.ActiveDocument.resetEdit()");
 
@@ -270,7 +309,23 @@ bool TaskHatch::accept()
 bool TaskHatch::reject()
 {
 //    Base::Console().message("TH::reject()\n");
-    restoreHatchState();
+    m_deletedObjectConnection.disconnect();
+    if (!m_createMode) {
+        restoreHatchState();
+    }
+    else if (m_hatch || m_closing) {
+        Command::abortCommand(m_tid);  // removes the hatch
+        m_tid = 0;
+        // Delete ends the transaction and can remove the view
+        if (m_doc->isIn(m_hatch)) {
+            m_doc->removeObject(m_hatch);
+        }
+        m_hatch = nullptr;
+        if (m_doc->isIn(m_dvp)) {
+            m_dvp->touch();
+            m_doc->recompute();
+        }
+    }
     Gui::Command::doCommand(Gui::Command::Gui, "Gui.ActiveDocument.resetEdit()");
     return false;
 }

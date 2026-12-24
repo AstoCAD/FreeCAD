@@ -299,7 +299,7 @@ void CmdTechDrawGeometricHatch::activated(int iMsg)
 //    std::stringstream featLabel;
 //    featLabel << FeatName << "FX" << TechDraw::DrawUtil::getIndexFromName(subNames.at(0));
 
-    openCommand(QT_TRANSLATE_NOOP("Command", "Create GeomHatch"));
+    const int tid = openCommand(QT_TRANSLATE_NOOP("Command", "Create GeomHatch"));
     doCommand(Doc, "App.activeDocument().addObject('TechDraw::DrawGeomHatch', '%s')", FeatName.c_str());
 //    doCommand(Doc, "App.activeDocument().%s.Label = '%s'", FeatName.c_str(), featLabel.str().c_str());
     doCommand(Doc, "App.activeDocument().%s.translateLabel('DrawGeomHatch', 'GeomHatch', '%s')",
@@ -310,13 +310,13 @@ void CmdTechDrawGeometricHatch::activated(int iMsg)
     Gui::ViewProvider* vp = Gui::Application::Instance->getDocument(getDocument())->getViewProvider(geomhatch);
     TechDrawGui::ViewProviderGeomHatch* hvp = dynamic_cast<TechDrawGui::ViewProviderGeomHatch*>(vp);
     if (!hvp) {
+        abortCommand();
         return;
     }
 
-    // dialog to fill in hatch values
-    Gui::Control().showDialog(new TaskDlgGeomHatch(geomhatch, hvp, true));
-
-    commitCommand();
+    // dialog to fill in hatch values. It ends the transaction.
+    Gui::Control().showDialog(new TaskDlgGeomHatch(geomhatch, hvp, true, tid));
+    resetTransactionID();
 
     // Touch the parent feature so the hatching in tree view appears as a child
     objFeat->touch();

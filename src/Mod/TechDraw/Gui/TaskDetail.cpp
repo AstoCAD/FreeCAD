@@ -802,7 +802,8 @@ void TaskDetail::createDetail(const Base::Vector3d& anchor, double radius)
         return;
     }
 
-    const int transaction = Gui::Command::openActiveDocumentCommand(
+    // the new detail is one undo step: committed by OK, rolled back by Cancel
+    m_transactionId = Gui::Command::openActiveDocumentCommand(
         QT_TRANSLATE_NOOP("Command", "Create Detail View"));
     const std::string objectName{"Detail"};
     m_detailName = m_doc->getUniqueObjectName(objectName.c_str());
@@ -819,7 +820,8 @@ void TaskDetail::createDetail(const Base::Vector3d& anchor, double radius)
     m_detailFeat = dynamic_cast<DrawViewDetail*>(
         m_doc->getObject(m_detailName.c_str()));
     if (!m_detailFeat) {
-        Gui::Command::abortCommand(transaction);
+        Gui::Command::abortCommand(m_transactionId);
+        m_transactionId = 0;
         throw Base::RuntimeError("TaskDetail - new detail view not found");
     }
 
@@ -869,7 +871,6 @@ void TaskDetail::createDetail(const Base::Vector3d& anchor, double radius)
     m_saveReferenceAngle = referenceAngle();
 
     Gui::Command::updateActive();
-    Gui::Command::commitCommand(transaction);
     m_detailFeat->recomputeFeature();
     m_baseFeat->requestPaint();
     if (m_btnOK) {
@@ -1060,12 +1061,16 @@ bool TaskDetail::reject()
     Gui::Command::abortCommand(m_transactionId);
     m_transactionId = 0;
     if (m_createMode && m_created && m_doc->getObject(m_detailName.c_str())) {
+        // the transaction ended before, for example with the deletion of another object
         // the identifier angle belongs to the base view, which stays
         setReferenceAngle(m_saveReferenceAngle);
         Gui::Command::doCommand(
             Gui::Command::Gui,
             "App.activeDocument().removeObject('%s')",
             m_detailName.c_str());
+    }
+    else if (m_createMode && m_baseFeat && m_doc->isIn(m_baseFeat)) {
+        m_baseFeat->requestPaint();
     }
     else if (!m_createMode && m_detailFeat) {
         restoreDetailState();

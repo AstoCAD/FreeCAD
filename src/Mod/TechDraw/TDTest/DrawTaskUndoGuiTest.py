@@ -533,6 +533,99 @@ class DrawTaskUndoGuiTest(unittest.TestCase):
         self.assertIsNone(self.doc.getObject(name), "The hatch was not deleted")
         self.assertFalse(Gui.Control.activeDialog(), "The hatch task must close with its hatch")
 
+    def _finish_new_object(self, type_id, accept):
+        """End the task that has created an object: OK makes one undo step, Cancel none"""
+        created = [obj.Name for obj in self.doc.Objects if obj.isDerivedFrom(type_id)]
+        self.assertEqual(len(created), 1, "The task did not create the object")
+        dialog = Gui.Control.activeTaskDialog()
+        dialog.accept() if accept else dialog.reject()
+        self._pump(500)
+        self.assertFalse(Gui.Control.activeDialog())
+        self.assertFalse(self.doc.HasPendingTransaction)
+        self.assertEqual(self.doc.UndoCount, 1 if accept else 0)
+        if accept:
+            self.doc.undo()
+        self.assertIsNone(self.doc.getObject(created[0]))
+
+    def test_new_detail_is_one_undo_step(self):
+        """Cancel left two undo steps, and undoing them brought the detail back for a while"""
+        view = self._base_view()
+        for accept in (True, False):
+            self.doc.clearUndos()
+            Gui.Selection.clearSelection()
+            Gui.runCommand("TechDraw_DetailView")
+            self.assertTrue(self._wait(Gui.Control.activeDialog), "The task did not open")
+            widget = self._page_widget()
+            item = next(item for item in widget.scene().items()
+                        if item.data(0) == "QGIV" and item.data(1) == view.Name)
+            center = item.sceneBoundingRect().center()
+            widget.centerOn(center)
+            self._pump()
+            for offset in (0, 20):
+                position = widget.mapFromScene(center + QtCore.QPointF(offset, 0))
+                self._move_mouse(position)
+                self._press_mouse(position)
+            self._finish_new_object("TechDraw::DrawViewDetail", accept)
+
+    def _check_new_hatch(self, command, type_id):
+        self._base_view()
+        for accept in (True, False):
+            self.doc.clearUndos()
+            Gui.Selection.clearSelection()
+            Gui.Selection.addSelection(self.doc.Name, "BaseView", "Face0")
+            Gui.runCommand(command)
+            self.assertTrue(self._wait(Gui.Control.activeDialog), "The task did not open")
+            self._pump(300)
+            # the image hatch is created by the first change
+            rotation = next(
+                box for box in Gui.getMainWindow().findChildren(
+                    QtWidgets.QDoubleSpinBox, "dsbRotation")
+                if box.isVisible()
+            )
+            rotation.setValue(30)
+            rotation.setValue(45)
+            self._pump(100)
+            self._finish_new_object(type_id, accept)
+
+    def test_new_image_hatch_is_one_undo_step(self):
+        """Each change was a step, and Cancel left a hatch without a pattern"""
+        self._check_new_hatch("TechDraw_Hatch", "TechDraw::DrawHatch")
+
+    def test_new_geometric_hatch_is_one_undo_step(self):
+        """Cancel left two undo steps"""
+        self._check_new_hatch("TechDraw_GeometricHatch", "TechDraw::DrawGeomHatch")
+
+    def _check_deletion_under_new_hatch(self, command, type_id):
+        """The task stayed open, and the next change used the deleted objects"""
+        for delete_view in (False, True):
+            if not self.doc.getObject("BaseView"):
+                self._base_view()
+            Gui.Selection.clearSelection()
+            Gui.Selection.addSelection(self.doc.Name, "BaseView", "Face0")
+            Gui.runCommand(command)
+            self.assertTrue(self._wait(Gui.Control.activeDialog), "The task did not open")
+            self._pump(300)
+            rotation = next(
+                box for box in Gui.getMainWindow().findChildren(
+                    QtWidgets.QDoubleSpinBox, "dsbRotation")
+                if box.isVisible()
+            )
+            rotation.setValue(30)
+            hatch = next(obj.Name for obj in self.doc.Objects if obj.isDerivedFrom(type_id))
+            self.doc.removeObject("BaseView" if delete_view else hatch)
+            rotation.setValue(45)  # before the task has closed
+            self._pump(500)
+            self.assertFalse(Gui.Control.activeDialog(), "The task must close")
+            self.assertIsNone(self.doc.getObject(hatch), "The hatch must not stay or come back")
+            self.assertFalse(self.doc.HasPendingTransaction)
+
+    def test_deletion_under_new_image_hatch(self):
+        self._check_deletion_under_new_hatch("TechDraw_Hatch", "TechDraw::DrawHatch")
+
+    def test_deletion_under_new_geometric_hatch(self):
+        self._check_deletion_under_new_hatch(
+            "TechDraw_GeometricHatch", "TechDraw::DrawGeomHatch")
+
     def test_cancel_view_turned_into_group(self):
         """Cancel used the group that it had just removed"""
         for _ in range(3):

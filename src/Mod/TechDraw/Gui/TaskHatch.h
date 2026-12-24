@@ -25,6 +25,8 @@
 
 #pragma once
 
+#include <fastsignals/signal.h>
+
 #include <Gui/TaskView/TaskDialog.h>
 #include <Gui/TaskView/TaskView.h>
 #include <Mod/TechDraw/TechDrawGlobal.h>
@@ -37,6 +39,7 @@ class Ui_TaskHatch;
 
 namespace App
 {
+class Document;
 class DocumentObject;
 }
 
@@ -69,6 +72,7 @@ protected:
 
     void createHatch();
     void updateHatch();
+    void slotDeletedObject(const App::DocumentObject& object);
 
     void setUiPrimary();
     void setUiEdit();
@@ -95,6 +99,12 @@ private:
     std::vector<std::string> m_saveSubs;
     double m_saveRotation;
     Base::Vector3d m_saveOffset;
+
+    bool m_createMode;
+    App::Document* m_doc;
+    bool m_closing{false};  // the hatch or its view was deleted, the task closes
+    fastsignals::scoped_connection m_deletedObjectConnection;
+    int m_tid{0};  // the transaction that creates the hatch, open until OK or Cancel
 
 };
 
