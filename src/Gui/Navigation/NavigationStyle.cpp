@@ -1595,6 +1595,9 @@ void NavigationStyle::saveCursorPosition(const SoEvent* const ev)
             return;
         }
         SbViewVolume vv = cam->getViewVolume(ratio);
+        if (ratio < 1.0F) {  // see note in the Coin docs, as above in panCamera()
+            vv.scale(1.0F / ratio);
+        }
 
         SbLine line;
         SbVec2f currpos = ev->getNormalizedPosition(vp);
@@ -1627,6 +1630,9 @@ void NavigationStyle::saveCursorPosition(const SoEvent* const ev)
         // its projection on the screen because this information is used in
         // NavigationStyle::spin() for the panning
         SbViewVolume vv = cam->getViewVolume(ratio);
+        if (ratio < 1.0F) {  // see note in the Coin docs, as above in panCamera()
+            vv.scale(1.0F / ratio);
+        }
         vv.projectToScreen(boundingBoxCenter, boundingBoxCenter);
         SbVec2s size = vp.getViewportSizePixels();
         auto tox = static_cast<short>(boundingBoxCenter[0] * size[0]);

@@ -15,7 +15,7 @@ import unittest
 
 import FreeCAD
 import FreeCADGui
-from PySide import QtCore, QtWidgets
+from PySide import QtCore, QtGui, QtWidgets
 
 
 class TestSelectionGateGui(unittest.TestCase):
@@ -410,6 +410,125 @@ class TestToolBarLockCommandGui(unittest.TestCase):
             FreeCADGui.runCommand("Std_ToggleToolBarLock")
             self.assertEqual(self.errors, [])
             self.assertEqual(self.group.GetBool("LockToolBars", False), locked)
+
+
+class TestNarrowViewGui(unittest.TestCase):
+    """A view taller than wide shows more than the height of the camera: Coin fits that height to
+    the smaller side of the view."""
+
+    SIZES = ((300, 560), (560, 300))
+    ORTHOGRAPHIC = (
+        "OrthographicCamera { position 0 0 100 orientation 0 0 1 0 "
+        "nearDistance 1 farDistance 200 focalDistance 100 height 160 }"
+    )
+    PERSPECTIVE = (
+        "PerspectiveCamera { position 0 0 100 orientation 0 0 1 0 "
+        "nearDistance 1 farDistance 200 focalDistance 100 heightAngle 0.785398 }"
+    )
+
+    def setUp(self):
+        self.doc = FreeCAD.newDocument("TestNarrowView")
+        self.addCleanup(FreeCAD.closeDocument, self.doc.Name)
+        self.view = FreeCADGui.getDocument(self.doc.Name).ActiveView
+        self.window = self.view.graphicsView()
+        while not isinstance(self.window, QtWidgets.QMdiSubWindow):
+            self.window = self.window.parentWidget()
+        self.window.showNormal()
+
+    def pump(self, milliseconds=60):
+        loop = QtCore.QEventLoop()
+        QtCore.QTimer.singleShot(milliseconds, loop.quit)
+        loop.exec_()
+
+    def show_camera(self, size, camera):
+        self.window.resize(*size)
+        self.pump()
+        width, height = self.view.getSize()
+        self.assertEqual(width < height, size[0] < size[1])
+        self.view.setCamera("#Inventor V2.1 ascii\n" + camera)
+        self.pump()
+        return width, height
+
+    def test_point_and_pixel_agree(self):
+        """The pixel of a point was another one than where the point is drawn."""
+        for size in self.SIZES:
+            for camera in (self.ORTHOGRAPHIC, self.PERSPECTIVE):
+                width, height = self.show_camera(size, camera)
+                for pixel in ((width // 5, height // 4), (3 * width // 4, 5 * height // 6)):
+                    with self.subTest(size=size, camera=camera[:12], pixel=pixel):
+                        back = self.view.getPointOnViewport(self.view.getPoint(*pixel))
+                        for a, b in zip(back, pixel):
+                            self.assertAlmostEqual(a, b, delta=1)
+
+    def test_size_in_the_status_bar(self):
+        """The height in the status bar was made smaller, not larger."""
+        if QtGui.QGuiApplication.platformName() == "offscreen":
+            self.skipTest("The text changes when the view is painted")
+
+        def shown():
+            for widget in FreeCADGui.getMainWindow().findChildren(QtWidgets.QPushButton):
+                if widget.metaObject().className().endswith("DimensionWidget"):
+                    return widget.text()
+            return ""
+
+        for size in self.SIZES:
+            with self.subTest(size=size):
+                width, height = self.show_camera(size, self.ORTHOGRAPHIC)
+                unit = 160 / min(width, height)
+                expected = [
+                    FreeCAD.Units.Quantity(side * unit, FreeCAD.Units.Length).UserString
+                    for side in (width, height)
+                ]
+                # The text changes when the view is painted, but at most every 100 ms
+                for _ in range(20):
+                    if shown() == " x ".join(expected):
+                        break
+                    self.window.resize(size[0] + 1, size[1])
+                    self.pump(120)
+                    self.window.resize(*size)
+                    self.pump(120)
+                self.assertEqual(shown(), " x ".join(expected))
+
+    def test_rotation_around_the_point_under_the_cursor(self):
+        """With nothing under the cursor, the view turned around a point beside it."""
+        parameters = FreeCAD.ParamGet("User parameter:BaseApp/Preferences/View")
+        mode = parameters.GetInt("RotationMode", 1)
+        self.addCleanup(parameters.SetInt, "RotationMode", mode)
+        parameters.SetInt("RotationMode", 1)
+        self.view.setNavigationType("Gui::BlenderNavigationStyle")
+        viewport = self.view.graphicsView().viewport()
+        ratio = viewport.devicePixelRatioF()
+        qt, kinds = QtCore.Qt, QtCore.QEvent
+
+        def mouse(kind, position, button, buttons):
+            event = QtGui.QMouseEvent(
+                kind, position, viewport.mapToGlobal(position), button, buttons, qt.NoModifier
+            )
+            QtWidgets.QApplication.sendEvent(viewport, event)
+            self.pump(20)
+
+        for size in self.SIZES:
+            with self.subTest(size=size):
+                self.show_camera(size, self.ORTHOGRAPHIC)
+                start = QtCore.QPoint(viewport.width() // 4, viewport.height() // 4)
+                pixel = (
+                    round(start.x() * ratio),
+                    round((viewport.height() - start.y() - 1) * ratio),
+                )
+                centre = self.view.getPoint(*pixel)
+                centre.z = 0  # the focal plane; getPoint() may give another depth
+                before = self.view.getCameraOrientation()
+                mouse(kinds.MouseMove, start, qt.NoButton, qt.NoButton)
+                mouse(kinds.MouseButtonPress, start, qt.MiddleButton, qt.MiddleButton)
+                for step in range(1, 6):
+                    position = start + QtCore.QPoint(8 * step, 5 * step)
+                    mouse(kinds.MouseMove, position, qt.NoButton, qt.MiddleButton)
+                after = self.view.getCameraOrientation()
+                now = self.view.getPointOnViewport(centre)
+                mouse(kinds.MouseButtonRelease, position, qt.MiddleButton, qt.NoButton)
+                self.assertFalse(after.isSame(before, 0.05), "The view did not turn")
+                for a, b in zip(now, pixel):
+                    self.assertAlmostEqual(a, b, delta=3)
 
 
 class TestPointFarOutsideTheViewGui(unittest.TestCase):

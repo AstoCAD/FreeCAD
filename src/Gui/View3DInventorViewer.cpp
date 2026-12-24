@@ -3779,11 +3779,12 @@ void View3DInventorViewer::getDimensions(float& fHeight, float& fWidth) const
         // NOLINTEND
     }
 
+    // Coin fits the height of the camera to the smaller side of the view
     if (aspectRatio > 1.0) {
         fWidth *= aspectRatio;
     }
-    else {
-        fHeight *= aspectRatio;
+    else if (aspectRatio > 0.0) {
+        fHeight /= aspectRatio;
     }
 }
 
@@ -4174,6 +4175,12 @@ SbVec2s View3DInventorViewer::getPointOnViewport(const SbVec3f& pnt) const
     float fRatio = vp.getViewportAspectRatio();
     const SbVec2s& sp = vp.getViewportSizePixels();
     SbViewVolume vv = this->getSoRenderManager()->getCamera()->getViewVolume(fRatio);
+
+    // A view that is taller than wide shows more than the camera's height, see the note in the
+    // Coin docs for SoCamera::getViewVolume about the viewport mapping
+    if (fRatio < 1.0F) {
+        vv.scale(1.0F / fRatio);
+    }
 
     SbVec3f pt(pnt);
     vv.projectToScreen(pt, pt);
