@@ -95,6 +95,7 @@ TaskProjGroup::TaskProjGroup(TechDraw::DrawView* featView, bool mode) :
         throw Base::RuntimeError("TaskProjGroup - Parent page not found");
     }
     m_viewName = view->getNameInDocument();
+    m_openedName = m_viewName;
     Gui::Document* activeGui = Gui::Application::Instance->getDocument(m_page->getDocument());
     Gui::ViewProvider* vp = activeGui->getViewProvider(m_page);
     auto* dvp = static_cast<ViewProviderPage*>(vp);
@@ -981,11 +982,15 @@ bool TaskProjGroup::reject()
     doc->abortCommand();
 
     if (!getCreateMode()) {
-        // Restore views to initial spacing
-        auto* group = dynamic_cast<TechDraw::DrawProjGroup*>(
-            m_page->getDocument()->getObject(m_viewName.c_str()));
-        if (group) {
+        // The task may have turned a view into a group or back: look for the one that is back now.
+        auto* opened = m_page->getDocument()->getObject(m_openedName.c_str());
+        if (auto* group = dynamic_cast<TechDraw::DrawProjGroup*>(opened)) {
+            // Restore views to initial spacing
             group->autoPositionChildren();
+        }
+        else if (auto* edited = dynamic_cast<TechDraw::DrawView*>(opened)) {
+            // The page still shows the changes that were rolled back.
+            edited->recomputeFeature();
         }
     }
     Gui::Command::runCommand(Gui::Command::Gui, "Gui.ActiveDocument.resetEdit()");

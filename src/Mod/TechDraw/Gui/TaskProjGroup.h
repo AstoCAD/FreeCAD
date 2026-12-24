@@ -129,6 +129,7 @@ private:
     TechDraw::DrawProjGroup* multiView;
     bool m_createMode;
     std::string m_viewName;
+    std::string m_openedName;  // the view the task was opened with, a cancel brings it back
 
     bool blockUpdate{true};
     bool blockCheckboxes;

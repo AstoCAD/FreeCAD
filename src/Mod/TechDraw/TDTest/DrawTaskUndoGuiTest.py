@@ -108,8 +108,30 @@ class DrawTaskUndoGuiTest(unittest.TestCase):
     def test_undo_closes_projection_group_task(self):
         self._create_then_undo("TechDraw_ProjectionGroup")
 
-    def _base_view(self):
-        view = self.doc.addObject("TechDraw::DrawViewPart", "BaseView")
+    def test_cancel_edit_redraws_view(self):
+        """The page showed the cancelled scale until the next recompute"""
+        view = self._base_view()
+        item = next(item for item in self._page_widget().scene().items()
+                    if item.data(0) == "QGIV" and item.data(1) == view.Name)
+        width = item.sceneBoundingRect().width()
+        Gui.ActiveDocument.setEdit(view.Name, 0)
+        self.assertTrue(self._wait(Gui.Control.activeDialog), "The edit task did not open")
+        self._pump(300)
+        main_window = Gui.getMainWindow()
+        main_window.findChild(QtWidgets.QComboBox, "cmbScaleType").setCurrentIndex(2)
+        main_window.findChild(QtWidgets.QSpinBox, "sbScaleNum").setValue(9)
+        self.assertTrue(
+            self._wait(lambda: item.sceneBoundingRect().width() > 1.2 * width, 5),
+            "The new scale is not shown",
+        )
+        Gui.Control.activeTaskDialog().reject()
+        self.assertTrue(
+            self._wait(lambda: abs(item.sceneBoundingRect().width() - width) < 1, 5),
+            "The page still shows the cancelled scale",
+        )
+
+    def _base_view(self, type_id="TechDraw::DrawViewPart"):
+        view = self.doc.addObject(type_id, "BaseView")
         self.page.addView(view)
         view.Source = [self.box]
         view.Direction = App.Vector(0, 0, 1)
@@ -510,6 +532,37 @@ class DrawTaskUndoGuiTest(unittest.TestCase):
         self._pump(300)
         self.assertIsNone(self.doc.getObject(name), "The hatch was not deleted")
         self.assertFalse(Gui.Control.activeDialog(), "The hatch task must close with its hatch")
+
+    def test_cancel_view_turned_into_group(self):
+        """Cancel used the group that it had just removed"""
+        for _ in range(3):
+            view = self._base_view("TechDraw::DrawProjGroupItem")  # as TechDraw_View makes it
+            scale = view.Scale
+            Gui.ActiveDocument.setEdit(view.Name, 0)
+            self.assertTrue(self._wait(Gui.Control.activeDialog), "The edit task did not open")
+            self._pump(300)
+            main_window = Gui.getMainWindow()
+            box = next(
+                box for box in (main_window.findChild(QtWidgets.QCheckBox, f"chkView{index}")
+                                for index in range(10))
+                if box and box.isVisible() and box.isEnabled() and not box.isChecked()
+            )
+            QtCore.QTimer.singleShot(0, box.click)
+            self.assertTrue(
+                self._wait(lambda: any(obj.isDerivedFrom("TechDraw::DrawProjGroup")
+                                       for obj in self.doc.Objects)),
+                "The view was not turned into a group",
+            )
+            self._pump(300)
+            Gui.Control.activeTaskDialog().reject()
+            self._pump(500)
+            self.assertFalse(
+                [obj.Name for obj in self.doc.Objects
+                 if obj.isDerivedFrom("TechDraw::DrawProjGroup")])
+            self.assertEqual(self.page.Views, [view])
+            self.assertEqual(view.Scale, scale)
+            self.doc.removeObject(view.Name)
+            self._pump(100)
 
     def test_reset_after_deleting_new_broken_out_section(self):
         view = self._base_view()
