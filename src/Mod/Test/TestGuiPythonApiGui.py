@@ -315,6 +315,73 @@ class TestSelectionGateWithoutActiveViewGui(unittest.TestCase):
         self.assertEqual(FreeCADGui.Selection.getSelection(self.doc.Name), [])
 
 
+class TestGroupCommandWithoutToolBarGui(unittest.TestCase):
+    """Group commands set the icon of their action after running. It did not exist when no menu or
+    toolbar with the command had been built, and running the command read a null pointer."""
+
+    def setUp(self):
+        import PartGui  # noqa: F401
+
+        self.doc = FreeCAD.newDocument("TestGroupCommand")
+        for name in ("First", "Second"):
+            self.doc.addObject("Part::Box", name)
+        self.doc.recompute()
+        self.texts = []
+        # Messages wait for the user
+        self.timer = QtCore.QTimer()
+        self.timer.timeout.connect(self.close_dialog)
+        self.timer.start(100)
+
+    def tearDown(self):
+        self.timer.stop()
+        FreeCADGui.Selection.clearSelection()
+        FreeCAD.closeDocument(self.doc.Name)
+
+    def close_dialog(self):
+        dialog = QtWidgets.QApplication.activeModalWidget()
+        if dialog:
+            self.texts.append(dialog.text() if isinstance(dialog, QtWidgets.QMessageBox) else "")
+            dialog.close()
+
+    def test_run_command(self):
+        for name in ("Part_CompJoinFeatures", "Part_CompSplitFeatures"):
+            with self.subTest(command=name):
+                self.texts.clear()
+                FreeCADGui.Selection.clearSelection()
+                for obj in self.doc.Objects:
+                    FreeCADGui.Selection.addSelection(obj)
+                command = FreeCADGui.Command.get(name)
+                self.assertTrue(command.isActive())
+                FreeCADGui.runCommand(name, 0)
+                self.assertNotIn("Access violation", self.texts)
+                self.assertTrue(command.getAction())
+
+
+class TestCreateCheckedActionGui(unittest.TestCase):
+    """FEM_PostApplyChanges checks its action while it is created. That runs the command, which
+    must not create the action again."""
+
+    def test_create_action(self):
+        try:
+            import FemGui  # noqa: F401
+        except ImportError:
+            self.skipTest("FEM is not available")
+        command = FreeCADGui.Command.get("FEM_PostApplyChanges")
+        if not command:
+            self.skipTest("FEM is built without VTK")
+        parameters = FreeCAD.ParamGet("User parameter:BaseApp/Preferences/Mod/Fem/General")
+        before = parameters.GetBool("PostAutoRecompute", True)
+        self.addCleanup(parameters.SetBool, "PostAutoRecompute", before)
+        parameters.SetBool("PostAutoRecompute", True)
+        # Only then is the command active
+        document = FreeCAD.newDocument("TestCreateCheckedAction")
+        self.addCleanup(FreeCAD.closeDocument, document.Name)
+        FreeCADGui.runCommand("FEM_PostApplyChanges", 1)
+        actions = command.getAction()
+        self.assertEqual(len(actions), 1)
+        self.assertTrue(actions[0].isChecked())
+
+
 class TestToolBarLockCommandGui(unittest.TestCase):
     """The command run by a macro set the state of its action, which ran the command again,
     until the stack was full."""

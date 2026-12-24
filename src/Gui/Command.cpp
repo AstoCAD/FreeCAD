@@ -488,6 +488,14 @@ void Command::_invoke(int id, bool disablelog)
 
         // check if it really works NOW (could be a delay between click deactivation of the button)
         if (isActive()) {
+            // Many group commands use their action in activated(). It does not exist yet when the
+            // command is run from Python before a menu or toolbar with it has been built.
+            // A signal of the action comes from an action that exists, or that createAction() is
+            // just making: creating it here once more would never end.
+            if (triggerSource() != TriggerAction) {
+                initAction();
+            }
+
             auto manager = getGuiApplication()->macroManager();
 
             if (!logdisabler) {
