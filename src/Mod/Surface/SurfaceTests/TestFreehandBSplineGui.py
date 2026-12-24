@@ -284,6 +284,36 @@ class TestFreehandBSplineGui(unittest.TestCase):
         self.assertLess((created.Points[1] - App.Vector(10, 7, 0)).Length, 1e-6)
         self.finish()
 
+    def test_points_are_picked_where_they_are_drawn_in_a_narrow_view(self):
+        window = self.view.graphicsView()
+        while not isinstance(window, self.Widgets.QMdiSubWindow):
+            window = window.parentWidget()
+        window.showNormal()
+        for size in ((300, 560), (560, 300)):
+            window.resize(*size)
+            for _ in range(5):
+                self.Widgets.QApplication.processEvents()
+                self.Gui.updateGui()
+            self.view.setCamera(
+                "#Inventor V2.1 ascii\nOrthographicCamera { position 0 0 100 "
+                "orientation 0 0 1 0 focalDistance 100 height 80 }"
+            )
+            width, height = self.gl.width(), self.gl.height()
+            self.assertEqual(width < height, size[0] < size[1])
+            # The camera shows its height across the smaller side of the view
+            pixels = min(width, height) / 80
+            for index in (1, 3):
+                with self.subTest(size=size, index=index):
+                    point = self.curve.Points[index]
+                    self.table.clearSelection()
+                    self.click(
+                        self.Core.QPointF(
+                            width / 2 + point.x * pixels, height / 2 - point.y * pixels
+                        )
+                    )
+                    rows = [row.row() for row in self.table.selectionModel().selectedRows()]
+                    self.assertEqual(rows, [index])
+
     def test_point_clicks_take_priority_over_coordinate_labels(self):
         for dx, dy in ((0, 0), (5, 3), (8, 5), (9, 0)):
             self.table.clearSelection()

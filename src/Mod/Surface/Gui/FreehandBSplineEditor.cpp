@@ -101,6 +101,19 @@ struct EditStyle
         return result;
     }
 };
+// The view volume as it is drawn: a view that is taller than wide shows more than the height of
+// the camera, see View3DInventorViewer::getPointOnViewport()
+SbViewVolume drawnVolume(const Gui::View3DInventorViewer* viewer)
+{
+    const auto size = viewer->getGLWidget()->size();
+    const float aspect = static_cast<float>(size.width()) / static_cast<float>(size.height());
+    SbViewVolume volume = viewer->getCamera()->getViewVolume(aspect);
+    if (aspect < 1) {
+        volume.scale(1 / aspect);
+    }
+    return volume;
+}
+
 SbVec3f coin(const Base::Vector3d& p)
 {
     return SbVec3f(static_cast<float>(p.x), static_cast<float>(p.y), static_cast<float>(p.z));
@@ -506,9 +519,7 @@ QPointF FreehandBSplineEditor::screen(const Base::Vector3d& p) const
 {
     const auto size = viewer->getGLWidget()->size();
     SbVec3f projected;
-    viewer->getCamera()
-        ->getViewVolume(static_cast<float>(size.width()) / size.height())
-        .projectToScreen(coin(p), projected);
+    drawnVolume(viewer).projectToScreen(coin(p), projected);
     return {projected[0] * size.width(), (1 - projected[1]) * size.height()};
 }
 Base::Vector3d FreehandBSplineEditor::onViewPlane(
@@ -517,7 +528,7 @@ Base::Vector3d FreehandBSplineEditor::onViewPlane(
 ) const
 {
     const auto size = viewer->getGLWidget()->size();
-    auto volume = viewer->getCamera()->getViewVolume(static_cast<float>(size.width()) / size.height());
+    const auto volume = drawnVolume(viewer);
     SbLine ray;
     volume.projectPointToLine(
         SbVec2f(
