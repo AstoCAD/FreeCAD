@@ -928,6 +928,14 @@ class TaskAssemblyCreateSimulation(QtCore.QObject):
             if obj in Dynamics.inputs_for_study(self.simFeaturePy):
                 self.inputRefreshTimer.start(0)
 
+    def slotBeforeCloseTransaction(self, abort):
+        # Undo commits what this panel has changed. Take the poses of the playback out
+        # of it first, otherwise a redo leaves the components at the frame shown.
+        if abort or self.doc != App.ActiveDocument or not self.doc.HasPendingTransaction:
+            return
+        if Gui.Control.activeDialog(Gui.getDocument(self.doc)):  # not closed by a script
+            self.restorePlacements()
+
     def setUiInitialValues(self):
         for name, label in (
             ("Automatic", translate("Assembly", "Automatic")),
@@ -1021,6 +1029,10 @@ class TaskAssemblyCreateSimulation(QtCore.QObject):
         # A study removed meanwhile (deleted, or its creation undone) keeps its
         # Document but is no longer attached to it.
         if not simulation or not simulation.isAttachedToDocument():
+            return
+        # The panel works on the assembly in edit mode, which the user can leave
+        # while the panel of an input is open.
+        if UtilsAssembly.activeAssembly() != simulation.Assembly:
             return
         # A deferred reopen must not build a panel (transaction, observer,
         # global task) when another dialog took the document in the meantime.

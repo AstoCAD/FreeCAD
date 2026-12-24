@@ -36,6 +36,8 @@ if App.GuiUp:
     import CommandCreateInitialVelocity
     import CommandCreateFriction
     import CommandCreateSimulation as SimulationCommand
+    import CommandPointMeasurement
+    import CommandSimulationEvent
     import Dynamics
     import JointObject
     import UtilsAssembly
@@ -628,6 +630,178 @@ class TestSimulationTabs(unittest.TestCase):
                 panel = SimulationCommand.activeSimulationTask()
                 self.assertIsNotNone(panel, "the panel stays open without its object")
                 self.assertEqual(panel.simFeaturePy, simulation)
+
+    def saveResults(self, simulation):
+        """Recorded motion of the second box: two samples, 20 mm apart."""
+        body = {
+            "Placements": [[0, 0, z, 0, 0, 0, 1] for z in (0, 20)],
+            **{
+                key: [[0, 0, 0]] * 2
+                for key in ("Velocity", "Acceleration", "AngularVelocity", "AngularAcceleration")
+            },
+        }
+        Dynamics.save_results(
+            simulation, {"SchemaVersion": 2, "Times": [0, 1], "Bodies": {self.second.Name: body}}
+        )
+
+    def openChildPanel(self, module, name, start):
+        """The panel that the call opens in the place of the simulation panel."""
+        panels = []
+        original = getattr(module, name)
+
+        def capture(*args):
+            panels.append(original(*args))
+            return panels[-1]
+
+        with patch.object(module, name, side_effect=capture):
+            start()
+            QtWidgets.QApplication.processEvents()
+        self.assertEqual(len(panels), 1)
+        self.assertIsNone(SimulationCommand.activeSimulationTask())
+        return panels[0]
+
+    def openEvent(self):
+        simulation = SimulationCommand.activeSimulationTask().simFeaturePy
+        return self.openChildPanel(
+            CommandSimulationEvent, "Task", lambda: CommandSimulationEvent.edit(simulation)
+        )
+
+    def openMeasurement(self):
+        panel = SimulationCommand.activeSimulationTask()
+        self.saveResults(panel.simFeaturePy)
+        return self.openChildPanel(
+            CommandPointMeasurement, "TaskPointMeasurement", panel.addPointMeasurement
+        )
+
+    def test_undo_closes_the_panels_of_an_event_and_a_measurement(self):
+        """As for the other inputs: a panel that stayed open would edit an object that is gone,
+        and its OK would drop what the user entered without a word."""
+        simulation = self.panel.simFeaturePy
+        for name, start in (("event", self.openEvent), ("measurement", self.openMeasurement)):
+            with self.subTest(panel=name):
+                count = len(self.doc.Objects)
+                child = start()
+                if name == "measurement":
+                    child.slider.setValue(1)
+                    self.assertAlmostEqual(self.second.Placement.Base.z, 20)
+                self.assertEqual(len(self.doc.Objects), count + 1)
+                self.doc.undo()
+                QtWidgets.QApplication.processEvents()
+                self.assertEqual(len(self.doc.Objects), count)
+                self.assertAlmostEqual(self.second.Placement.Base.z, 0)
+                panel = SimulationCommand.activeSimulationTask()
+                self.assertIsNotNone(panel, "the panel stays open without its object")
+                self.assertEqual(panel.simFeaturePy, simulation)
+
+    def test_redo_does_not_bring_back_the_playback(self):
+        """Undo commits what an open panel has changed. The poses of the frame it shows are not
+        a part of that: after a redo the components are where the user had put them."""
+        simulation = self.panel.simFeaturePy
+        self.saveResults(simulation)
+        self.panel.accept()
+        QtWidgets.QApplication.processEvents()
+        reopen = SimulationCommand.TaskAssemblyCreateSimulation.reopen
+        for name in ("simulation", "measurement"):
+            with self.subTest(panel=name):
+                reopen(simulation)
+                panel = SimulationCommand.activeSimulationTask()
+                if name == "simulation":
+                    panel.form.FramesPerSecondSpinBox.setValue(12)
+                    panel.setFrameValue(2)
+                else:
+                    self.openMeasurement().slider.setValue(1)
+                self.assertAlmostEqual(self.second.Placement.Base.z, 20)
+                self.doc.undo()
+                QtWidgets.QApplication.processEvents()
+                self.assertAlmostEqual(self.second.Placement.Base.z, 0)
+                panel = SimulationCommand.activeSimulationTask()
+                if panel:
+                    panel.reject()
+                    QtWidgets.QApplication.processEvents()
+                self.assertEqual(self.doc.RedoCount, 1)
+                self.doc.redo()
+                self.assertAlmostEqual(self.second.Placement.Base.z, 0)
+
+    def test_panel_closed_by_a_script_leaves_the_components_alone(self):
+        """Such a panel hears neither OK nor Cancel. It must not put components back later."""
+        simulation = self.panel.simFeaturePy
+        self.saveResults(simulation)
+        for name in ("simulation", "measurement"):
+            with self.subTest(panel=name):
+                panel = SimulationCommand.activeSimulationTask()
+                if name == "measurement":
+                    panel = self.openMeasurement()
+                Gui.Control.closeDialog()
+                QtWidgets.QApplication.processEvents()
+                self.doc.commitTransaction()
+                self.doc.openTransaction("Move")
+                self.second.Placement.Base.z = 7
+                self.doc.commitTransaction()
+                self.assertAlmostEqual(self.second.Placement.Base.z, 7)
+                self.second.Placement.Base.z = 0
+                if name == "simulation":
+                    # Its timers are gone with the panel: release() cannot be used.
+                    App.removeDocumentObserver(panel)
+                    SimulationCommand._active_simulation_task = None
+                    SimulationCommand.TaskAssemblyCreateSimulation.reopen(simulation)
+        self.doc.removeObject(simulation.Name)
+        panel.slotBeforeCloseTransaction(False)
+        App.removeDocumentObserver(panel)
+
+    def test_ok_after_deleting_the_event_or_the_measurement(self):
+        for name, start in (("event", self.openEvent), ("measurement", self.openMeasurement)):
+            with self.subTest(panel=name):
+                child = start()
+                if name == "measurement":
+                    child.measurement.Point = (self.second, ["Vertex1"])
+                    child.refresh()
+                    self.assertTrue(child.samples)
+                    child.slider.setValue(1)
+                    self.doc.removeObject(child.measurement.Name)
+                else:
+                    self.doc.removeObject(child.event.Name)
+                self.clickTaskButton(QtWidgets.QDialogButtonBox.Ok)
+                self.assertIsNotNone(SimulationCommand.activeSimulationTask())
+                self.assertAlmostEqual(self.second.Placement.Base.z, 0)
+
+    def test_event_edited_while_the_assembly_is_not(self):
+        """A double-click on an event in the tree, as after opening a file: the assembly gets
+        edited, and closing the panel shows the simulation."""
+        simulation = self.panel.simFeaturePy
+        self.openEvent()
+        event = CommandSimulationEvent.Events.events(simulation)[0]
+        # Give it an action, so that the simulation accepts the event.
+        event.Targets = [Dynamics.create_load(simulation, "Force", self.second)]
+        event.Actions = '[{"kind": "Deactivate"}]'
+        self.doc.commitTransaction()
+        Gui.Control.closeDialog()
+        self.active.stop()  # The real edit mode from here on.
+        gui_doc = Gui.getDocument(self.doc.Name)
+        gui_doc.resetEdit()
+        self.assertIsNone(UtilsAssembly.activeAssembly())
+        for button in (QtWidgets.QDialogButtonBox.Cancel, QtWidgets.QDialogButtonBox.Ok):
+            with self.subTest(button=button):
+                event.ViewObject.Proxy.doubleClicked(event.ViewObject)
+                QtWidgets.QApplication.processEvents()
+                self.assertEqual(UtilsAssembly.activeAssembly(), self.assembly)
+                self.clickTaskButton(button)
+                panel = SimulationCommand.activeSimulationTask()
+                self.assertIsNotNone(panel)
+                self.assertEqual(panel.simFeaturePy, simulation)
+                panel.reject()
+                QtWidgets.QApplication.processEvents()
+                gui_doc.resetEdit()
+
+    def test_simulation_is_not_shown_after_leaving_the_assembly(self):
+        """The simulation panel needs its assembly in edit mode. The user can leave that mode
+        while the panel of an input is open."""
+        simulation = self.panel.simFeaturePy
+        self.panel.accept()
+        QtWidgets.QApplication.processEvents()
+        with patch.object(UtilsAssembly, "activeAssembly", return_value=None):
+            SimulationCommand.TaskAssemblyCreateSimulation.reopen(simulation, "eventsTab")
+        self.assertIsNone(SimulationCommand.activeSimulationTask())
+        self.assertFalse(Gui.Control.activeDialog())
 
     def test_deferred_reopen_keeps_a_dialog_opened_meanwhile(self):
         study = self.panel.simFeaturePy

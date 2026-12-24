@@ -368,8 +368,10 @@ class TestSimulationEvents(unittest.TestCase):
         stale.Suppressed = True
         measured = self.event(load)
         measured.Trigger = "Measurement"  # Component is empty.
+        measured.Suppressed = True  # An incomplete event would keep the other from being accepted.
         for event, prop, shown in ((after, "PreviousEvent", first),
                                    (measured, "Component", self.body)):
+            event.Suppressed = False
             self.study.Document.openTransaction("Edit event")
             panel = CommandSimulationEvent.Task(self.study, event)
             try:

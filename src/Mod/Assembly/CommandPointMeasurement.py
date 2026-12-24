@@ -64,6 +64,7 @@ def edit(study, measurement=None):
         raise
     if dialog is not None:
         dialog.setAutoCloseOnDeletedDocument(True)
+        dialog.setAutoCloseOnTransactionChange(True)
         dialog.setDocumentName(study.Document.Name)
     return True
 
@@ -192,6 +193,7 @@ class TaskPointMeasurement:
             self.view.getSceneGraph().removeChild(self.root)
             self.restorePlacements()
             raise
+        App.addDocumentObserver(self)
 
     def useSelection(self, point):
         selections = Gui.Selection.getSelectionEx("*", 0)
@@ -361,18 +363,47 @@ class TaskPointMeasurement:
                 component.Placement = placement
                 component.purgeTouched()
 
+    def slotBeforeCloseTransaction(self, abort):
+        # Undo commits what this panel has changed. Take the poses of the playback out
+        # of it first, otherwise a redo leaves the components at the frame shown.
+        if abort or Dynamics.is_deleted(self.study):
+            return
+        doc = self.study.Document
+        if doc != App.ActiveDocument or not doc.HasPendingTransaction:
+            return
+        if Gui.Control.activeDialog(Gui.getDocument(doc)):  # not closed by a script
+            self.restorePlacements()
+
+    def autoClosedOnDeletedDocument(self):
+        App.removeDocumentObserver(self)
+
+    def autoClosedOnTransactionChange(self):
+        # Undo/redo committed and replayed this panel's pending transaction,
+        # placements included; there is nothing left to commit or abort.
+        self.release()
+        self.reopenSimulation()
+
+    def release(self):
+        """Stop the playback and take the trajectory out of the view."""
+        self.closed = True
+        App.removeDocumentObserver(self)
+        self.timer.stop()
+        self.view.getSceneGraph().removeChild(self.root)
+
     def finish(self, accepted):
         if self.closed:
             return
-        self.closed = True
-        self.timer.stop()
-        self.view.getSceneGraph().removeChild(self.root)
+        self.release()
         self.restorePlacements()
         if accepted:
-            Dynamics.purge_touched(self.measurement, self.study)
+            if not Dynamics.is_deleted(self.measurement):
+                Dynamics.purge_touched(self.measurement, self.study)
             self.study.Document.commitTransaction()
         else:
             self.study.Document.abortTransaction()
         Gui.Control.closeDialog()
+        self.reopenSimulation()
+
+    def reopenSimulation(self):
         import CommandCreateSimulation as Simulation
         QtCore.QTimer.singleShot(0, lambda: Simulation.TaskAssemblyCreateSimulation.reopen(self.study, "resultsTab"))

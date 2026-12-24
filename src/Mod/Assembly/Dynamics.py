@@ -171,6 +171,15 @@ def purge_touched(*objects):
             obj.purgeTouched()
 
 
+def is_deleted(obj):
+    """Return True when *obj* is no longer in its document, as after a deletion while a
+    task panel edits it. Reading an object that was also created meanwhile raises."""
+    try:
+        return not obj.isAttachedToDocument()
+    except ReferenceError:
+        return True
+
+
 def is_study(obj):
     return isinstance(getattr(obj, "Proxy", None), Study)
 

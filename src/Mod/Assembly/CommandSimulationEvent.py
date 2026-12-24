@@ -30,6 +30,7 @@ from PySide import QtCore, QtWidgets
 
 import Dynamics
 import SimulationEvents as Events
+import UtilsAssembly
 
 translate = App.Qt.translate
 
@@ -41,6 +42,9 @@ def edit(study, event=None):
         task.suspendForChildTask()
     elif Gui.Control.activeTaskDialog():
         Gui.Control.activeTaskDialog().reject()
+    # Closing the panel shows the simulation, which needs its assembly in edit mode.
+    if UtilsAssembly.activeAssembly() != study.Assembly:
+        Gui.ActiveDocument.setEdit(study.Assembly)
     Gui.ActiveDocument.openCommand("Edit Event" if event else "Add Event")
     if event is None:
         event = Events.create(study)
@@ -49,6 +53,7 @@ def edit(study, event=None):
     dialog = Gui.Control.showDialog(panel)
     if dialog is not None:
         dialog.setAutoCloseOnDeletedDocument(True)
+        dialog.setAutoCloseOnTransactionChange(True)
         dialog.setDocumentName(study.Document.Name)
 
 
@@ -297,6 +302,10 @@ class Task:
 
     def accept(self):
         obj = self.event
+        if Dynamics.is_deleted(obj):
+            Gui.ActiveDocument.commitCommand()
+            self.finish()
+            return True
         values = self.values()
         if any(target is None for target in values["Targets"]):
             self.message.setText(translate("Assembly", "Select a motion or load for each action."))
@@ -336,8 +345,16 @@ class Task:
         self.finish()
         return True
 
+    def autoClosedOnTransactionChange(self):
+        # Undo/redo committed and replayed this panel's pending transaction;
+        # there is nothing left to commit or abort.
+        self.reopenSimulation()
+
     def finish(self):
         Gui.Control.closeDialog()
+        self.reopenSimulation()
+
+    def reopenSimulation(self):
         import CommandCreateSimulation as Simulation
         QtCore.QTimer.singleShot(0, lambda: Simulation.TaskAssemblyCreateSimulation.reopen(self.study, "eventsTab"))
 
