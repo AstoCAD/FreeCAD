@@ -189,8 +189,10 @@ void TaskSketchBasedParameters::onSelectReference(AllowSelectionFlags allow)
 
         if (AllowSelectionFlags::Int(allow) != int(AllowSelection::NONE)) {
             startReferenceSelection(sketchBased, prevSolid);
-            this->blockSelection(false);
+            // This is not the user emptying the field: do not drop the reference that is set
+            this->blockSelection(true);
             Gui::Selection().clearSelection();
+            this->blockSelection(false);
             Gui::Selection().addSelectionGate(new ReferenceSelection(prevSolid, allow));
         }
         else {

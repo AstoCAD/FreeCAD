@@ -248,6 +248,43 @@ class PartDesignGuiTestCases(unittest.TestCase):
             if Gui.Control.activeDialog():
                 Gui.Control.closeDialog()
 
+    def checkFaceButtonKeepsReference(self, feature_type, presses):
+        # With something selected, for example the face picked just before, starting to select a
+        # face clears the selection. That must not drop the face which is already set.
+        feature, _ = self.makeLcsPlaneExtrusion(feature_type)
+        expected = feature.UpToFace
+        try:
+            self.assertTrue(Gui.getDocument(self.Doc.Name).setEdit(feature.Name))
+            Gui.updateGui()
+            Gui.Selection.addSelection(self.Doc.Name, feature.Name)
+            button = Gui.getMainWindow().findChild(QtGui.QToolButton, "buttonFace")
+            field = Gui.getMainWindow().findChild(QtGui.QLineEdit, "lineFaceName")
+            name = field.text()
+            self.assertTrue(name)
+            for _ in range(presses):
+                button.click()
+                Gui.updateGui()
+            self.assertEqual(field.text(), name)
+            Gui.Control.activeTaskDialog().accept()
+            Gui.updateGui()
+            self.assertIsNone(Gui.getDocument(self.Doc.Name).getInEdit())
+            self.assertEqual(feature.UpToFace, expected)
+            self.assertAlmostEqual(feature.Shape.Volume, 60)
+        finally:
+            Gui.Selection.clearSelection()
+            Gui.getDocument(self.Doc.Name).resetEdit()
+            if Gui.Control.activeDialog():
+                Gui.Control.closeDialog()
+
+    def testPadFaceButtonPressedOnceKeepsReference(self):
+        self.checkFaceButtonKeepsReference("Pad", 1)
+
+    def testPadFaceButtonPressedTwiceKeepsReference(self):
+        self.checkFaceButtonKeepsReference("Pad", 2)
+
+    def testPocketFaceButtonPressedTwiceKeepsReference(self):
+        self.checkFaceButtonKeepsReference("Pocket", 2)
+
     def testPadEmptyUpToFaceKeepsPlaceholder(self):
         feature, _ = self.makeLcsPlaneExtrusion("Pad")
         feature.Type = "Length"

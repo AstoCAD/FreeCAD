@@ -27,7 +27,7 @@ class TestRevolutionReferencesGui(unittest.TestCase):
         QtCore.QTimer.singleShot(120, loop.quit)
         loop.exec_()
 
-    def checkAcceptance(self, name, two_sides=False, angle=False, lcs=False):
+    def checkAcceptance(self, name, two_sides=False, angle=False, lcs=False, face_presses=0):
         self.doc = App.newDocument(name)
         self.assertEqual(self.doc.Name, name, "Document name must exercise the requested encoding")
         body = self.doc.addObject("PartDesign::Body", "Body")
@@ -87,6 +87,15 @@ class TestRevolutionReferencesGui(unittest.TestCase):
             self.assertIsNotNone(field)
             self.assertEqual(bytes(field.property("FeatureName")), plane2.Name.encode())
             self.assertTrue(field.text())
+        if face_presses:
+            # Starting to select a face clears the selection, but not the face already set.
+            Gui.Selection.addSelection(name, feature.Name)
+            button = Gui.getMainWindow().findChild(QtWidgets.QAbstractButton, "buttonFace")
+            text = field.text()
+            for _ in range(face_presses):
+                button.click()
+                self.pump()
+            self.assertEqual(field.text(), text)
         # This public wrapper clicks the ordinary task's actual AcceptRole
         # button and therefore exercises TaskRevolutionParameters::apply.
         Gui.Control.activeTaskDialog().accept()
@@ -110,6 +119,9 @@ class TestRevolutionReferencesGui(unittest.TestCase):
 
     def testLcsPlaneUpToFaceAccept(self):
         self.checkAcceptance("RevolutionLcsPlane", lcs=True)
+
+    def testFaceButtonPressedTwiceKeepsReference(self):
+        self.checkAcceptance("RevolutionFaceButton", face_presses=2)
 
     def testUnicodeAngleAcceptControl(self):
         self.checkAcceptance("RevolutionAngle\u6f22\u5b57", angle=True)
