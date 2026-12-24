@@ -1766,6 +1766,10 @@ void TaskSketcherElements::onListWidgetElementsItemPressed(QListWidgetItem* it)
     if (rightClickOnSelected)// if user right clicked on a selected item, change nothing.
         return;
 
+    // A range starts and ends at the clicked items. The one that the mouse entered last can be
+    // another one, or none at all.
+    focusItemIndex = ui->listWidgetElements->row(itf);
+
     {
         QSignalBlocker sigblk(ui->listWidgetElements);
 

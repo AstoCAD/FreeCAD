@@ -105,7 +105,7 @@ class TestElementsExternalFilterGui(SketcherGuiTestCase):
         elements = FreeCADGui.getMainWindow().findChild(QtGui.QListWidget, "listWidgetElements")
         self.assertIsNotNone(elements)
 
-        def click(geoId, modifier):
+        def click(geoId, modifier, hover=True):
             item = next(
                 elements.item(row)
                 for row in range(elements.count())
@@ -124,7 +124,8 @@ class TestElementsExternalFilterGui(SketcherGuiTestCase):
                 QtCore.Qt.NoButton,
                 modifier,
             )
-            QtGui.QApplication.sendEvent(elements.viewport(), move)
+            if hover:
+                QtGui.QApplication.sendEvent(elements.viewport(), move)
             QtTest.QTest.mouseClick(elements.viewport(), QtCore.Qt.LeftButton, modifier, pos)
             self.flush_gui(300)
 
@@ -132,6 +133,11 @@ class TestElementsExternalFilterGui(SketcherGuiTestCase):
             selection = FreeCADGui.Selection.getSelectionEx()
             names = selection[0].SubElementNames if selection else ()
             return {name.split(".")[-1] for name in names}
+
+        # The range goes from click to click, also when the list gets no mouse move before them
+        click(0, QtCore.Qt.NoModifier, hover=False)
+        click(2, QtCore.Qt.ShiftModifier, hover=False)
+        self.assertEqual(selectedEdges(), {"Edge1", "Edge2", "Edge3"})
 
         # all rows are visible: the range has every element between the two clicks
         click(0, QtCore.Qt.NoModifier)
