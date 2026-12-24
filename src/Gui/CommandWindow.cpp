@@ -421,7 +421,11 @@ void StdCmdToggleToolBarLock::activated(int iMsg)
 
     manager->setToolBarsLocked(toggled);
 
-    getAction()->setChecked(toggled);
+    // There is no action before a menu or a toolbar shows the command.
+    if (auto* action = getAction()) {
+        // Blocked: the signal of the action would run this command again, without end
+        action->setBlockedChecked(toggled);
+    }
 }
 
 

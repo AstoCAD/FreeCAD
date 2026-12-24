@@ -15,6 +15,7 @@ import unittest
 
 import FreeCAD
 import FreeCADGui
+from PySide import QtCore, QtWidgets
 
 
 class TestSelectionGateGui(unittest.TestCase):
@@ -260,3 +261,33 @@ class TestSelectionGateWithoutActiveViewGui(unittest.TestCase):
         FreeCADGui.Selection.addSelectionGate("SELECT App::DocumentObjectGroup")
         FreeCADGui.Selection.addSelection(self.obj)
         self.assertEqual(FreeCADGui.Selection.getSelection(self.doc.Name), [])
+
+
+class TestToolBarLockCommandGui(unittest.TestCase):
+    """The command run by a macro set the state of its action, which ran the command again,
+    until the stack was full."""
+
+    def setUp(self):
+        self.group = FreeCAD.ParamGet("User parameter:BaseApp/Preferences/General")
+        self.locked = self.group.GetBool("LockToolBars", False)
+        self.errors = []
+        # The exception is shown in a message box, which waits for the user
+        self.timer = QtCore.QTimer()
+        self.timer.timeout.connect(self.close_message_box)
+        self.timer.start(100)
+
+    def tearDown(self):
+        self.timer.stop()
+        self.group.SetBool("LockToolBars", self.locked)
+
+    def close_message_box(self):
+        box = QtWidgets.QApplication.activeModalWidget()
+        if isinstance(box, QtWidgets.QMessageBox):
+            self.errors.append(box.text())
+            box.reject()
+
+    def test_run_command_toggles_once(self):
+        for locked in (not self.locked, self.locked):
+            FreeCADGui.runCommand("Std_ToggleToolBarLock")
+            self.assertEqual(self.errors, [])
+            self.assertEqual(self.group.GetBool("LockToolBars", False), locked)
