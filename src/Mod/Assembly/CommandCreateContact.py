@@ -60,6 +60,7 @@ def _show_task(contact, owner, resume_simulation=None):
     dialog = Gui.Control.showDialog(panel)
     if dialog is not None:
         dialog.setAutoCloseOnDeletedDocument(True)
+        dialog.setAutoCloseOnTransactionChange(True)
         dialog.setDocumentName(contact.Document.Name)
 
 
@@ -503,6 +504,11 @@ class TaskAssemblyCreateContact:
         Gui.ActiveDocument.abortCommand()
         self.reopenSimulation()
         return True
+
+    def autoClosedOnTransactionChange(self):
+        # Undo/redo committed and replayed this panel's pending transaction;
+        # there is nothing left to commit or abort.
+        self.reopenSimulation()
 
     def reopenSimulation(self):
         if self.resume_simulation:

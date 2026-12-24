@@ -605,6 +605,30 @@ class TestSimulationTabs(unittest.TestCase):
         self.assertFalse(panel.animationTimer.isActive())
         self.assertIsNone(SimulationCommand._active_simulation_task)
 
+    def test_undo_closes_the_panel_of_an_input(self):
+        """Undo removes the object that a panel has just created. Its panel closes, and the
+        simulation it was opened from comes back."""
+        simulation = self.panel.simFeaturePy
+        for add in (
+            "addMotionClicked",
+            "addLoadClicked",
+            "addInitialVelocityClicked",
+            "addContactClicked",
+            "addFrictionClicked",
+        ):
+            with self.subTest(add=add):
+                count = len(self.doc.Objects)
+                getattr(SimulationCommand.activeSimulationTask(), add)()
+                QtWidgets.QApplication.processEvents()
+                self.assertIsNone(SimulationCommand.activeSimulationTask())
+                self.assertEqual(len(self.doc.Objects), count + 1)
+                self.doc.undo()
+                QtWidgets.QApplication.processEvents()
+                self.assertEqual(len(self.doc.Objects), count)
+                panel = SimulationCommand.activeSimulationTask()
+                self.assertIsNotNone(panel, "the panel stays open without its object")
+                self.assertEqual(panel.simFeaturePy, simulation)
+
     def test_deferred_reopen_keeps_a_dialog_opened_meanwhile(self):
         study = self.panel.simFeaturePy
         self.panel.accept()

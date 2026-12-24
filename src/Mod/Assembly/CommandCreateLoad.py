@@ -74,6 +74,7 @@ def _showLoadTask(load, owner, resume_simulation=None, new_load=False):
     dialog = Gui.Control.showDialog(panel)
     if dialog is not None:
         dialog.setAutoCloseOnDeletedDocument(True)
+        dialog.setAutoCloseOnTransactionChange(True)
         dialog.setDocumentName(load.Document.Name)
 
 
@@ -980,6 +981,11 @@ class TaskAssemblyCreateLoad:
         Gui.ActiveDocument.abortCommand()
         self.reopenSimulation()
         return True
+
+    def autoClosedOnTransactionChange(self):
+        # Undo/redo committed and replayed this panel's pending transaction;
+        # there is nothing left to commit or abort.
+        self.reopenSimulation()
 
     def reopenSimulation(self):
         if self.resume_simulation:
