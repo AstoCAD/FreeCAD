@@ -86,6 +86,49 @@ class TestGordonSurface(unittest.TestCase):
         self.doc.recompute()
         self.assertNetwork(surface, profiles, guides)
 
+    def test_network_in_placed_part(self):
+        """The surface lies on the curves, whatever Part contains the curves or the surface."""
+        rotated = App.Placement(App.Vector(100, -20, 5), App.Rotation(App.Vector(1, 2, 3), 40))
+        other = App.Placement(App.Vector(-30, 8, 2), App.Rotation(App.Vector(1, 1, 0), 70))
+        shifted = App.Placement(App.Vector(100, 0, 0), App.Rotation())
+        for index, frame in enumerate((App.Placement(), shifted, rotated)):
+            for location in ("root", "same", "other"):
+                with self.subTest(frame=index, location=location):
+                    profiles, guides, surface = self.network()
+                    part = self.doc.addObject("App::Part", "Part")
+                    part.Placement = frame
+                    for curve in profiles + guides:
+                        part.addObject(curve)
+                    target = App.Placement()
+                    if location == "same":
+                        part.addObject(surface)
+                        target = frame
+                    elif location == "other":
+                        container = self.doc.addObject("App::Part", "Container")
+                        container.Placement = target = other
+                        container.addObject(surface)
+                    self.doc.recompute()
+                    self.assertTrue(surface.isValid(), surface.getStatusString())
+                    toSurface = target.inverse() * frame
+                    for curve in profiles + guides:
+                        for point in curve.Shape.discretize(9):
+                            vertex = Part.Vertex(toSurface.multVec(point))
+                            self.assertLessEqual(
+                                surface.Shape.distToShape(vertex)[0], surface.Tolerance * 1.1
+                            )
+
+    def test_repeated_curve_in_placed_part(self):
+        """A curve used twice is still recognized in a placed Part."""
+        profiles, guides, surface = self.network(False)
+        part = self.doc.addObject("App::Part", "Part")
+        part.Placement.Base = App.Vector(100, 0, 0)
+        for curve in profiles + guides:
+            part.addObject(curve)
+        surface.Profiles = [(curve, ["Edge1"]) for curve in profiles + profiles[:1]]
+        self.doc.recompute()
+        self.assertFalse(surface.isValid())
+        self.assertIn("more than once", surface.getStatusString())
+
     def test_flip_and_save_restore(self):
         profiles, guides, surface = self.network(False)
         normal = surface.Shape.Faces[0].normalAt(0.5, 0.5)

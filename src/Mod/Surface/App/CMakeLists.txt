@@ -48,6 +48,8 @@ SET(Surface_SRCS
   FeatureSewing.h
   FeatureCut.cpp
   FeatureCut.h
+  GroupLocations.cpp
+  GroupLocations.h
   Measure.cpp
   Measure.h
 )

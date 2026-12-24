@@ -14,7 +14,6 @@
 #include <TopExp.hxx>
 #include <TopTools_IndexedMapOfShape.hxx>
 #include <App/GeoFeature.h>
-#include <App/GeoFeatureGroupExtension.h>
 #include <App/Document.h>
 #include <BRepBuilderAPI_MakeEdge.hxx>
 #include <GeomAPI_Interpolate.hxx>
@@ -28,9 +27,9 @@
 #include <TColStd_HArray1OfReal.hxx>
 #include <TColStd_HArray1OfBoolean.hxx>
 #include <Base/Exception.h>
-#include <Mod/Part/App/Tools.h>
 
 #include "FeatureFreehandBSpline.h"
+#include "GroupLocations.h"
 
 using namespace Surface;
 PROPERTY_SOURCE(Surface::FreehandBSpline, Part::Spline)
@@ -260,11 +259,8 @@ TopoDS_Shape FreehandBSpline::globalShape(const App::DocumentObject* object, con
     auto shape = Part::Feature::getShape(object, options, subname);
     // Transform only applies the object's own placement. Add the placement of the parts or
     // bodies containing it to work in global coordinates, like the global placement of the curve.
-    auto group = App::GeoFeatureGroupExtension::getGroupOfObject(object);
-    if (group && !shape.IsNull()) {
-        const auto placement
-            = group->getExtensionByType<App::GeoFeatureGroupExtension>()->globalGroupPlacement();
-        shape.Move(Part::Tools::fromPlacement(placement));
+    if (!shape.IsNull()) {
+        shape.Move(GroupLocations().of(object));
     }
     return shape;
 }

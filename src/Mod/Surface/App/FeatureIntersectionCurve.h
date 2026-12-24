@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include <App/PropertyGeo.h>
 #include <App/PropertyLinks.h>
 #include <Mod/Part/App/PartFeature.h>
 #include <Mod/Surface/SurfaceGlobal.h>
@@ -21,6 +22,7 @@ public:
     App::PropertyEnumeration Mode;
     App::PropertyVector Direction1;
     App::PropertyVector Direction2;
+    App::PropertyPlacementList InputGroupPlacements;
 
     short mustExecute() const override;
     App::DocumentObjectExecReturn* execute() override;

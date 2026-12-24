@@ -338,6 +338,186 @@ class TestIntersectionCurve(unittest.TestCase):
             App.closeDocument(self.doc.Name)
             self.doc = App.newDocument("TestIntersectionCurve")
 
+    def frames(self):
+        rotation = App.Rotation(App.Vector(1, 2, 3), 40)
+        return (
+            App.Placement(),
+            App.Placement(App.Vector(100, 0, 0), App.Rotation()),
+            App.Placement(App.Vector(100, -20, 5), rotation),
+        )
+
+    def part(self, placement, *objects):
+        part = self.doc.addObject("App::Part", "Part")
+        part.Placement = placement
+        for obj in objects:
+            part.addObject(obj)
+        return part
+
+    def assertGlobalPoints(self, curve, points):
+        """The curve passes through points, given in document coordinates."""
+        self.assertCurve(curve)
+        frame = curve.getGlobalPlacement() * curve.Placement.inverse()
+        for point in points:
+            local = Part.Vertex(frame.inverse().multVec(point))
+            self.assertLess(curve.Shape.distToShape(local)[0], 1e-5)
+
+    def test_face_in_placed_groups(self):
+        """The result follows the placement of the groups containing the inputs and the curve."""
+
+        def box(typeName="Part::Box"):
+            obj = self.doc.addObject(typeName, "Box")
+            obj.Length = obj.Width = obj.Height = 10
+            return obj
+
+        def inBody(placement):
+            body = self.doc.addObject("PartDesign::Body", "Body")
+            body.Placement = placement
+            solid = box("PartDesign::AdditiveBox")
+            body.addObject(solid)
+            return body, solid
+
+        def atRoot(frame):
+            solid = box()
+            solid.Placement = frame
+            return solid
+
+        def bodyFeature(frame):
+            return inBody(frame)[1]
+
+        def partFeature(frame):
+            solid = box()
+            self.part(frame, solid)
+            return solid
+
+        def nestedFeature(frame):
+            offset = App.Placement(App.Vector(3, 4, 5), App.Rotation(App.Vector(0, 1, 0), 25))
+            body, solid = inBody(offset)
+            self.part(frame * offset.inverse(), body)
+            return solid
+
+        def linkInPart(frame):
+            offset = App.Placement(App.Vector(0, 7, 0), App.Rotation(App.Vector(1, 0, 0), 15))
+            link = self.doc.addObject("App::Link", "BoxLink")
+            link.LinkedObject = box()
+            link.LinkPlacement = offset
+            self.part(frame * offset.inverse(), link)
+            return link
+
+        other = App.Placement(App.Vector(-30, 8, 2), App.Rotation(App.Vector(1, 1, 0), 70))
+        circle = [
+            App.Vector(5 + 2 * math.cos(angle), 5 + 2 * math.sin(angle), 0)
+            for angle in (0, 1, 2.5, 4)
+        ]
+        for makeInput in (atRoot, bodyFeature, partFeature, nestedFeature, linkInPart):
+            for index, frame in enumerate(self.frames()):
+                for inside in (False, True):
+                    with self.subTest(input=makeInput.__name__, frame=index, inside=inside):
+                        solid = makeInput(frame)
+                        tool = self.doc.addObject("Part::Cylinder", "Cylinder")
+                        tool.Radius, tool.Height = 2, 6
+                        tool.Placement = frame * App.Placement(
+                            App.Vector(5, 5, -3), App.Rotation()
+                        )
+                        self.doc.recompute()
+                        faces = Part.makeBox(10, 10, 10).Faces
+                        face = next(
+                            "Face%d" % (i + 1)
+                            for i, item in enumerate(faces)
+                            if abs(item.CenterOfMass.z) < 1e-6
+                        )
+                        curve = self.doc.addObject("Surface::IntersectionCurve", "Curve")
+                        curve.Curve1, curve.Curve2 = (solid, [face]), tool
+                        if inside:
+                            self.part(other, curve)
+                        self.doc.recompute()
+                        self.assertGlobalPoints(curve, [frame.multVec(p) for p in circle])
+                        self.assertAlmostEqual(curve.Shape.Length, 4 * math.pi, places=5)
+
+    def test_same_placed_part(self):
+        """Inputs and curve of one Part give the result of the unplaced Part."""
+        for index, frame in enumerate(self.frames()):
+            with self.subTest(frame=index):
+                first, second, curve = self.profiles()
+                expected = [vertex.Point for vertex in curve.Shape.Vertexes]
+                self.part(frame, first, second, curve)
+                self.doc.recompute()
+                self.assertCurve(curve)
+                points = [vertex.Point for vertex in curve.Shape.Vertexes]
+                self.assertEqual(points, expected)
+
+    def test_profile_normals_in_placed_part(self):
+        """The profile normals follow the placement of the Part containing the sketches."""
+        ends = (App.Vector(0, 0, 0), App.Vector(10, 10, 20))
+        for index, frame in enumerate(self.frames()):
+            for both in (False, True):
+                with self.subTest(frame=index, both=both):
+                    first, second, curve = self.profiles()
+                    if both:
+                        self.part(frame, first, second)
+                    else:
+                        self.part(frame, first)
+                        second.Placement = frame * second.Placement
+                    self.doc.recompute()
+                    self.assertGlobalPoints(curve, [frame.multVec(p) for p in ends])
+                    self.assertAlmostEqual(
+                        curve.Shape.Length, App.Vector(10, 10, 20).Length, places=6
+                    )
+
+    def test_moving_a_group_recomputes(self):
+        """The curve follows when a Part moves, or when it gets into another Part itself."""
+        ends = (App.Vector(0, 0, 0), App.Vector(10, 10, 20))
+        frames = self.frames()
+        first, second, curve = self.profiles()
+        part = self.part(frames[1], first, second)
+        self.doc.recompute()
+        self.assertGlobalPoints(curve, [frames[1].multVec(p) for p in ends])
+        part.Placement = frames[2]
+        self.doc.recompute()
+        self.assertGlobalPoints(curve, [frames[2].multVec(p) for p in ends])
+        part_name = part.Name
+        self.part(frames[1], curve)
+        self.doc.recompute()
+        self.assertGlobalPoints(curve, [frames[2].multVec(p) for p in ends])
+
+        def reopen():
+            with tempfile.TemporaryDirectory() as directory:
+                path = os.path.join(directory, "MovedPart.FCStd")
+                self.doc.saveAs(path)
+                App.closeDocument(self.doc.Name)
+                self.doc = App.openDocument(path)
+            return self.doc.IntersectionCurve, self.doc.getObject(part_name)
+
+        curve, part = reopen()
+        self.assertFalse(curve.MustExecute)
+        # by a small angle only, and saved before the recompute
+        moved = App.Placement(App.Vector(), App.Rotation(App.Vector(0, 0, 1), 0.01)) * frames[2]
+        part.Placement = moved
+        curve, part = reopen()
+        self.assertTrue(curve.MustExecute)
+        self.doc.recompute()
+        self.assertFalse(curve.MustExecute)
+        self.assertGlobalPoints(curve, [moved.multVec(p) for p in ends])
+
+        copies = self.doc.copyObject([curve, curve.Curve1[0], curve.Curve2[0]])
+        self.doc.recompute()
+        copy = next(obj for obj in copies if obj.TypeId == curve.TypeId)
+        first = copy.Curve1[0]
+        self.assertIn(first, copies)
+        frame = first.getGlobalPlacement() * first.Placement.inverse()
+        self.assertGlobalPoints(copy, [frame.multVec(p) for p in ends])
+
+    def test_same_face_in_placed_part(self):
+        """A face used for both inputs is still recognized in a placed Part."""
+        box = self.feature(Part.makeBox(10, 10, 10))
+        self.part(App.Placement(App.Vector(100, 0, 0), App.Rotation()), box)
+        curve = self.intersection((box, ["Face1"]), (box, ["Face1"]))
+        self.assertIn("Invalid", curve.State)
+        self.assertTrue(curve.Shape.isNull())
+        curve.Curve2 = (box, ["Face3"])
+        self.doc.recompute()
+        self.assertCurve(curve)
+        self.assertAlmostEqual(curve.Shape.BoundBox.XMin, 100, places=5)
+
     def test_restore_legacy_object_links(self):
         self.profiles()
         with tempfile.TemporaryDirectory() as directory:

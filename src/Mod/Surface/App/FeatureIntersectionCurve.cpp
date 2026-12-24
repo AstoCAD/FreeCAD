@@ -22,6 +22,7 @@
 #include <Mod/Part/App/TopoShapeOpCode.h>
 
 #include "FeatureIntersectionCurve.h"
+#include "GroupLocations.h"
 
 using namespace Surface;
 
@@ -46,23 +47,38 @@ IntersectionCurve::IntersectionCurve()
         (0.0, 0.0, 0.0),
         "Intersection",
         App::Prop_None,
-        "First extrusion direction in document coordinates; zero uses the profile normal"
+        "First extrusion direction in the coordinates of the Part or Body containing this curve, "
+        "or in document coordinates without one; zero uses the profile normal"
     );
     ADD_PROPERTY_TYPE(
         Direction2,
         (0.0, 0.0, 0.0),
         "Intersection",
         App::Prop_None,
-        "Second extrusion direction in document coordinates; zero uses the profile normal"
+        "Second extrusion direction in the coordinates of the Part or Body containing this curve, "
+        "or in document coordinates without one; zero uses the profile normal"
     );
     Curve1.setScope(App::LinkScope::Global);
     Curve2.setScope(App::LinkScope::Global);
+    ADD_PROPERTY_TYPE(
+        InputGroupPlacements,
+        (Base::Placement()),
+        "Intersection",
+        App::PropertyType(App::Prop_Output | App::Prop_Hidden | App::Prop_ReadOnly),
+        "Placements of the groups of the inputs at the last calculation"
+    );
+    InputGroupPlacements.setValues(std::vector<Base::Placement>());
 }
 
 short IntersectionCurve::mustExecute() const
 {
     if (Curve1.isTouched() || Curve2.isTouched() || Mode.isTouched() || Direction1.isTouched()
-        || Direction2.isTouched()) {
+        || Direction2.isTouched()
+        || haveGroupsMoved(
+            this,
+            {Curve1.getValue(), Curve2.getValue()},
+            InputGroupPlacements.getValues()
+        )) {
         return 1;
     }
     return Part::Feature::mustExecute();
@@ -96,9 +112,9 @@ const char* subName(const App::PropertyLinkSub& link)
     return subs.empty() ? nullptr : subs.front().c_str();
 }
 
-Part::TopoShape inputShape(const App::PropertyLinkSub& link)
+Part::TopoShape inputShape(const App::PropertyLinkSub& link, const TopLoc_Location& location)
 {
-    const auto shape = Part::Feature::getTopoShape(
+    auto shape = Part::Feature::getTopoShape(
         link.getValue(),
         Part::ShapeOption::ResolveLink | Part::ShapeOption::Transform
             | Part::ShapeOption::NeedSubElement | Part::ShapeOption::DontSimplifyCompound,
@@ -109,6 +125,7 @@ Part::TopoShape inputShape(const App::PropertyLinkSub& link)
             && !shape.hasSubShape(TopAbs_FACE))) {
         throw Base::ValueError("Select nonempty shapes or subelements.");
     }
+    shape.move(location);
     return shape;
 }
 
@@ -136,6 +153,7 @@ bool unboundedPlane(const Part::TopoShape& shape, gp_Pln& plane)
 
 gp_Vec extrusionDirection(
     const App::PropertyLinkSub& link,
+    const TopLoc_Location& location,
     const Part::TopoShape& profile,
     const App::PropertyVector& property
 )
@@ -154,6 +172,10 @@ gp_Vec extrusionDirection(
         );
         if (owner && owner->isDerivedFrom<Part::Part2DObject>()) {
             Base::Rotation(matrix).multVec(Base::Vector3d(0, 0, 1), direction);
+            // The matrix has the placement of the object only, the profile is already moved.
+            const auto normal = gp_Vec(direction.x, direction.y, direction.z)
+                                    .Transformed(location.Transformation());
+            direction = Base::Vector3d(normal.X(), normal.Y(), normal.Z());
         }
         else {
             BRepLib_FindSurface plane(profile.getShape(), -1, true);
@@ -281,8 +303,14 @@ App::DocumentObjectExecReturn* IntersectionCurve::execute()
         if (!Curve1.getValue() || !Curve2.getValue()) {
             throw Base::ValueError("Two shapes or subelements are required.");
         }
-        auto first = inputShape(Curve1);
-        auto second = inputShape(Curve2);
+        InputGroupPlacements.setValues(
+            groupPlacements(this, {Curve1.getValue(), Curve2.getValue()})
+        );
+        GroupLocations locations(this);
+        const auto location1 = locations.of(Curve1.getValue());
+        const auto location2 = locations.of(Curve2.getValue());
+        auto first = inputShape(Curve1, location1);
+        auto second = inputShape(Curve2, location2);
         if (first.getShape().IsSame(second.getShape())) {
             throw Base::ValueError("Two different shapes or subelements are required.");
         }
@@ -294,9 +322,9 @@ App::DocumentObjectExecReturn* IntersectionCurve::execute()
         if ((Mode.getValue() == 0 && wholeProfiles) || Mode.getValue() == 2) {
             extrudeProfiles(
                 first,
-                extrusionDirection(Curve1, first, Direction1),
+                extrusionDirection(Curve1, location1, first, Direction1),
                 second,
-                extrusionDirection(Curve2, second, Direction2)
+                extrusionDirection(Curve2, location2, second, Direction2)
             );
         }
         Shape.setValue(joinIntersection(intersect(first, second)));

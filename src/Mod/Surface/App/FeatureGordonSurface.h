@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #pragma once
 
+#include <App/PropertyGeo.h>
 #include <App/PropertyLinks.h>
 #include <Mod/Part/App/FeaturePartSpline.h>
 #include <Mod/Surface/SurfaceGlobal.h>
@@ -19,6 +20,7 @@ public:
     App::PropertyIntegerConstraint MaxSamples;
     App::PropertyBool FlipNormal;
     App::PropertyFloat ApproximationError;
+    App::PropertyPlacementList InputGroupPlacements;
 
     short mustExecute() const override;
     App::DocumentObjectExecReturn* execute() override;
@@ -26,5 +28,8 @@ public:
     {
         return "SurfaceGui::ViewProviderGordonSurface";
     }
+
+private:
+    std::vector<App::DocumentObject*> inputs() const;
 };
 }  // namespace Surface
