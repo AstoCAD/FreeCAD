@@ -682,6 +682,9 @@ QString FileDialog::getExistingDirectory(
         dirName = getPreferredDialogDirectory();
     }
 
+    if (DialogOptions::dontUseNativeFileDialog()) {
+        options |= QFileDialog::DontUseNativeDialog;
+    }
     QString path = QFileDialog::getExistingDirectory(parent, caption, dirName, options);
     // valid path was selected
     if (!path.isEmpty()) {
