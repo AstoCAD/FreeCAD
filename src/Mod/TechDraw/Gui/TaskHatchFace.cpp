@@ -66,6 +66,52 @@
 namespace TechDrawGui
 {
 
+namespace
+{
+// Copy a pattern file over an existing one. The old file is only removed when the new one is there.
+bool replacePatternFile(const QString& source, const QString& target)
+{
+    const QString copy = target + QStringLiteral(".new");
+    QFile::remove(copy);
+    if (!QFile::copy(source, copy)) {
+        return false;
+    }
+    if (!QFile::remove(target)) {
+        QFile::remove(copy);
+        return false;
+    }
+    return QFile::rename(copy, target);
+}
+
+// List the pattern or patterns of a file that is used from the place where it is
+void addPatternFile(QComboBox* box, const QString& filePath, PatternUIType type)
+{
+    const QString name = QFileInfo(filePath).fileName();
+    if (type == PatternUIType::SVG) {
+        const PatternEntry entry = {name, type, filePath, QString()};
+        box->addItem(entry.displayName, QVariant::fromValue(entry));
+        return;
+    }
+    std::string source = filePath.toStdString();
+    for (const std::string& pattern : TechDraw::PATLineSpec::getPatternList(source)) {
+        const QString patternName = QString::fromStdString(pattern);
+        const PatternEntry entry = {
+            name + QStringLiteral(" - ") + patternName, type, filePath, patternName};
+        box->addItem(entry.displayName, QVariant::fromValue(entry));
+    }
+}
+
+bool listsPatternFile(const QComboBox* box, const QString& filePath)
+{
+    for (int i = 0; i < box->count(); ++i) {
+        if (box->itemData(i).value<PatternEntry>().filePath == filePath) {
+            return true;
+        }
+    }
+    return false;
+}
+}  // namespace
+
 TaskHatchFace::TaskHatchFace(TechDraw::DrawViewPart* dvp,
                              const std::vector<std::string>& subNames,
                              QWidget* parent)
@@ -377,6 +423,12 @@ void TaskHatchFace::loadDefaults()
             QString::fromStdString(hGrp->GetASCII("HatchLastUsedPatternName", ""));
         lastPattern.type =
             lastPattern.patNameInternal.isEmpty() ? PatternUIType::SVG : PatternUIType::PAT;
+        // A pattern from another place is only listed while a hatch with it is edited
+        const QString lastFile = lastPattern.filePath;
+        if (!lastFile.isEmpty() && !listsPatternFile(ui->patternComboBox, lastFile)
+            && QFile::exists(lastFile)) {
+            addPatternFile(ui->patternComboBox, lastFile, lastPattern.type);
+        }
         for (int i = 0; !lastPattern.filePath.isEmpty() && i < ui->patternComboBox->count(); ++i) {
             if (ui->patternComboBox->itemData(i).value<PatternEntry>() == lastPattern) {
                 index = i;
@@ -385,6 +437,10 @@ void TaskHatchFace::loadDefaults()
         }
     }
 
+    // The file of the last used pattern may be gone, and its index is then not in the list
+    if (index < 0 || index >= ui->patternComboBox->count()) {
+        index = 0;
+    }
     ui->patternComboBox->setCurrentIndex(index);
 
     Base::Color color = TechDraw::DrawHatch::prefSvgHatchColor();
@@ -590,8 +646,10 @@ void TaskHatchFace::onAddCustomPattern()
     // Same form as the paths listed by populatePatternsComboBox, which are compared below
     QString targetFilePath = dir.filePath(fileInfo.fileName());
 
-    bool copyFile = true;
-    if (QFile::exists(targetFilePath)) {
+    // A file taken from the patterns folder itself is there already
+    const bool sameFile = fileInfo == QFileInfo(targetFilePath);
+    bool copyFile = !sameFile;
+    if (!sameFile && QFile::exists(targetFilePath)) {
         if (QMessageBox::question(this,
                                   QObject::tr("File Exists"),
                                   QObject::tr("Pattern file '%1' already exists. Overwrite?")
@@ -601,20 +659,20 @@ void TaskHatchFace::onAddCustomPattern()
             == QMessageBox::No) {
             copyFile = false;
         }
-        else {
-            if (QFile::exists(targetFilePath)) {
-                QFile::remove(targetFilePath);
-            }
-        }
     }
 
     if (copyFile) {
-        if (!QFile::copy(fileName, targetFilePath)) {  // Your original QFile::copy
-            QMessageBox::critical(this,
-                                  QObject::tr("Copy Error"),
-                                  QObject::tr("Could not copy file to '%1'.")
-                                      .arg(QString::fromStdString(targetDirStdPath)));
-            return;
+        const bool copied = QFile::exists(targetFilePath)
+            ? replacePatternFile(fileName, targetFilePath)
+            : QFile::copy(fileName, targetFilePath);
+        if (!copied) {
+            // The program folder is often read only for the user. The hatch keeps its own copy
+            // of the pattern in the document, so the file can be used from where it is.
+            Base::Console().warning("TaskHatchFace: Could not copy the pattern to '{}', "
+                                    "using '{}' instead.\n",
+                                    targetDirStdPath,
+                                    fileName.toStdString());
+            targetFilePath = fileName;
         }
     }
 
@@ -627,7 +685,12 @@ void TaskHatchFace::onAddCustomPattern()
     bool wasLoading = m_isLoading;
     m_isLoading = true;
     populatePatternsComboBox(ui->patternComboBox);  // Repopulate
+    if (targetFilePath == fileName && !sameFile) {
+        addPatternFile(
+            ui->patternComboBox, fileName, isSvg ? PatternUIType::SVG : PatternUIType::PAT);
+    }
     m_isLoading = wasLoading;
+    const int populatedIndex = ui->patternComboBox->currentIndex();
 
     int newIndexToSelect = -1;
     // Find the newly added/selected file
@@ -676,16 +739,20 @@ void TaskHatchFace::onAddCustomPattern()
         if (fallbackIndex != -1) {
             ui->patternComboBox->setCurrentIndex(fallbackIndex);
         }
+        else if (oldComboBoxIndex >= 0) {
+            // the edited hatch uses a pattern from another place, which the new list lacks
+            ui->patternComboBox->addItem(oldSelectedEntry.displayName,
+                                         QVariant::fromValue(oldSelectedEntry));
+            ui->patternComboBox->setCurrentIndex(ui->patternComboBox->count() - 1);
+        }
         else if (ui->patternComboBox->count() > 0) {
             ui->patternComboBox->setCurrentIndex(0);
         }
     }
-    // If the index didn't change but the list might have, or if it did, ensure preview updates.
-    // onPatternChanged handles this if currentIndex changes. If not, call explicitly if necessary.
-    // The setCurrentIndex above should trigger onPatternChanged if index changes.
-    // If index selection results in same index as before, call onParamsChanged to force update
-    if (ui->patternComboBox->currentIndex() == oldComboBoxIndex && newIndexToSelect == -1) {
-        updateHatchObjectPreview();  // Explicitly update if selection did not change
+    // The setCurrentIndex above triggers onPatternChanged only if it changes the index that the
+    // new list started with
+    if (ui->patternComboBox->currentIndex() == populatedIndex) {
+        onPatternChanged(populatedIndex);
     }
 }
 

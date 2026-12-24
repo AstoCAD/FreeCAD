@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 """The face hatch task reuses the last used settings (#21115)."""
 
+from pathlib import Path
+import shutil
+import tempfile
 import unittest
 
 import FreeCAD as App
@@ -18,7 +21,7 @@ PARAM_PATH = "User parameter:BaseApp/Preferences/Mod/TechDraw"
 _SUFFIX = {
     "Integer": "Int",
     "Float": "Float",
-    "Unsigned": "Unsigned",
+    "Unsigned Long": "Unsigned",
     "String": "String",
     "Boolean": "Bool",
 }
@@ -116,4 +119,35 @@ class HatchFaceLastUsedGuiTest(unittest.TestCase):
         )
         self.assertAlmostEqual(self._widget(QtWidgets.QDoubleSpinBox, "rotationSpinBox").value(), 30)
         self.assertAlmostEqual(self._widget(QtWidgets.QDoubleSpinBox, "offsetXSpinBox").value(), 1.5)
+        Gui.Control.activeTaskDialog().reject()
+
+    def testNewHatchAfterPatternFromAnotherPlace(self):
+        """A hatch can use a pattern that is not in the list of a new hatch."""
+        source = sorted(Path(App.getResourceDir(), "Mod", "TechDraw", "Patterns").glob("*.svg"))[0]
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        pattern = Path(folder.name, "own.svg")
+        shutil.copyfile(source, pattern)
+        hatch = self.doc.addObject("TechDraw::DrawHatch", "Hatch")
+        hatch.HatchPattern = pattern.as_posix()
+        hatch.Source = (self.view, ["Face0"])
+        self.doc.recompute()
+
+        Gui.ActiveDocument.setEdit(hatch)
+        self.assertTrue(self._wait(lambda: Gui.Control.activeTaskDialog() is not None))
+        self.assertIn("own.svg", self._widget(QtWidgets.QComboBox, "patternComboBox").currentText())
+        Gui.Control.activeTaskDialog().accept()
+        self.assertTrue(self._wait(lambda: Gui.Control.activeTaskDialog() is None))
+
+        self._open_task()
+        self.assertIn("own.svg", self._widget(QtWidgets.QComboBox, "patternComboBox").currentText())
+        Gui.Control.activeTaskDialog().reject()
+        self.assertTrue(self._wait(lambda: Gui.Control.activeTaskDialog() is None))
+
+        # as in a document from another computer: the file itself is not there
+        pattern.unlink()
+        self._open_task()
+        self.assertGreaterEqual(
+            self._widget(QtWidgets.QComboBox, "patternComboBox").currentIndex(), 0
+        )
         Gui.Control.activeTaskDialog().reject()
