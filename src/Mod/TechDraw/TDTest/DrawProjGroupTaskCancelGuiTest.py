@@ -122,6 +122,42 @@ class DrawProjGroupTaskCancelGuiTest(unittest.TestCase):
         self.assertIn(view, self.page.Views, "Cancel must put the view back on the page")
         self.assertFalse(self.doc.HasPendingTransaction)
 
+    def _click_display_style(self, button):
+        buttons = [b for b in Gui.getMainWindow().findChildren(QtWidgets.QAbstractButton, button)
+                   if b.isVisible()]
+        self.assertEqual(len(buttons), 1, f"The task has no visible {button} button")
+        buttons[0].click()
+        self._pump(300)
+
+    def test_display_style_of_all_and_of_selected_views(self):
+        Gui.Selection.clearSelection()
+        Gui.Selection.addSelection(self.doc.Name, self.box.Name)
+        Gui.runCommand("TechDraw_ProjectionGroup")
+        self.assertTrue(self._wait(Gui.Control.activeDialog), "The creation task did not open")
+        self._pump(300)
+        self._toggle(SECONDARY_BOX)
+        front, second = self.doc.getObject(self._groups()[0]).Views
+        names = front.Name, second.Name
+
+        Gui.Selection.clearSelection()
+        self._click_display_style("tbHiddenEdges")
+        self.assertEqual([front.DisplayStyle, second.DisplayStyle], ["Hidden Edges"] * 2)
+        self.assertTrue(front.HardHidden and second.HardHidden)
+        Gui.Selection.addSelection(self.doc.Name, second.Name)
+        self._pump(100)
+        self._click_display_style("tbVisibleEdges")
+        self.assertEqual([front.DisplayStyle, second.DisplayStyle],
+                         ["Hidden Edges", "Visible Edges"])
+        self.assertFalse(second.HardHidden)
+
+        self._close("accept")
+        self.doc.undo()
+        self.assertEqual(self._groups(), [], "Undo must remove the group in one step")
+        self.doc.redo()
+        self._pump(300)
+        self.assertEqual([self.doc.getObject(name).DisplayStyle for name in names],
+                         ["Hidden Edges", "Visible Edges"])
+
     def _create_group_then_reduce_to_view(self):
         names = {obj.Name for obj in self.doc.Objects}
         Gui.Selection.clearSelection()
