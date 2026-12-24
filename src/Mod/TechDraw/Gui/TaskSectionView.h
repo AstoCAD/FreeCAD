@@ -36,6 +36,8 @@
 #include <utility>
 #include <vector>
 
+#include <fastsignals/signal.h>
+
 class Ui_TaskSectionView;
 class QGraphicsEllipseItem;
 class QGraphicsItem;
@@ -203,6 +205,8 @@ protected:
     void enableAll(bool enable);
 
     void failNoObject();
+    void connectDeletedObject();
+    void slotDeletedObject(const App::DocumentObject& object);
     bool isBaseValid();
     bool isSectionValid();
 
@@ -309,6 +313,7 @@ private:
     // The page's QGVPage is destroyed when its tab is closed while the task is open.
     QPointer<QGVPage> m_graphicsView;
     int m_transactionId{0};
+    fastsignals::scoped_connection m_deletedObjectConnection;
 
     bool m_createMode;
 

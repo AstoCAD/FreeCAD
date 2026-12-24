@@ -738,6 +738,7 @@ TaskSectionView::TaskSectionView(TechDraw::DrawPage* page, QGVPage* graphicsView
     ui->setupUi(this);
     setUiPrimary();
     setPositioningActive(true);
+    connectDeletedObject();
 }
 
 //ctor for create
@@ -769,6 +770,7 @@ TaskSectionView::TaskSectionView(TechDraw::DrawViewPart* base) :
 
     ui->setupUi(this);
     setUiPrimary();
+    connectDeletedObject();
 }
 
 //ctor for edit
@@ -822,6 +824,77 @@ TaskSectionView::TaskSectionView(TechDraw::DrawViewSection* section) :
     updateParallelToVisibility();
     // No page view yet: initializeEditPreview() shows the line controls when it has one.
     setPositioningActive(false);
+    connectDeletedObject();
+}
+
+void TaskSectionView::connectDeletedObject()
+{
+    if (m_doc) {
+        m_deletedObjectConnection = m_doc->signalDeletedObject.connect(
+            [this](const App::DocumentObject& object) { slotDeletedObject(object); });
+    }
+}
+
+//! Std_Delete works while the task is open, and deleting a page deletes its views: forget the
+//! deleted objects, and close the task when it has nothing left to work on.
+void TaskSectionView::slotDeletedObject(const App::DocumentObject& object)
+{
+    const auto isDeleted = [&object](const App::DocumentObject* other) {
+        return other == &object;
+    };
+    if (std::erase_if(m_shapes, isDeleted) + std::erase_if(m_xShapes, isDeleted) > 0) {
+        ui->leSectionObjects->setText(sourcesToString());
+    }
+    if (isDeleted(m_profileBeforeSketchMode)) {
+        m_profileBeforeSketchMode = nullptr;
+    }
+    if (isDeleted(m_profileObject)) {
+        if (m_customComplexSection) {
+            setProfileObject(nullptr);
+        }
+        else {
+            m_profileObject = nullptr;
+        }
+    }
+
+    const bool pageDeleted = isDeleted(m_page);
+    const bool baseDeleted = isDeleted(m_base);
+    const bool sectionDeleted = isDeleted(m_section);
+    // A view that is only hovered can be replaced by another one. Not one with a section line.
+    const bool lineLostItsBase = baseDeleted && m_temporarySectionLine;
+    if (pageDeleted) {
+        m_page = nullptr;
+    }
+    if (sectionDeleted) {
+        m_section = nullptr;
+    }
+    if (baseDeleted) {
+        setBaseGraphicsItem(nullptr);
+        setInteractiveBase(nullptr);
+    }
+    const bool isConcerned = pageDeleted || baseDeleted || sectionDeleted;
+    QTimer::singleShot(0, this, [this, isConcerned, lineLostItsBase]() {
+        if (m_transactionId == App::NullTransaction) {
+            return;  // The task has ended.
+        }
+        // While creating, another base view can be picked, and Apply makes a new section. While
+        // editing, the task itself can replace the section: then it has the new one by now.
+        const bool canContinue =
+            m_page && !lineLostItsBase && (m_createMode || (m_base && m_section));
+        if (isConcerned && !canContinue) {
+            if (Gui::Control().activeDialog(m_doc)) {
+                Gui::Control().reject(m_doc);
+            }
+        }
+        else if (m_doc->getBookedTransactionID() == App::NullTransaction) {
+            // The Delete command has its own transaction, and ended the one of this task,
+            // whatever it deleted.
+            m_transactionId = m_doc->setActiveTransaction(App::TransactionName {
+                .name = m_createMode ? QT_TRANSLATE_NOOP("Command", "Create Section View")
+                                     : QT_TRANSLATE_NOOP("Command", "Edit Section View"),
+                .temporary = false});
+        }
+    });
 }
 
 void TaskSectionView::setUiPrimary()
@@ -4956,7 +5029,8 @@ public:
         const QPointF scenePoint = viewPage->mapToScene(event->pos());
         if (m_mode == Mode::SeekCenter) {
             QGIViewPart* hovered = findView(event->pos());
-            if (hovered != m_baseItem) {
+            // The preview of a view that was deleted under the cursor must go as well.
+            if (hovered != m_baseItem || (!hovered && m_preview)) {
                 clearPreview();
                 m_baseItem = hovered;
                 m_base = hovered
@@ -5001,7 +5075,7 @@ public:
                 toSectionOrigin(m_center),
                 toBaseDirection(m_direction));
         }
-        else {
+        else if (m_baseItem) {
             QPointF localPoint = m_baseItem->mapFromScene(scenePoint);
             Base::Vector3d lineDirection;
             const DirectionSnap snap = preselectedDirectionSnap(
@@ -5650,7 +5724,8 @@ private:
     }
 
     TaskSectionView* m_task{nullptr};
-    QGIViewPart* m_baseItem{nullptr};
+    // a QGIView is a QObject: the pointer is cleared when the scene deletes the item
+    QPointer<QGIViewPart> m_baseItem;
     DrawViewPart* m_base{nullptr};
     SceneItemPtr<QGISectionLine> m_preview;
     Mode m_mode{Mode::SeekCenter};

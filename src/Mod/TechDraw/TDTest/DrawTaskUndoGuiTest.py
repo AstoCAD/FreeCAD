@@ -220,6 +220,19 @@ class DrawTaskUndoGuiTest(unittest.TestCase):
         QtWidgets.QApplication.sendEvent(viewport, event)
         self._pump()
 
+    def _press_mouse(self, position):
+        viewport = self._page_widget().viewport()
+        event = QtGui.QMouseEvent(
+            QtCore.QEvent.MouseButtonPress,
+            QtCore.QPointF(position),
+            QtCore.QPointF(viewport.mapToGlobal(position)),
+            QtCore.Qt.LeftButton,
+            QtCore.Qt.LeftButton,
+            QtCore.Qt.NoModifier,
+        )
+        QtWidgets.QApplication.sendEvent(viewport, event)
+        self._pump()
+
     def _hover_new_view(self, command):
         """Start a tool and move the mouse over a view that the last undo step created."""
         self.doc.openTransaction("Create view")
@@ -244,7 +257,8 @@ class DrawTaskUndoGuiTest(unittest.TestCase):
         self._pump()
         position = widget.mapFromScene(center)
         self._move_mouse(position)
-        self.assertTrue(item.isSelected(), "The tool must pick the view under the cursor")
+        if command != "TechDraw_SectionView":  # it shows a section line instead
+            self.assertTrue(item.isSelected(), "The tool must pick the view under the cursor")
         return view.Name, position
 
     def _undo_hovered_view(self, command):
@@ -315,6 +329,270 @@ class DrawTaskUndoGuiTest(unittest.TestCase):
 
     def test_deleted_view_under_broken_out_section_tool(self):
         self._delete_hovered_view("TechDraw_BrokenOutSectionView")
+
+    def _delete_while_editing_section(self, get_deleted, by_script=False):
+        """Edit a section, delete an object, with the Delete command unless by a script, then use
+        the task."""
+        base = self._base_view()
+        section = self.doc.addObject("TechDraw::DrawViewSection", "Section")
+        self.page.addView(section)
+        section.BaseView = base
+        section.Source = [self.box]
+        section.SectionNormal = App.Vector(0, -1, 0)
+        section.SectionOrigin = App.Vector(5, 5, 5)
+        section.Direction = App.Vector(0, -1, 0)
+        section.X, section.Y = 200, 100
+        self.doc.recompute()
+        self._pump(1000)
+        Gui.ActiveDocument.setEdit(section.Name, 0)
+        self.assertTrue(self._wait(Gui.Control.activeDialog), "The edit task did not open")
+        self._pump(300)
+        deleted = get_deleted(section)
+        name = deleted.Name
+
+        Gui.Selection.clearSelection()
+        Gui.Selection.addSelection(self.doc.Name, name)
+        # the page asks first, because it is not empty
+        timer = QtCore.QTimer()
+        timer.timeout.connect(self._accept_message)
+        timer.start(50)
+        if by_script:
+            self.doc.removeObject(name)
+        else:
+            Gui.runCommand("Std_Delete")
+        timer.stop()
+        self.assertIsNone(self.doc.getObject(name), "The object was not deleted")
+        self._pump(300)
+        # It stayed open, and Cancel crashed.
+        self.assertFalse(Gui.Control.activeDialog(), "The task must close with its section")
+        self.assertFalse(self.doc.HasPendingTransaction)
+
+    @staticmethod
+    def _accept_message():
+        box = QtWidgets.QApplication.activeModalWidget()
+        if isinstance(box, QtWidgets.QMessageBox):
+            # A refusal has no Yes: close it, and the test sees that the object is still there
+            (box.button(QtWidgets.QMessageBox.Yes) or box.buttons()[0]).click()
+
+    def test_delete_section_closes_its_edit_task(self):
+        self._delete_while_editing_section(lambda section: section)
+
+    def test_delete_page_closes_section_edit_task(self):
+        self._delete_while_editing_section(lambda section: self.page)
+
+    def test_delete_base_view_closes_section_edit_task(self):
+        # The Delete command refuses to delete a view that has a section
+        self._delete_while_editing_section(lambda section: section.BaseView, by_script=True)
+
+    def test_deleted_view_under_section_tool(self):
+        self._delete_hovered_view("TechDraw_SectionView")
+
+    def test_delete_base_view_with_its_section_line_closes_the_tool(self):
+        """The tool used the deleted item of the view on the next move of the mouse"""
+        name, position = self._hover_new_view("TechDraw_SectionView")
+        self._press_mouse(position)
+        self._move_mouse(position + QtCore.QPoint(5, 5))
+        Gui.Selection.clearSelection()
+        Gui.Selection.addSelection(self.doc.Name, name)
+        Gui.runCommand("Std_Delete")
+        self.assertIsNone(self.doc.getObject(name))
+        self._move_mouse(position)
+        self._pump(300)
+        self._move_mouse(position + QtCore.QPoint(5, 5))
+        self.assertFalse(Gui.Control.activeDialog(), "The task must close with its view")
+        self.assertFalse(self.doc.HasPendingTransaction)
+
+    def test_section_task_goes_on_in_a_transaction_after_deleting_a_source(self):
+        """The Delete command ended the transaction of the task: what was changed afterwards
+        could not be undone"""
+        other = self.doc.addObject("Part::Box", "OtherBox")
+        other.Placement.Base = App.Vector(20, 0, 0)
+        section = self.doc.addObject("TechDraw::DrawViewSection", "Section")
+        self.page.addView(section)
+        section.BaseView = self._base_view()
+        section.Source = [self.box, other]
+        section.SectionNormal = App.Vector(0, -1, 0)
+        section.SectionOrigin = App.Vector(5, 5, 5)
+        section.Direction = App.Vector(0, -1, 0)
+        self.doc.recompute()
+        self._pump(1000)
+        # Deleting any object ends the transaction, not only a source of the section
+        unrelated = self.doc.addObject("Part::Box", "UnrelatedBox")
+        self.doc.recompute()
+        for accept, other in ((False, unrelated), (False, other), (True, None)):
+            with self.subTest(accept=accept):
+                Gui.ActiveDocument.setEdit(section.Name, 0)
+                self.assertTrue(self._wait(Gui.Control.activeDialog), "No edit task")
+                self._pump(300)
+                if other:
+                    name = other.Name
+                    timer = QtCore.QTimer()
+                    timer.timeout.connect(self._accept_message)
+                    timer.start(50)
+                    Gui.Selection.clearSelection()
+                    Gui.Selection.addSelection(self.doc.Name, other.Name)
+                    Gui.runCommand("Std_Delete")
+                    timer.stop()
+                    self.assertIsNone(self.doc.getObject(name))
+                    self._pump(300)
+                self.assertTrue(Gui.Control.activeDialog(), "The task can go on")
+                section.Label2 = "changed"
+                dialog = Gui.Control.activeTaskDialog()
+                dialog.accept() if accept else dialog.reject()
+                self._pump(500)
+                self.assertFalse(self.doc.HasPendingTransaction)
+                self.assertEqual(section.Label2, "changed" if accept else "")
+        self.doc.undo()
+        self.assertEqual(section.Label2, "")
+
+    def test_apply_sketch_based_section_after_deleting_its_object(self):
+        import Part
+
+        base = self._base_view()
+        profile = self.doc.addObject("Part::Feature", "Profile")
+        profile.Shape = Part.makePolygon(
+            [App.Vector(-2, 5, 0), App.Vector(5, 5, 0), App.Vector(5, 3, 0), App.Vector(12, 3, 0)]
+        )
+        section = self.doc.addObject("TechDraw::DrawComplexSection", "Section")
+        self.page.addView(section)
+        section.BaseView = base
+        section.Source = [self.box]
+        section.CuttingToolWireObject = profile
+        section.SectionNormal = App.Vector(0, -1, 0)
+        section.SectionOrigin = App.Vector(5, 5, 5)
+        section.Direction = App.Vector(0, -1, 0)
+        self.doc.recompute()
+        self._pump(1000)
+        Gui.ActiveDocument.setEdit(section.Name, 0)
+        self.assertTrue(self._wait(Gui.Control.activeDialog), "The edit task did not open")
+        self._pump(300)
+        self.doc.removeObject(self.box.Name)
+
+        # The task gave the section the deleted object again: "PropertyLinkList: invalid
+        # document object" was thrown, and neither Apply nor OK worked any more.
+        Gui.getMainWindow().findChild(QtWidgets.QCheckBox, "cbSectionCutOnly").setChecked(True)
+        box = next(
+            box for box in Gui.getMainWindow().findChildren(QtWidgets.QDialogButtonBox)
+            if box.isVisible() and box.button(QtWidgets.QDialogButtonBox.Apply)
+        )
+        # queued, so that a C++ exception does not pass through Python
+        QtCore.QMetaObject.invokeMethod(
+            box.button(QtWidgets.QDialogButtonBox.Ok), "click", QtCore.Qt.QueuedConnection
+        )
+        self._pump(1000)
+        self.assertTrue(section.SectionCutOnly, "OK must apply the change")
+        self.assertFalse(Gui.Control.activeDialog(), "OK must close the task")
+
+    def _hatch_face(self):
+        base = self._base_view()
+        Gui.Selection.clearSelection()
+        Gui.Selection.addSelection(self.doc.Name, base.Name, "Face0")
+        Gui.runCommand("TechDraw_HatchFace")
+        self.assertTrue(self._wait(Gui.Control.activeDialog), "The hatch task did not open")
+        self._pump(300)
+        hatches = [obj for obj in self.doc.Objects if "Hatch" in obj.TypeId]
+        self.assertEqual(len(hatches), 1, "The task did not create a hatch")
+        return hatches[0].Name
+
+    def test_undo_closes_hatch_face_task(self):
+        # Changing the pattern in the task that stayed open crashed.
+        name = self._hatch_face()
+        Gui.runCommand("Std_Undo")
+        self._pump(300)
+        self.assertIsNone(self.doc.getObject(name), "Undo must remove the hatch")
+        self.assertFalse(Gui.Control.activeDialog(), "The hatch task must close on undo")
+
+    def test_delete_hatch_closes_hatch_face_task(self):
+        name = self._hatch_face()
+        Gui.Selection.clearSelection()
+        Gui.Selection.addSelection(self.doc.Name, name)
+        Gui.runCommand("Std_Delete")
+        self._pump(300)
+        self.assertIsNone(self.doc.getObject(name), "The hatch was not deleted")
+        self.assertFalse(Gui.Control.activeDialog(), "The hatch task must close with its hatch")
+
+    def test_reset_after_deleting_new_broken_out_section(self):
+        view = self._base_view()
+        Gui.Selection.clearSelection()
+        Gui.runCommand("TechDraw_BrokenOutSectionView")
+        self.assertTrue(self._wait(Gui.Control.activeDialog), "The task did not open")
+        widget = self._page_widget()
+        item = next(item for item in widget.scene().items()
+                    if item.data(0) == "QGIV" and item.data(1) == view.Name)
+        widget.resize(1200, 800)
+        widget.fitInView(item.sceneBoundingRect(), QtCore.Qt.KeepAspectRatio)
+        center = item.sceneBoundingRect().center()
+        self._pump()
+        for dx, dy in ((-20, -20), (20, -20), (20, 20), (-20, 20), (-20, -20)):
+            position = widget.mapFromScene(center + QtCore.QPointF(dx, dy))
+            self._move_mouse(position)
+            for kind, buttons in (
+                (QtCore.QEvent.MouseButtonPress, QtCore.Qt.LeftButton),
+                (QtCore.QEvent.MouseButtonRelease, QtCore.Qt.NoButton),
+            ):
+                event = QtGui.QMouseEvent(
+                    kind,
+                    QtCore.QPointF(position),
+                    QtCore.QPointF(widget.viewport().mapToGlobal(position)),
+                    QtCore.Qt.LeftButton,
+                    buttons,
+                    QtCore.Qt.NoModifier,
+                )
+                QtWidgets.QApplication.sendEvent(widget.viewport(), event)
+        self._pump(300)
+        self.assertEqual(len(view.BrokenOutSections), 1, "The outline made no section")
+
+        Gui.Selection.clearSelection()
+        Gui.Selection.addSelection(self.doc.Name, view.BrokenOutSections[0].Name)
+        Gui.runCommand("Std_Delete")
+        self._pump(300)
+        reset = Gui.getMainWindow().findChild(QtWidgets.QPushButton, "resetButton")
+        reset.click()  # used to crash
+        self._pump(300)
+        self.assertTrue(Gui.Control.activeDialog(), "A new outline can be drawn")
+
+    def test_new_sketch_after_undoing_the_page(self):
+        self.doc.openTransaction("Create page")
+        page = self.doc.addObject("TechDraw::DrawPage", "NewPage")
+        self.doc.commitTransaction()
+        Gui.Selection.clearSelection()
+        Gui.Selection.addSelection(self.doc.Name, page.Name)
+        Gui.runCommand("TechDraw_NewSketch")
+        self.assertTrue(self._wait(Gui.Control.activeDialog), "The task did not open")
+        name = page.Name
+        del page
+        Gui.runCommand("Std_Undo")
+        self.assertIsNone(self.doc.getObject(name))
+        # a new step empties the redo list, which held the last copy of the page
+        self.doc.openTransaction("Change box")
+        self.box.Length = 20
+        self.doc.commitTransaction()
+        self._pump(300)
+        if Gui.Control.activeDialog():
+            Gui.Control.activeTaskDialog().accept()  # used to crash
+            self._pump(300)
+        self.assertFalse([obj for obj in self.doc.Objects if "Sketch" in obj.TypeId])
+
+    def test_closing_document_while_editing_page_sketch_restores_workbench(self):
+        Gui.Selection.clearSelection()
+        Gui.Selection.addSelection(self.doc.Name, self.page.Name)
+        Gui.runCommand("TechDraw_NewSketch")
+        self.assertTrue(self._wait(Gui.Control.activeDialog), "The task did not open")
+        self._pump(300)
+        ok = next(
+            box.button(QtWidgets.QDialogButtonBox.Ok)
+            for box in Gui.getMainWindow().findChildren(QtWidgets.QDialogButtonBox)
+            if box.isVisible() and box.button(QtWidgets.QDialogButtonBox.Ok)
+        )
+        ok.click()
+        self.assertTrue(self._wait(lambda: Gui.activeDocument().getInEdit()), "No sketch editor")
+        self._pump(300)
+        self.assertEqual(Gui.activeWorkbench().name(), "SketcherWorkbench")
+
+        App.closeDocument(self.doc.Name)
+        self.doc = App.newDocument("TDAfterClose")
+        self._pump(300)
+        self.assertEqual(Gui.activeWorkbench().name(), "TechDrawWorkbench")
 
 
 if __name__ == "__main__":
