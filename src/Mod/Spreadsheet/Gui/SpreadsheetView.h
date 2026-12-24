@@ -133,6 +133,9 @@ protected:
     void updateContentLine();
     void updateAliasLine();
     void setCurrentCell(QString str);
+    void clearSelectionSummary();
+    void slotActivateView(const Gui::MDIView* view);
+    void hideEvent(QHideEvent* event) override;
     void resizeColumn(int col, int newSize);
     void resizeRow(int col, int newSize);
 
@@ -143,6 +146,7 @@ protected:
     fastsignals::scoped_connection columnWidthChangedConnection;
     fastsignals::scoped_connection rowHeightChangedConnection;
     fastsignals::scoped_connection positionChangedConnection;
+    fastsignals::scoped_connection activateViewConnection;
 
     std::map<int, int> newColumnSizes;
     std::map<int, int> newRowSizes;

@@ -202,7 +202,9 @@ class TestSpreadsheetFeaturesGui(unittest.TestCase):
         rect = table.visualRect(table.model().index(row, col))
         point = table.viewport().mapTo(table, rect.center())
         proxy = table.graphicsProxyWidget()
-        view = proxy.scene().views()[0]
+        # PySide drops the wrappers of the proxy and the cell editor together with this one
+        self.scene = proxy.scene()
+        view = self.scene.views()[0]
         target = view.mapFromScene(proxy.mapToScene(QtCore.QPointF(point)))
         QtTest.QTest.mouseClick(
             view.viewport(), QtCore.Qt.LeftButton, QtCore.Qt.NoModifier, target
@@ -254,7 +256,8 @@ class TestSpreadsheetFeaturesGui(unittest.TestCase):
         y = header.sectionViewportPosition(0) + header.sectionSize(0) // 2
         point = header.viewport().mapTo(table, QtCore.QPoint(header.width() // 2, y))
         proxy = table.graphicsProxyWidget()
-        view = proxy.scene().views()[0]
+        self.scene = proxy.scene()
+        view = self.scene.views()[0]
         target = view.mapFromScene(proxy.mapToScene(QtCore.QPointF(point)))
         QtTest.QTest.mouseClick(view.viewport(), QtCore.Qt.LeftButton, QtCore.Qt.NoModifier, target)
         self._process()
@@ -300,6 +303,48 @@ class TestSpreadsheetFeaturesGui(unittest.TestCase):
         param.SetBool("AlternatingRowColors", True)
         table = self._tableView()
         self.assertTrue(table.alternatingRowColors())
+
+    def testSelectionSummaryLeavesTheStatusBarWithItsView(self):
+        def shown():
+            labels = FreeCADGui.getMainWindow().findChildren(QtWidgets.QLabel)
+            return any(label.isVisible() and "Count: 2" in label.text() for label in labels)
+
+        FreeCADGui.getMainWindow().show()
+        self.sheet.set("A1", "1")
+        self.sheet.set("A2", "2")
+        self.doc.recompute()
+        table = self._tableView()
+        self._select(table, 0, 0, 1, 0)
+        self._process()
+        self.assertTrue(shown())
+        area = FreeCADGui.getMainWindow().findChild(QtWidgets.QMdiArea)
+        sheet_window = area.activeSubWindow()
+        FreeCADGui.runCommand("Std_ViewCreate", 0)
+        self._process()
+        self.assertIsNot(area.activeSubWindow(), sheet_window)
+        self.assertFalse(shown(), "the summary is still shown in the 3D view")
+        area.setActiveSubWindow(sheet_window)
+        self._process()
+        self.assertTrue(shown())
+        # From sheet to sheet: the one that is hidden must not clear the text of the other
+        other = self.doc.addObject("Spreadsheet::Sheet", "OtherSheet")
+        other.ViewObject.doubleClicked()
+        self._process()
+        other_window = area.activeSubWindow()
+        self.assertIsNot(other_window, sheet_window)
+        self.assertFalse(shown(), "the summary is still shown in another sheet")
+        for maximized in (False, True):
+            other_window.showMaximized() if maximized else other_window.showNormal()
+            area.setActiveSubWindow(sheet_window)
+            self._process()
+            self.assertTrue(shown(), f"no summary after the change of sheet, {maximized=}")
+            area.setActiveSubWindow(other_window)
+            self._process()
+        area.setActiveSubWindow(sheet_window)
+        self._process()
+        sheet_window.close()
+        self._process()
+        self.assertFalse(shown(), "the summary is still shown after the sheet was closed")
 
 
 if __name__ == "__main__":

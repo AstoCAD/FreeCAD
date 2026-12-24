@@ -27,6 +27,7 @@
 #include <QPrintPreviewDialog>
 #include <QPrinter>
 #include <QTextDocument>
+#include <QTimer>
 
 
 #include <App/Application.h>
@@ -124,6 +125,9 @@ SheetView::SheetView(Gui::Document* pcDocument, App::DocumentObject* docObj, QWi
     connect(ui->cellAlias, &LineEdit::textEdited, this, &SheetView::aliasChanged);
 
     // NOLINTBEGIN
+    activateViewConnection = Gui::Application::Instance->signalActivateView.connect(
+        [this](const Gui::MDIView* view) { slotActivateView(view); }
+    );
     columnWidthChangedConnection = sheet->columnWidthChanged.connect(
         std::bind(&SheetView::resizeColumn, this, sp::_1, sp::_2)
     );
@@ -627,6 +631,33 @@ void SheetView::updateSelectionSummary()
         Gui::getMainWindow()->showMessage(QString());
         selectionSummaryShown = false;
     }
+}
+
+void SheetView::clearSelectionSummary()
+{
+    if (selectionSummaryShown && Gui::getMainWindow()) {
+        Gui::getMainWindow()->showMessage(QString());
+        selectionSummaryShown = false;
+    }
+}
+
+void SheetView::slotActivateView(const Gui::MDIView* view)
+{
+    // The status bar is shared: the summary belongs to the active view only
+    if (view != this) {
+        clearSelectionSummary();
+    }
+    else {
+        // Queued: the sheet that was active before may be told only after this one
+        QTimer::singleShot(0, this, &SheetView::updateSelectionSummary);
+    }
+}
+
+void SheetView::hideEvent(QHideEvent* event)
+{
+    // The view is closed. One that is only behind another tab is not hidden.
+    clearSelectionSummary();
+    MDIView::hideEvent(event);
 }
 
 void SheetView::updateCell(const App::Property* prop)
