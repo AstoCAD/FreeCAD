@@ -1126,12 +1126,14 @@ BSpline::BSpline(const TopoDS_Edge &e)
 
     setDirection(edgeCurve);
 
-    // if the curve is already has degree <= 3, we should not approximate it, but just use the existing curve
+    // if the curve already has degree <= 3 and no weights, we should not approximate it, but just use
+    // the existing curve
     Handle(BRepAdaptor_Curve) hCurve = new BRepAdaptor_Curve(edgeCurve);
     Handle(Geom_BSplineCurve) splineOut = hCurve->BSpline();   // the bspline from the edge
-    if (hCurve->Degree() > 3) {
+    if (hCurve->Degree() > 3 || hCurve->IsRational()) {
         // if the degree is > 3 Qt can not draw it, so we approximate it as bezier
-        // segments with degree <= 3.
+        // segments with degree <= 3. The same goes for a rational curve (e.g. a circle
+        // converted to NURBS): the bezier segments have no weights.
         bool success = GeometryUtils::asCubic(edgeCurve, splineOut);
         if (!success) {
             // There will be a missing edge in the drawing and error messages

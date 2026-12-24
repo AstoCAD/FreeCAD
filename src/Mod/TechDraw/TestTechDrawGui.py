@@ -67,6 +67,7 @@ from TDTest.DrawPageUnshownExportTest import (  # noqa: F401
     DrawPageWithoutTemplateTest,
 )
 from TDTest.DrawPagesPdfExportTest import DrawPagesPdfExportTest  # noqa: F401
+from TDTest.DrawRationalSplineTest import DrawRationalSplineTest  # noqa: F401
 from TDTest.HatchFaceLastUsedGuiTest import HatchFaceLastUsedGuiTest  # noqa: F401
 from TDTest.CascadeSpacingPreferenceGuiTest import CascadeSpacingPreferenceGuiTest  # noqa: F401
 from TDTest.DrawSvgzSymbolTest import DrawSvgzSymbolTest  # noqa: F401
