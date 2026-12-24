@@ -1190,6 +1190,15 @@ TechDraw::GeometryObjectPtr DrawViewPart::buildGeometryObject(const TopoDS_Shape
 //! continue processing after hlr thread completes
 void DrawViewPart::onHlrFinished()
 {
+    //the faces of the old GeometryObject may still be searched, in another thread
+    if (m_faceFuture.isRunning()) {
+        try {
+            m_faceFuture.waitForFinished();
+        }
+        catch (...) {
+        }
+    }
+
     //now that the new GeometryObject is fully populated, we can replace the old one
     if (m_tempGeometryObject) {
         geometryObject = m_tempGeometryObject;//replace with new
@@ -1227,6 +1236,7 @@ void DrawViewPart::onHlrFinished()
             //note that &m_faceWatcher in the third parameter is not strictly required, but using the
             //4 parameter signature instead of the 3 parameter signature prevents clazy warning:
             //https://github.com/KDE/clazy/blob/1.11/docs/checks/README-connect-3arg-lambda.md
+            QObject::disconnect(connectFaceWatcher);
             connectFaceWatcher =
                 QObject::connect(&m_faceWatcher, &QFutureWatcherBase::finished, &m_faceWatcher,
                                  [this] { this->onFacesFinished(); });
