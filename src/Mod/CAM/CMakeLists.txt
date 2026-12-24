@@ -640,6 +640,7 @@ SET(Tests_SRCS
     CAMTests/TestPathDepthParams.py
     CAMTests/TestPathDressupArray.py
     CAMTests/TestPathDressupBoundary.py
+    CAMTests/TestPathDressupBoundaryGui.py
     CAMTests/TestPathDressupLeadInOutGui.py
     CAMTests/TestPathDressupDogboneII.py
     CAMTests/TestPathDressupDragknife.py

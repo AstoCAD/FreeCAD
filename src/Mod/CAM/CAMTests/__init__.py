@@ -13,6 +13,7 @@ import CAMTests.cam_test_modules
 
 _EXCLUDE_MODULES = {
     "TestPathJobGui",
+    "TestPathDressupBoundaryGui",
     "TestPathDressupLeadInOutGui",
     "TestPathOpBaseGeometryGui",
     "TestCAMSimulatorPathColorsGui",

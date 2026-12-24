@@ -41,6 +41,10 @@ translate = FreeCAD.Qt.translate
 
 
 class TaskPanel(object):
+    # True while editing a dressup that was just created: cancelling the
+    # panel then means the user changed their mind about creating it.
+    deleteOnReject = False
+
     def __init__(self, obj, viewProvider):
         self.obj = obj
         self.viewProvider = viewProvider
@@ -89,6 +93,20 @@ class TaskPanel(object):
     def reject(self):
         FreeCAD.ActiveDocument.abortTransaction()
         self.cleanup(True)
+        self.uncreate()
+
+    def uncreate(self):
+        """Removes a dressup created for this edit session, putting its base
+        operation back into the job. Called once the panel is closed."""
+        if not self.deleteOnReject:
+            return
+        self.deleteOnReject = False
+        doc = self.obj.Document
+        doc.openTransaction("Uncreate Boundary dressup")
+        self.obj.Proxy.onDelete(self.obj, ())
+        doc.removeObject(self.obj.Name)
+        doc.commitTransaction()
+        doc.recompute()
 
     def accept(self):
         if self.isDirty:
@@ -226,6 +244,8 @@ class DressupPathBoundaryViewProvider(object):
 
     def setEdit(self, vobj, mode=0):
         panel = TaskPanel(vobj.Object, self)
+        panel.deleteOnReject = getattr(self, "deleteOnReject", False)
+        self.deleteOnReject = False
         self.setupTaskPanel(panel)
         return True
 
@@ -256,7 +276,10 @@ def Create(base, name="DressupPathBoundary"):
     obj.Base.ViewObject.Visibility = False
     obj.Stock.ViewObject.Visibility = False
     FreeCAD.ActiveDocument.commitTransaction()
+    # Cancelling the first edit session removes the new dressup again.
+    obj.ViewObject.Proxy.deleteOnReject = True
     obj.ViewObject.Document.setEdit(obj.ViewObject, 0)
+    obj.ViewObject.Proxy.deleteOnReject = False
     return obj
 
 
