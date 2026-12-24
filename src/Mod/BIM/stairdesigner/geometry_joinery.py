@@ -47,6 +47,9 @@ FINGER_MINIMUM_COUNT = 3
 # The end a butting board leaves beyond the board it meets is an offcut, up
 # to this share of the board.
 BUTT_OFFCUT_RATIO = 0.1
+# A round post housing a step keeps at least this share of its section.
+ROUND_POST_CORE = 1.0 / 3.0
+ROUND_POST_FLATS = 24
 # Slope of the wedges locking the steps into open housings.
 WEDGE_TAPER = 0.1
 
@@ -386,6 +389,21 @@ def _butted(shape, expected):
     return kept[0] if len(kept) == 1 else Part.makeCompound(kept)
 
 
+def fitted(member, others):
+    """Return ``member`` cut around each of ``others`` it runs into.
+
+    A cut that would part it is left out.
+    """
+
+    for other in others:
+        if not _overlaps(member, other):
+            continue
+        trimmed = _cut(member, [other])
+        if _solid_count(trimmed) == _solid_count(member):
+            member = trimmed
+    return member
+
+
 def _piece_count(shape, tools):
     """Return how many solids cutting ``tools`` from ``shape`` leaves.
 
@@ -440,6 +458,25 @@ def _section_level(member, bottom, top):
     return (low + high) / 2.0
 
 
+def _round_post_flats(section):
+    """Return the polygon around the ``section`` of a round post, its sides
+    touching it, or ``None`` for another post.
+    """
+
+    edges = section.Edges
+    if len(edges) != 1 or edges[0].Curve.TypeId != "Part::GeomCircle":
+        return None
+    circle = edges[0].Curve
+    half = math.pi / ROUND_POST_FLATS
+    radius = circle.Radius / math.cos(half)
+    corners = [
+        circle.Center
+        + FreeCAD.Vector(math.cos(angle), math.sin(angle), 0.0) * radius
+        for angle in ((2 * index + 1) * half for index in range(ROUND_POST_FLATS))
+    ]
+    return Part.Face(Part.makePolygon(corners + corners[:1]))
+
+
 def _housed_into_post(member, post, depth):
     """Return ``member`` entering ``post`` no deeper than ``depth``.
 
@@ -450,7 +487,15 @@ def _housed_into_post(member, post, depth):
     so one section of the part they share stands for all of it, see
     ``_section_level``. A member the cut would split, one passing the post
     on both sides, is notched around the whole post instead.
+    A round post is taken as a ring of flats, which the outline beside it
+    can be grown from; a step reaching so far around it that its housing
+    leaves less than ``ROUND_POST_CORE`` of the post is notched too.
+    ``None`` is returned where the member cannot be cut to the post at all.
     """
+
+    def notched():
+        around = _cut(member, [post])
+        return None if around is member else around
 
     try:
         inside = member.common(post)
@@ -463,23 +508,58 @@ def _housed_into_post(member, post, depth):
     section = _plan_region(member, middle)
     post_section = _plan_region(post, middle)
     if section is None or post_section is None:
-        return member
+        return notched()
     beyond = post_section
     try:
-        outside = section.cut(post_section)
+        flats = _round_post_flats(post_section)
+        outside = section.cut(flats or post_section)
         if depth > 0.0 and outside.Faces and outside.Area > _TOLERANCE:
             reach = Part.makeCompound(outside.Faces).makeOffset2D(depth, 2)
             beyond = post_section.cut(reach)
+            if flats and beyond.Area < ROUND_POST_CORE * post_section.Area:
+                return notched()
         if not beyond.Faces or beyond.Area <= _TOLERANCE:
             return member
         beyond.translate(FreeCAD.Vector(0.0, 0.0, bounds.ZMin - 1.0 - middle))
         cutter = beyond.extrude(FreeCAD.Vector(0.0, 0.0, bounds.ZLength + 2.0)).common(post)
-    except (Part.OCCError, ValueError):
-        return member
+    except (Part.OCCError, FreeCAD.Base.CADKernelError, ValueError):
+        return notched()
     housed = _cut(member, [cutter])
-    if _solid_count(housed) > _solid_count(member):
-        return _cut(member, [post])
+    if _solid_count(housed) > _solid_count(member) or (
+        housed is member and _overlaps(member, cutter)
+    ):
+        return notched()
     return housed
+
+
+def make_step_joinery(
+    treads, risers, tread_into_riser=False, riser_into_tread=False, riser_into_lower_tread=False
+):
+    """Return ``(treads, risers)`` let into each other.
+
+    Both are mappings of shapes by the number of their step: a riser stands
+    under the front of the tread of its number, at the back of the one
+    before. With ``tread_into_riser`` a riser takes the back of the tread
+    before it, which runs into it; one going through leaves the riser
+    standing on it. With ``riser_into_tread`` a riser's top enters the tread
+    above, with ``riser_into_lower_tread`` its foot the tread before it. A
+    cut that would part a member is left out.
+    """
+
+    treads, risers = dict(treads), dict(risers)
+    for number, riser in risers.items():
+        above, before = treads.get(number), treads.get(number - 1)
+        if riser_into_tread and above is not None:
+            treads[number] = fitted(above, [riser])
+        if before is None:
+            continue
+        if riser_into_lower_tread:
+            treads[number - 1] = fitted(before, [riser])
+        elif tread_into_riser and _overlaps(riser, before):
+            trimmed = _butted(_cut(riser, [before]), _solid_count(riser))
+            if _solid_count(trimmed) == _solid_count(riser):
+                risers[number] = trimmed
+    return treads, risers
 
 
 def make_stair_joinery(
@@ -491,6 +571,7 @@ def make_stair_joinery(
     finger_joints=False,
     housing_depth=0.0,
     mortise_cutters=None,
+    unfitted=None,
 ):
     """Return joined ``(stringers, posts, housed)`` shapes.
 
@@ -516,6 +597,8 @@ def make_stair_joinery(
     board by a tenon, a picket, to that tenon carried back into it: the
     boards and posts are mortised for the tenon alone, the member's
     shoulders bearing on their faces.
+    The indices of the housed members a post parts, or which could not be
+    cut to one, are added to the list ``unfitted``.
     """
 
     stringers = list(stringers)
@@ -588,11 +671,16 @@ def make_stair_joinery(
     # housing depth from where it meets the post, and notched around the
     # rest of it, e.g. a newel standing under the tread ends of a notched
     # stringer, or the winders converging on an inner newel.
+    uncut = set()
     for post_index, post in enumerate(posts):
         bare = bare_posts[post_index]
         crossing = [index for index, member in enumerate(housed) if _overlaps(bare, member)]
         for index in crossing:
-            housed[index] = _housed_into_post(housed[index], bare, housing_depth)
+            entering_step = _housed_into_post(housed[index], bare, housing_depth)
+            if entering_step is None:
+                uncut.add(index)
+            else:
+                housed[index] = entering_step
         # Should the housings still cut the post apart, e.g. a thin post
         # housed from both sides, the steps taking most of it are notched
         # around it entirely until it stays whole. Every piece counts here:
@@ -604,6 +692,19 @@ def make_stair_joinery(
         ) > _solid_count(post):
             index = crossing.pop(0)
             housed[index] = _cut(housed[index], [bare])
+    # What a post cuts off the end of a step, standing loose behind it, is
+    # an offcut: no board is housed for it.
+    housed = [
+        member if member is given else _butted(member, _solid_count(given))
+        for member, given in zip(housed, as_given)
+    ]
+    if unfitted is not None:
+        unfitted.extend(
+            index
+            for index, (member, given) in enumerate(zip(housed, as_given))
+            if index in uncut
+            or (member is not given and _solid_count(member) != _solid_count(given))
+        )
 
     # What each member is let in by: itself, or its tenon alone. A member
     # trimmed above no longer is the one its tenon was handed in for.
@@ -623,6 +724,7 @@ def make_stair_joinery(
                     [housed[step] for step in slots.get("risers", ())],
                     slots.get("wedged", False),
                     slots.setdefault("wedges", {}).setdefault(index, []),
+                    bare_posts,
                 )
                 if index in slots.get("boards", ())
                 else []
@@ -900,6 +1002,10 @@ def make_handrail_joinery(rails, posts, pickets):
                 placed[post_index].append(tenon)
             rails[index] = rail = trimmed
     rails = [_cut(rail, pickets, keep_pieces=False) for rail in rails]
+    # Beside a round post the corners of two rails can still meet: the later
+    # rail gives way.
+    for index in range(1, len(rails)):
+        rails[index] = fitted(rails[index], rails[:index])
     return rails, posts
 
 
@@ -955,7 +1061,7 @@ def _range(shape, direction):
     return min(values), max(values)
 
 
-def housing_slots(stringer, treads, risers, wedged=False, wedges=None):
+def housing_slots(stringer, treads, risers, wedged=False, wedges=None, posts=()):
     """Return the cuts opening a housed board's step housings at the back.
 
     Each tread's housing runs on up the board, level with the tread's top,
@@ -973,6 +1079,9 @@ def housing_slots(stringer, treads, risers, wedged=False, wedges=None):
     dict per wedge with the ``kind`` of step, its overall ``length``, the
     ``taper_length`` over which it thickens to its ``width``, and the
     ``depth`` of the housing it fills.
+
+    Past its end the board may go on as a tenon inside one of ``posts``, its
+    newels. No cut is made there: nothing can be driven in.
     """
 
     def housings(steps, found_steps=None):
@@ -1006,6 +1115,25 @@ def housing_slots(stringer, treads, risers, wedged=False, wedges=None):
             abs(first[1].dot(second[1]) - 1.0) < 1e-6
             and abs(first[2] - second[2]) < 1e-4
         )
+
+    def opens_on(housing, frame):
+        # A riser may lie on more faces of the board than the one its own
+        # frame is taken from, as at the board's end.
+        _along, normal, offset = frame
+        return any(
+            abs(abs(face_normal.dot(normal)) - 1.0) < 1e-6
+            and abs(face.CenterOfMass.dot(normal) - offset) < 1e-4
+            for face, face_normal in _vertical_planes(housing)
+        )
+
+    def outside_posts(pieces):
+        def inside(piece, post):
+            return (
+                piece.BoundBox.intersect(post.BoundBox)
+                and piece.common(post).Volume > 0.999 * piece.Volume
+            )
+
+        return [piece for piece in pieces if not any(inside(piece, post) for post in posts)]
 
     def uphill(frame):
         # Treads further along the board stand higher: the back of a tread
@@ -1054,6 +1182,7 @@ def housing_slots(stringer, treads, risers, wedged=False, wedges=None):
         # Only the cut running on from the housing: past the lower edge the
         # outline may pass through the board again further up.
         kept = [piece for piece in pieces if piece.distToShape(housing)[0] < 1e-3]
+        kept = outside_posts(kept)
         cuts.extend(kept)
         return kept
 
@@ -1072,8 +1201,11 @@ def housing_slots(stringer, treads, risers, wedged=False, wedges=None):
             riser_front, riser_back = _range(riser, along)
             if (
                 other is not None
-                and same_face(frame, other)
-                and abs(riser.BoundBox.ZMax - bottom) < 2.0
+                and opens_on(riser, frame)
+                # Let into the tread or ending short of it, but not the
+                # one standing on it.
+                and riser.BoundBox.ZMin < bottom - 2.0
+                and riser.BoundBox.ZMax < top + 2.0
                 and front - 1.0 < riser_back < back + 1.0
             ):
                 start = max(start, riser_back)
@@ -1173,6 +1305,7 @@ def housing_slots(stringer, treads, risers, wedged=False, wedges=None):
                 made.extend(tool.common(stringer).Solids)
             except (Part.OCCError, ValueError):
                 continue
+        made = outside_posts(made)
         cuts.extend(made)
         if wedged and made and wedges is not None:
             # Tapered behind the riser, then straight down the opening to

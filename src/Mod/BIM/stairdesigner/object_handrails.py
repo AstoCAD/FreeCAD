@@ -22,7 +22,12 @@ from .geometry_handrails import (
     make_handrail_vertical_member_shape,
     sample_handrail_path,
 )
-from .geometry_joinery import MORTISE_WALL, make_handrail_joinery, mortise_treads_for_pickets
+from .geometry_joinery import (
+    MORTISE_WALL,
+    fitted,
+    make_handrail_joinery,
+    mortise_treads_for_pickets,
+)
 from .geometry_profiles import rail_profile_depth, rail_underside_is_flat
 from .geometry_steps import _local_step_expansion_faces, _section_band_faces
 from .geometry_stringer_path import (
@@ -411,6 +416,8 @@ class StairHandrailMixin:
             )
             for part in members["HandrailPicket"]
         ]
+        if str(stair.StairType) == "Concrete":
+            self._fit_cast_stair_members(stair, members["HandrailPost"], members["HandrailPicket"])
         treads = [
             part
             for part in (stair.StepsGroup.Group if stair.StepsGroup else [])
@@ -432,6 +439,32 @@ class StairHandrailMixin:
             rail_cutters,
         )
         for part, shape in zip(rails + posts, rail_shapes + post_shapes):
+            if not shape.isSame(part.Shape):
+                _set_global_shape(part, shape)
+
+    def _fit_cast_stair_members(self, stair, posts, pickets):
+        """Fit the posts and pickets of a cast stair to its concrete, and
+        the treads and risers dressing it around them.
+
+        A wooden stair's steps are let into its posts by the stair joinery;
+        the boards on a cast stair rest on the concrete and are cut out for
+        what stands there.
+        """
+
+        concrete = stair.ConcreteGeometry
+        if concrete and not concrete.Shape.isNull():
+            for part in posts + pickets:
+                shape = fitted(part.Shape, [concrete.Shape])
+                if not shape.isSame(part.Shape):
+                    _set_global_shape(part, shape)
+        around = [part.Shape for part in posts]
+        # The picket feet are mortised into the treads afterwards.
+        around = {"Tread": around, "Riser": around + [part.Shape for part in pickets]}
+        for part in stair.StepsGroup.Group if stair.StepsGroup else []:
+            role = str(getattr(part, "StairDesignerRole", ""))
+            if role not in around or part.Shape.isNull():
+                continue
+            shape = fitted(part.Shape, around[role])
             if not shape.isSame(part.Shape):
                 _set_global_shape(part, shape)
 
@@ -511,11 +544,12 @@ class StairHandrailMixin:
                 for part in stair.StepsGroup.Group
                 if not part.Shape.isNull()
             ]
-            if str(stair.StairType) == "Wood" and stair.StepsGroup
+            if stair.StepsGroup
             else []
         )
         # The treads a picket stands on where no board's top edge carries it:
-        # over a notched board, or with no board at all.
+        # over a notched board, with no board at all, or on a cast stair they
+        # dress.
         tread_shapes = [shape for role, shape in steps if role == "Tread"]
         # The treads and risers housed in the boards: a picket's foot
         # stops short of their housings.
@@ -618,6 +652,8 @@ class StairHandrailMixin:
                 )
         prepared_handrail_runs = {}
         corner_post_points = {}
+        # Where these corners were with the rails on the boards' own lines.
+        corner_board_points = {}
         for prepared_side in ("Left", "Right"):
             side_profiles = {}
             for part in stringers:
@@ -646,6 +682,7 @@ class StairHandrailMixin:
             }
             if side_profiles:
                 center_lines = {}
+                board_lines = {}
                 for run_index, (flight_index, sections) in enumerate(
                     flight_runs
                 ):
@@ -664,6 +701,7 @@ class StairHandrailMixin:
                         prepared_side,
                         side_profiles[flight_index],
                     )
+                    board_lines[run_index] = center_line
                     origin, direction = center_line
                     inward = (
                         (direction[1], -direction[0])
@@ -693,12 +731,15 @@ class StairHandrailMixin:
                     )
                     if junction is None:
                         continue
-                    corner_post_points[
-                        (prepared_side, incoming_index, 1)
-                    ] = junction
-                    corner_post_points[
-                        (prepared_side, outgoing_index, 0)
-                    ] = junction
+                    board_junction = _line_intersection(
+                        board_lines[run_index], board_lines[run_index + 1]
+                    )
+                    for key in (
+                        (prepared_side, incoming_index, 1),
+                        (prepared_side, outgoing_index, 0),
+                    ):
+                        corner_post_points[key] = junction
+                        corner_board_points[key] = board_junction
 
         rail_runs = []
         for flight_run_index, (flight_index, sections) in enumerate(flight_runs):
@@ -908,11 +949,18 @@ class StairHandrailMixin:
             if path["kind"] != "Linear":
                 continue
             origin, tangent, length = path["start"], path["tangent"], path["length"]
+            inward = (tangent[1], -tangent[0]) if side == "Left" else (-tangent[1], tangent[0])
             ends = {}
             for end, key in ((0, "start"), (1, "end")):
                 corner = corner_post_points.get((side, flight_index, end))
-                # One of a flight's several rails ends elsewhere.
-                if corner is not None and math.dist(path[key], corner) < post_path_size:
+                if corner is None:
+                    continue
+                # One of a flight's several rails ends elsewhere. Which does
+                # not depend on the rails' offset, though the corner moves
+                # along the rail with it: it is told on the boards' lines.
+                board_end = [path[key][axis] - inward[axis] * global_offset for axis in (0, 1)]
+                board_corner = corner_board_points[side, flight_index, end]
+                if math.dist(board_end, board_corner) < post_path_size:
                     ends[key] = sum(
                         (corner[axis] - origin[axis]) * tangent[axis] for axis in (0, 1)
                     )
@@ -1070,6 +1118,11 @@ class StairHandrailMixin:
                 member_width,
                 member_thickness,
             ):
+                """Return the top of the highest step under a member of the
+                given section, or ``None``. One without a thickness is
+                taken across the rail alone, through its middle.
+                """
+
                 if not concrete_support_faces:
                     return None
                 tangent_length = max(math.hypot(*sample["tangent"]), 1e-9)
@@ -1093,9 +1146,11 @@ class StairHandrailMixin:
                         (-diagonal, diagonal),
                         (-diagonal, -diagonal),
                     )
+                    if member_thickness is None:
+                        offsets = offsets[:3]
                 else:
                     half_depth = max(
-                        float(member_thickness) / 2.0,
+                        float(member_thickness or 0.0) / 2.0,
                         0.01,
                     )
                     lateral = max(half_width - 0.01, 0.0)
@@ -1288,7 +1343,10 @@ class StairHandrailMixin:
                     sample,
                     picket_shape,
                     picket_width,
-                    picket_thickness,
+                    # A picket over the front of a step is fixed through its
+                    # middle: it stands on the step under that, and is cut
+                    # out where it reaches over the next.
+                    None,
                 )
                 # The picket's foot: on the board's top edge and cut to it
                 # where that runs straight, else level, as on a step. It
@@ -1337,10 +1395,21 @@ class StairHandrailMixin:
                         foot += (depth,)
                     else:
                         foot = (sample["support"], 0.0, penetration)
-                elif local_concrete_support is not None:
-                    foot = (local_concrete_support, 0.0, 0.0)
                 else:
-                    foot = (sample["support"], 0.0, 0.0)
+                    # The treads dressing the stair reach out in front of the
+                    # concrete.
+                    support = _step_top_under(
+                        tread_shapes,
+                        sample["point"],
+                        sample["tangent"],
+                        0.0,
+                        picket_width / 2.0,
+                    )
+                    if support is None:
+                        support = local_concrete_support
+                    if support is None:
+                        support = sample["support"]
+                    foot = (support, 0.0, 0.0)
                 picket = (
                     sample["point"],
                     sample["tangent"],

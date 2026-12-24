@@ -6,6 +6,7 @@ import FreeCAD
 import Part
 
 from .geometry_core import balanced_section_top
+from .geometry_joinery import make_step_joinery
 from .geometry_plan import balanced_tread_faces
 from .geometry_stringer_path import straight_stringer_sections, stringer_flight_runs
 from .geometry_steps import (
@@ -484,6 +485,46 @@ class StairStepsMixin:
                 )
                 continue
             _set_global_shape(part, rounded)
+
+    def _join_steps(self, stair):
+        """Let the treads and risers into each other where they overlap.
+
+        A wooden riser with priority takes the back of the tread before it,
+        by their overlap. A riser made longer by a negative offset enters
+        the treads above and below it. On a cast stair the treads stop at a
+        riser with priority.
+        """
+
+        if not stair.StepsGroup or not stair.RisersEnabled:
+            return
+        concrete = str(stair.StairType) == "Concrete"
+        priority = bool(stair.PriorityToRiser)
+        joints = {
+            "tread_into_riser": priority
+            and not concrete
+            and _quantity_value(stair.StepRiserOverlap) > 1e-7,
+            "riser_into_tread": _quantity_value(stair.RiserUpperOffset) < -1e-7,
+            "riser_into_lower_tread": (
+                concrete if priority else _quantity_value(stair.RiserLowerOffset) < -1e-7
+            ),
+        }
+        if not any(joints.values()):
+            return
+        parts = {"Tread": {}, "Riser": {}}
+        for part in stair.StepsGroup.Group:
+            role = str(getattr(part, "StairDesignerRole", ""))
+            if role in parts and not part.Shape.isNull():
+                parts[role][int(part.Index)] = part
+        given = [
+            {index: part.Shape for index, part in parts[role].items()}
+            for role in ("Tread", "Riser")
+        ]
+        for role, before, after in zip(
+            ("Tread", "Riser"), given, make_step_joinery(*given, **joints)
+        ):
+            for index, shape in after.items():
+                if shape is not before[index]:
+                    _set_global_shape(parts[role][index], shape)
 
     def _round_first_step(self, stair, layouts, balanced_sections, riser_height):
         """Round the first step's end on the sides the stair asks it for."""

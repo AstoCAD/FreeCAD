@@ -1820,6 +1820,7 @@ class StairBaseMixin:
                         allow_structure_changes,
                         concrete_dressing=True,
                     )
+                    self._join_steps(obj)
                 elif allow_structure_changes:
                     self._remove_steps_group(obj)
             else:
@@ -1840,6 +1841,7 @@ class StairBaseMixin:
                 # Before the boards are housed: their housings follow the
                 # nosings as they are rounded.
                 self._round_nosings(obj)
+                self._join_steps(obj)
                 self._update_stringers(
                     obj,
                     layouts,

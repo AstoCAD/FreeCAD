@@ -907,6 +907,7 @@ class StairStringerMixin:
         posts = []
         steps = []
         housed = []
+        members = []
         # The tenons the boards are mortised for, by index into ``housed``.
         # They come in stair space, the parts' shapes in the document's.
         mortise_cutters = {}
@@ -920,6 +921,7 @@ class StairStringerMixin:
                 and not part.Shape.isNull()
             ]
             housed.extend(part.Shape for part in steps)
+            members.extend(steps)
         if stair.HandrailsGroup:
             for part in stair.HandrailsGroup.Group:
                 role = getattr(part, "StairDesignerRole", "")
@@ -936,6 +938,7 @@ class StairStringerMixin:
                             else cutter.transformed(to_document.toMatrix(), True)
                         )
                     housed.append(part.Shape)
+                    members.append(part)
         slots = None
         if getattr(stair, "StringerOpenHousings", False):
             slots = {
@@ -959,6 +962,7 @@ class StairStringerMixin:
                 ],
                 "wedged": bool(getattr(stair, "StringerWedgedHousings", False)),
             }
+        unfitted = []
         stringer_shapes, post_shapes, housed_shapes = make_stair_joinery(
             [part.Shape for part in stringers],
             [part.Shape for part in posts],
@@ -970,7 +974,14 @@ class StairStringerMixin:
             # ``_newel_post_squares``.
             housing_depth=_quantity_value(stair.StringerStepOverlap),
             mortise_cutters=mortise_cutters,
+            unfitted=unfitted,
         )
+        if unfitted:
+            stair.GeometryStatus = translate(
+                "BIM", "{}; does not fit around the posts: {}"
+            ).format(
+                stair.GeometryStatus, ", ".join(members[index].Label for index in unfitted)
+            )
         for index, (part, shape) in enumerate(zip(stringers, stringer_shapes)):
             _set_global_shape(part, shape)
             # The wedges its housings take, for the bill of materials:

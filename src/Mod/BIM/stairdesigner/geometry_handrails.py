@@ -565,11 +565,16 @@ def make_handrail_vertical_member_shape(
     width = max(float(width), 0.01)
     thickness = max(float(thickness), 0.01)
     if str(member_shape) == "Circular":
-        return Part.makeCylinder(
-            width / 2.0,
-            top - bottom,
+        # The sides of the steps often pass through the axis. Were the
+        # cylinder's seam to lie on them, as along the rail or square to
+        # it, the kernel could not be relied on to cut either.
+        # The cylinder is turned as a whole: one swept from a circle that
+        # starts there has a face the kernel loses mortises in.
+        seam = FreeCAD.Placement(
             FreeCAD.Vector(point[0], point[1], bottom),
+            FreeCAD.Rotation(math.degrees(math.atan2(tangent[1], tangent[0])) + 33.0, 0.0, 0.0),
         )
+        return Part.makeCylinder(width / 2.0, top - bottom).transformed(seam.toMatrix(), True)
 
     tangent_length = max(math.hypot(*tangent), 1e-9)
     tangent = (

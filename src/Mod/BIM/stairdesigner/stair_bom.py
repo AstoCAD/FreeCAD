@@ -482,14 +482,20 @@ def _flatten(kind, label, piece, normal, going=None):
     beyond = set(points_beyond(set().union(*marks), outline, 0.5))
     outside = [face for face, points in zip(faces[1:], marks) if not beyond.isdisjoint(points)]
     if outside:
-        try:
-            merged = largest.fuse(outside).removeSplitter()
-            union = max(merged.Faces, key=lambda face: face.Area)
+        # All at once, or, where the kernel makes nothing of that, as it may
+        # of a grooved tread with round ends, one by one. Faces that do not
+        # fuse leave the outline of the largest face.
+        for groups in ([outside], [[face] for face in outside]):
+            union = largest
+            for group in groups:
+                try:
+                    merged = union.fuse(group).removeSplitter()
+                except (Part.OCCError, ValueError):
+                    continue
+                union = max([union, *merged.Faces], key=lambda face: face.Area)
             if union.Area > largest.Area + 1.0:
                 outline = _face_outline(union)
-        except (Part.OCCError, ValueError):
-            # Faces that do not fuse leave the outline of the largest face.
-            pass
+                break
     x0 = min(x for x, _y in outline)
     y0 = min(y for _x, y in outline)
     outline = [(x - x0, y - y0) for x, y in outline]
@@ -680,6 +686,10 @@ def flat_pieces(stair):
             pieces.append(bent)
             continue
         boards = _board_pieces(part.Shape)
+        if kind != "Stringer":
+            # Only stringers are made of several boards: the narrow strip a
+            # groove for a riser leaves along a tread's nosing is not one.
+            boards = [(part.Shape, normal) for _piece, normal in boards[:1]]
         for index, (piece, normal) in enumerate(boards):
             name = f"{part.Label} ({index + 1}/{len(boards)})" if len(boards) > 1 else part.Label
             flat = _flatten(

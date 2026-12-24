@@ -7,6 +7,7 @@ import math
 import os
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import FreeCAD
 import Part
@@ -10040,6 +10041,11 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
             for part in group.Group
             if not part.Shape.isNull()
         ]
+        if stair.ConcreteGeometry:
+            parts.append(stair.ConcreteGeometry)
+        for part in parts:
+            self.assertTrue(part.Shape.isValid(), part.Label)
+            self.assertEqual(len(part.Shape.Solids), 1, part.Label)
         for index, first in enumerate(parts):
             for second in parts[index + 1 :]:
                 if first.Shape.BoundBox.intersect(second.Shape.BoundBox):
@@ -10048,6 +10054,413 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
                         1e-3,
                         f"{first.Label} / {second.Label}",
                     )
+
+    # Handrails on both sides of a flight.
+    _RAILS = {"LeftHandrailEnabled": True, "RightHandrailEnabled": True}
+
+    def _railed_quarter_turn(self, stringer_type="None", **settings):
+        """Two short flights round winders, handrails on both sides."""
+
+        flight = {
+            **self._RAILS,
+            "LeftStringerType": stringer_type,
+            "RightStringerType": stringer_type,
+            "LeftLength": 1930.0,
+            "RightLength": 1930.0,
+        }
+        return self._turning_stair(flight, flight, **settings)
+
+    def test_newel_leaves_no_loose_end_of_a_step_behind_it(self):
+        # The inner newel stands in a riser's end: what is left of the riser
+        # behind the newel is an offcut, and the board is not cut for it.
+        for post_shape in ("Square", "Circular"):
+            with self.subTest(posts=post_shape):
+                stair = self._railed_quarter_turn(
+                    "Notched stringer", HandrailPostShape=post_shape
+                )
+                self._assert_no_part_overlaps(stair)
+                self._assert_posts_keep_their_section(stair)
+
+    def _assert_posts_keep_their_section(self, stair):
+        # What the steps leave of a post at every height: a quarter of a
+        # square one, a third of a round one.
+        share = 0.25 if stair.HandrailPostShape == "Square" else 1.0 / 3.0
+        for post in self._handrail_posts(stair):
+            bounds = post.Shape.BoundBox
+            size = stair.HandrailPostWidth.Value
+            self.assertAlmostEqual(bounds.XLength, size, places=3)
+            whole = size**2 if stair.HandrailPostShape == "Square" else math.pi * size**2 / 4.0
+            levels = sorted({round(vertex.Point.z, 3) for vertex in post.Shape.Vertexes})
+            for low, high in zip(levels, levels[1:]):
+                if high - low < 0.1:
+                    continue
+                wires = post.Shape.slice(FreeCAD.Vector(0.0, 0.0, 1.0), (low + high) / 2.0)
+                section = Part.makeFace(wires, "Part::FaceMakerBullseye")
+                self.assertGreater(
+                    section.Area, share * whole, f"{post.Label} at {(low + high) / 2.0}"
+                )
+
+    def test_steps_leave_round_newels_their_core(self):
+        # The steps enter a round newel by the housing depth or are notched
+        # around it: none runs through it.
+        for name, flights, kind in (
+            ("notched", 1, "Notched stringer"),
+            ("housed", 1, "Housed stringer"),
+            ("bare", 2, "None"),
+        ):
+            with self.subTest(stair=name):
+                flight = {**self._RAILS, "LeftStringerType": kind, "RightStringerType": kind}
+                stair = self._turning_stair(*[flight] * flights, HandrailPostShape="Circular")
+                self._assert_no_part_overlaps(stair)
+                self._assert_posts_keep_their_section(stair)
+                self.assertNotIn("posts", stair.GeometryStatus)
+
+    def test_a_step_no_post_can_be_let_into_is_reported(self):
+        # A post parting a step leaves nothing to build.
+        from stairdesigner.geometry_joinery import make_stair_joinery
+
+        post = Part.makeCylinder(35.0, 500.0)
+        whole = Part.makeBox(900.0, 300.0, 40.0, FreeCAD.Vector(0.0, -150.0, 200.0))
+        narrow = Part.makeBox(900.0, 40.0, 40.0, FreeCAD.Vector(-450.0, -20.0, 300.0))
+        unfitted = []
+        _boards, _posts, steps = make_stair_joinery(
+            [], [post], [whole, narrow], housing_depth=20.0, unfitted=unfitted
+        )
+        self.assertEqual([len(step.Solids) for step in steps], [1, 2])
+        self.assertEqual(unfitted, [1])
+
+        # The stair names such a step.
+        def parted(*args, unfitted, **kwargs):
+            result = make_stair_joinery(*args, unfitted=unfitted, **kwargs)
+            unfitted.append(0)
+            return result
+
+        with patch("stairdesigner.object_stringers.make_stair_joinery", parted):
+            stair = self._turning_stair(self._RAILS)
+        self.assertIn(stair.StepsGroup.Group[0].Label, stair.GeometryStatus)
+
+    def test_riser_with_priority_takes_the_tread_let_into_it(self):
+        for overlap, offsets in ((10.0, {}), (25.0, {}), (25.0, {"RiserLowerOffset": -6.0})):
+            with self.subTest(overlap=overlap, **offsets):
+                stair = self._turning_stair(
+                    {}, PriorityToRiser=True, StepRiserOverlap=overlap, **offsets
+                )
+                self._assert_no_part_overlaps(stair)
+                rise = stair.RiserHeight.Value
+                risers = self._steps_by_index(stair, "Riser")
+                for index in range(2, 15):
+                    # The tread takes its thickness of 40 mm from the riser's
+                    # foot, as deep as it runs in; one running through the
+                    # riser of 18 mm leaves nothing under it.
+                    self.assertAlmostEqual(
+                        risers[index].Volume,
+                        900.0 * (18.0 * rise - 40.0 * min(overlap, 18.0)),
+                        delta=0.01,
+                    )
+                # The treads keep their depth.
+                for tread in self._steps_by_index(stair, "Tread").values():
+                    self.assertAlmostEqual(
+                        tread.BoundBox.XLength, stair.TreadWidth.Value + 30.0 + overlap, places=6
+                    )
+
+    def test_treads_stop_at_risers_with_priority_on_a_cast_stair(self):
+        stair = self._turning_stair(
+            {}, {}, StairType="Concrete", StepsEnabled=True, PriorityToRiser=True
+        )
+        self._assert_no_part_overlaps(stair)
+
+    def test_risers_with_negative_offsets_enter_the_treads(self):
+        for settings in (
+            {},
+            {"NosingTopFillet": 8.0, "NosingBottomFillet": 5.0},
+            {"StairType": "Concrete", "StepsEnabled": True},
+        ):
+            with self.subTest(**settings):
+                full = self._steps_by_index(self._turning_stair({}, **settings), "Tread")
+                stair = self._turning_stair(
+                    {}, RiserUpperOffset=-8.0, RiserLowerOffset=-6.0, **settings
+                )
+                self._assert_no_part_overlaps(stair)
+                for index, tread in self._steps_by_index(stair, "Tread").items():
+                    # A groove 8 mm deep under it, one 6 mm deep on it.
+                    self.assertAlmostEqual(
+                        full[index].Volume - tread.Volume,
+                        900.0 * 18.0 * (8.0 + 6.0),
+                        delta=0.01,
+                    )
+
+    def test_joints_between_steps_leave_the_boards_as_they_are(self):
+        # Together a tread and a riser fill the same housing, let into each
+        # other or not: the boards' cuts and wedges are the same.
+        found = []
+        for join in (StairProxy._join_steps, lambda proxy, stair: None):
+            with patch.object(StairProxy, "_join_steps", join):
+                stair = self._railed_quarter_turn(
+                    "Housed stringer",
+                    PriorityToRiser=True,
+                    RiserUpperOffset=-8.0,
+                    StringerOpenHousings=True,
+                    StringerWedgedHousings=True,
+                )
+            found.append(
+                [
+                    (board.Shape.Volume, [tuple(size) for size in sizes])
+                    for board in stair.StringersGroup.Group
+                    for sizes in (board.TreadWedges, board.RiserWedges)
+                ]
+            )
+        for (volume, wedges), (plain_volume, plain_wedges) in zip(*found, strict=True):
+            self.assertAlmostEqual(volume, plain_volume, delta=1.0)
+            self.assertEqual(len(wedges), len(plain_wedges))
+            for size, plain in zip(wedges, plain_wedges):
+                for value, expected in zip(size, plain):
+                    self.assertAlmostEqual(value, expected, places=3)
+
+    def test_no_wedge_slot_is_cut_into_a_tenon(self):
+        # Behind the last tread of a flight there may be nothing but the
+        # board's tenon, inside the newel: no wedge can be driven there.
+        from stairdesigner import geometry_joinery
+
+        cuts = []
+
+        def recorded(*args, **kwargs):
+            found = housing_slots(*args, **kwargs)
+            cuts.extend(found)
+            return found
+
+        housing_slots = geometry_joinery.housing_slots
+        with patch.object(geometry_joinery, "housing_slots", recorded):
+            stair = self._railed_quarter_turn(
+                "Housed stringer", StringerOpenHousings=True, StringerWedgedHousings=True
+            )
+        self.assertGreater(len(cuts), 100)
+        for post in self._handrail_posts(stair):
+            for cut in cuts:
+                self.assertFalse(post.Shape.BoundBox.isInside(cut.BoundBox), post.Label)
+        for board in stair.StringersGroup.Group:
+            for size in board.TreadWedges:
+                self.assertGreater(size.x, 50.0, board.Label)
+
+    def test_housings_open_where_boards_meet_without_a_newel(self):
+        # At a corner without a newel a riser may be housed in the end of a
+        # board, and a board's tenon in the other board: both are opened like
+        # any other, and the riser slides up into its place.
+        board = {"LeftStringerType": "Housed stringer", "RightStringerType": "Housed stringer"}
+        sides = {"LeftLength": 1930.0, "RightLength": 1930.0}
+        stair = self._turning_stair(
+            {**board, **sides},
+            {**board, **sides, "TurnType": "Landing"},
+            StringerOpenHousings=True,
+            StringerWedgedHousings=True,
+        )
+        boards = stair.StringersGroup.Group
+        self.assertEqual(
+            sorted((len(part.TreadWedges), len(part.RiserWedges)) for part in boards),
+            [(6, 7), (7, 6), (8, 8), (8, 9)],
+        )
+        riser = self._steps_by_index(stair, "Riser")[9]
+        foot = min(riser.Faces, key=lambda face: face.CenterOfMass.z)
+        below = foot.extrude(FreeCAD.Vector(0.0, 0.0, -400.0))
+        # A sliver of the board's tenon at most.
+        self.assertLess(sum(below.common(part.Shape).Volume for part in boards), 10000.0)
+
+    def test_rail_mortises_stay_open_in_thick_round_newels(self):
+        # Housing the steps in the newel leaves the rail its mortise.
+        flight = {
+            **self._RAILS,
+            "LeftStringerType": "Notched stringer",
+            "RightStringerType": "Notched stringer",
+        }
+        # One of 80 mm just touches the end of the treads, and is cut out of
+        # them all the same.
+        for size in (80.0, 95.0, 100.0):
+            with self.subTest(size=size):
+                stair = self._turning_stair(
+                    flight,
+                    HandrailPostShape="Circular",
+                    HandrailPostWidth=size,
+                    HandrailPostThickness=size,
+                )
+                self._assert_no_part_overlaps(stair)
+                self._assert_posts_keep_their_section(stair)
+                self.assertNotIn("posts", stair.GeometryStatus)
+
+    def test_wedge_slots_start_behind_a_riser_let_into_the_tread(self):
+        # The riser under a tread ends in its groove or short of it: the
+        # tread's wedge is driven up to the riser's back all the same.
+        flight = {"LeftStringerType": "Housed stringer", "RightStringerType": "Housed stringer"}
+        lengths = {}
+        for offset in (0.0, -1.0, -3.0, -8.0, -30.0, 3.0):
+            stair = self._turning_stair(
+                flight,
+                RiserUpperOffset=offset,
+                StringerOpenHousings=True,
+                StringerWedgedHousings=True,
+            )
+            lengths[offset] = [
+                size.x for board in stair.StringersGroup.Group for size in board.TreadWedges
+            ]
+        self.assertEqual(len(lengths[0.0]), 28)
+        for offset, found in lengths.items():
+            with self.subTest(offset=offset):
+                self.assertEqual(len(found), 28)
+                for length, plain in zip(found, lengths[0.0]):
+                    self.assertAlmostEqual(length, plain, places=3)
+
+    def test_grooved_treads_are_listed_as_one_board(self):
+        # The groove for a riser leaves a narrow strip along a winder's
+        # nosing, which is no board of its own.
+        from stairdesigner.stair_bom import flat_pieces
+
+        stair = self._turning_stair(
+            {}, {}, StairType="Concrete", StepsEnabled=True, RiserUpperOffset=-8.0
+        )
+        pieces = [piece for piece in flat_pieces(stair) if piece.kind == "Tread"]
+        self.assertEqual(len(pieces), stair.NumberOfTreads)
+        for piece in pieces:
+            self.assertAlmostEqual(piece.thickness, 40.0, places=6, msg=piece.label)
+            self.assertIn(8.0, [depth for depth, _outline in piece.pockets], piece.label)
+
+        # All treads of a circular flight are listed alike, to their full size.
+        stair = self._turning_stair(
+            {**self._CIRCULAR_FLIGHT, "LeftStringerType": "Housed stringer"},
+            RiserUpperOffset=-8.0,
+            RiserLowerOffset=-6.0,
+        )
+        pieces = [piece for piece in flat_pieces(stair) if piece.kind == "Tread"]
+        for piece in pieces:
+            along, across = piece.frame[1:]
+            points = [vertex.Point for vertex in piece.source.Shape.Vertexes]
+            for size, axis in ((piece.length, along), (piece.width, across)):
+                stations = [point.dot(axis) for point in points]
+                self.assertAlmostEqual(
+                    size, max(stations) - min(stations), delta=0.5, msg=piece.label
+                )
+
+    def test_riser_through_a_whole_tread_does_not_part_it(self):
+        stair = self._turning_stair({}, RiserUpperOffset=-50.0)
+        for tread in self._steps_by_index(stair, "Tread").values():
+            self.assertEqual(len(tread.Solids), 1)
+
+    def test_handrail_members_stand_clear_of_a_cast_stair_and_its_dressing(self):
+        for name, flights, settings in (
+            ("cast", 2, {}),
+            ("dressed", 2, {"StepsEnabled": True, "RiserUpperOffset": -8.0}),
+            (
+                "dressed with priority, round posts",
+                1,
+                {"StepsEnabled": True, "PriorityToRiser": True, "HandrailPostShape": "Circular"},
+            ),
+        ):
+            with self.subTest(stair=name):
+                stair = self._turning_stair(
+                    *[self._RAILS] * flights, StairType="Concrete", **settings
+                )
+                self._assert_no_part_overlaps(stair)
+                # The first posts still stand on the floor, beside the first
+                # step and in front of it.
+                feet = sorted(post.Shape.BoundBox.ZMin for post in self._handrail_posts(stair))
+                self.assertAlmostEqual(feet[0], 0.0, places=6)
+                self.assertAlmostEqual(feet[1], 0.0, places=6)
+
+    def test_pickets_of_a_cast_stair_stand_on_the_step_under_their_middle(self):
+        # A picket over the front of a step is fixed through its middle. One
+        # only just reaching over the next step stands on the lower one, cut
+        # around the concrete, not on a sliver of the higher.
+        for name, flights, width in (
+            ("straight", 1, 20.0),
+            ("straight, thick", 1, 40.0),
+            ("quarter turn", 2, 20.0),
+        ):
+            with self.subTest(stair=name):
+                stair = self._turning_stair(
+                    *[self._RAILS] * flights,
+                    StairType="Concrete",
+                    HandrailPicketWidth=width,
+                    HandrailPicketThickness=width,
+                )
+                self._assert_no_part_overlaps(stair)
+                concrete = stair.ConcreteGeometry.Shape
+                cut = 0
+                for picket in stair.HandrailsGroup.Group:
+                    if picket.StairDesignerRole != "HandrailPicket":
+                        continue
+                    shape = picket.Shape
+                    bottom = shape.BoundBox.ZMin
+                    foot = min(shape.Faces, key=lambda face: face.CenterOfMass.z)
+                    cut += foot.Area < width * width - 1e-3
+                    under = concrete.common(foot.extrude(FreeCAD.Vector(0.0, 0.0, -1.0)))
+                    # The outer half stands clear beside the stair: of the
+                    # inner one at least half has a step under it.
+                    self.assertGreater(under.Volume, 0.24 * width * width, picket.Label)
+                    self.assertGreater(bottom, 1.0)
+                self.assertGreater(cut, 0)
+
+        # On a dressed stair that is the tread, whose nosing stands in front
+        # of the riser and the concrete: no picket passes through either.
+        for flights in (1, 2):
+            with self.subTest(stair="dressed, rails set in", flights=flights):
+                stair = self._turning_stair(
+                    *[self._RAILS] * flights,
+                    StairType="Concrete",
+                    StepsEnabled=True,
+                    HandrailOffset=60.0,
+                )
+                treads = [
+                    part.Shape
+                    for part in stair.StepsGroup.Group
+                    if part.StairDesignerRole == "Tread"
+                ]
+                risers = [
+                    part.Shape
+                    for part in stair.StepsGroup.Group
+                    if part.StairDesignerRole == "Riser"
+                ]
+                for picket in stair.HandrailsGroup.Group:
+                    if picket.StairDesignerRole != "HandrailPicket":
+                        continue
+                    shape = picket.Shape
+                    self.assertAlmostEqual(
+                        sum(riser.common(shape).Volume for riser in risers), 0.0, places=3
+                    )
+                    foot = min(shape.Faces, key=lambda face: face.CenterOfMass.z)
+                    slab = foot.extrude(FreeCAD.Vector(0.0, 0.0, -1.0))
+                    self.assertGreater(
+                        sum(tread.common(slab).Volume for tread in treads),
+                        0.49 * foot.Area,
+                        picket.Label,
+                    )
+
+    def test_offset_rails_end_in_their_corner_newels(self):
+        # Set in or out, a rail moves along with the corner its flight's line
+        # makes with the next one's, and still ends in that newel.
+        flight = {
+            **self._RAILS,
+            "LeftStringerType": "Housed stringer",
+            "RightStringerType": "Housed stringer",
+        }
+        for flights, length, offset in ((2, 1930.0, 60.0), (2, 1930.0, -60.0), (3, 1500.0, 60.0)):
+            with self.subTest(flights=flights, offset=offset):
+                sides = {"LeftLength": length, "RightLength": length}
+                stair = self._turning_stair(*[{**flight, **sides}] * flights, HandrailOffset=offset)
+                handrail = list(stair.HandrailsGroup.Group)
+                posts = [p for p in handrail if p.StairDesignerRole == "HandrailPost"]
+                rails = [p for p in handrail if p.StairDesignerRole == "HandrailTopRail"]
+                # The inner side of a half turn's middle flight is too short
+                # for a rail.
+                self.assertEqual(len(rails), 4 if flights == 2 else 5)
+                for rail in rails:
+                    # Each is let into the newels at both its ends.
+                    joined = [p for p in posts if p.Shape.distToShape(rail.Shape)[0] < 1e-3]
+                    self.assertEqual(len(joined), 2, rail.Label)
+                    for post in joined:
+                        self.assertAlmostEqual(
+                            post.Shape.common(rail.Shape).Volume, 0.0, places=3, msg=rail.Label
+                        )
+
+    def test_rails_do_not_run_into_each_other_beside_a_round_post(self):
+        stair = self._railed_quarter_turn("Housed stringer", HandrailPostShape="Circular")
+        self._assert_no_part_overlaps(stair)
 
     def test_picket_feet_over_treads_are_let_into_them(self):
         # Over notched boards, and with none, no board's top edge carries a
