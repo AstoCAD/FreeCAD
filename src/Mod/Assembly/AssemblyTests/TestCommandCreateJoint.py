@@ -203,3 +203,26 @@ class TestCommandCreateJoint(unittest.TestCase):
         self.assertFalse(Gui.Control.activeDialog(self.owner_gui))
         self.assertFalse(self.callback_events)
         self.assertFalse(self.undo_events)
+
+    def test_offset_spin_box_keeps_the_preserved_position(self):
+        """A joint that preserves the position of the parts has an offset in all directions.
+        The offset spin box set the ones across the joint to 0, and the part jumped."""
+        App.setActiveDocument(self.owner_name)
+        moved = self.assembly.newObject("Part::Box", "Moved")
+        placement = App.Placement(App.Vector(40, 5, 3), App.Rotation())
+        moved.Placement = placement
+        self.owner.recompute()
+        self.task.jForm.jointType.setCurrentIndex(JointObject.JointTypes.index("Slider"))
+        self.task.jForm.preservePosCheckbox.setChecked(True)
+        for name, face in (("Box", "Face6"), ("Moved", "Face5")):
+            Gui.Selection.addSelection(self.owner_name, "Assembly", f"{name}.{face}", 0, 0, 0)
+        self.assertEqual(len(self.task.refs), 2)
+        joint = self.task.joint
+        before = App.Placement(joint.Offset2)
+        self.assertTrue(moved.Placement.isSame(placement, 1e-4), moved.Placement)
+        self.assertGreater(App.Vector(before.Base.x, before.Base.y, 0).Length, 1)
+
+        self.task.jForm.offsetSpinbox.setProperty("rawValue", before.Base.z + 5)
+        expected = before.Base + App.Vector(0, 0, 5)
+        self.assertLess((joint.Offset2.Base - expected).Length, 1e-6, joint.Offset2)
+        self.assertTrue(joint.Offset2.Rotation.isSame(before.Rotation, 1e-9))

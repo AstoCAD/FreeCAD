@@ -454,6 +454,55 @@ class TestCore(AssemblyTestBase):
         refs = [[grounded, ["Face6", "Vertex7"]], [moving, ["Face6", "Vertex7"]]]
         return moving, joint, refs
 
+    def test_undo_restores_joint_with_offset_and_parts(self):
+        """Undo, redo and cancel give a joint its properties back one by one. Each offset
+        computed the joint and solved the assembly with references that were not restored yet:
+        the joint got a wrong placement, and a part could move."""
+        moving, joint, refs = self._fixed_joint_between_boxes()
+        grounded = refs[0][0]
+        joint.Proxy.setJointConnectors(joint, refs)
+        joint.Offset1 = App.Placement(App.Vector(1, 2, 3), App.Rotation(20, 0, 0))
+        joint.Offset2 = App.Placement(App.Vector(0, 0, 10), App.Rotation(15, 0, 0))
+        self.doc.recompute()
+        self.doc.UndoMode = 1
+
+        def state():
+            return [
+                App.Placement(placement)
+                for placement in (
+                    joint.Placement1,
+                    joint.Placement2,
+                    grounded.Placement,
+                    moving.Placement,
+                )
+            ]
+
+        def check(expected):
+            for name, now, then in zip(("1", "2", "grounded", "moving"), state(), expected):
+                self.assertTrue(now.isSame(then, 1e-6), f"{name}: {now} != {then}")
+
+        def change():
+            self.doc.openTransaction("References")
+            new_refs = [[grounded, ["Face1", "Vertex1"]], [moving, ["Face3", "Vertex5"]]]
+            joint.Proxy.setJointConnectors(joint, new_refs)
+            joint.Offset2 = App.Placement(App.Vector(5, 0, 0), App.Rotation(0, 30, 0))
+
+        before = state()
+        change()
+        with self.subTest(end="cancel"):
+            self.doc.abortTransaction()
+            check(before)
+        change()
+        self.doc.commitTransaction()
+        after = state()
+        for _ in range(2):
+            with self.subTest(end="undo"):
+                self.doc.undo()
+                check(before)
+            with self.subTest(end="redo"):
+                self.doc.redo()
+                check(after)
+
     def test_joint_task_shows_offsets_reset_by_new_references(self):
         """Without Preserve position, picking the references resets the offsets; the task
         panel must then show the reset values, not the ones typed before."""
@@ -1024,6 +1073,43 @@ class TestCore(AssemblyTestBase):
         for part, placement in zip(parts, captured):
             with self.subTest(part=part.Name):
                 self.assertTrue(part.Placement.isSame(placement, 1e-6), part.Placement)
+
+    def test_snapshot_of_sub_assembly_made_rigid_or_flexible(self):
+        """The parts of a rigid sub-assembly are placed in it, those of a flexible one in the
+        parent assembly. A snapshot made before the change moved them by the placement of the
+        sub-assembly a second time."""
+        import CommandCreateSnapshot
+
+        sub = self.doc.addObject("Assembly::AssemblyObject", "SnapshotSub")
+        sub.newObject("Assembly::JointGroup", "Joints")
+        box = sub.newObject("Part::Box", "SnapshotBox")
+        box.Placement.Base = App.Vector(1, 2, 3)
+        other = self.assembly.newObject("Part::Box", "SnapshotOther")
+        instance = self.assembly.newObject("Assembly::AssemblyLink", "SnapshotInstance")
+        instance.LinkedObject = sub
+        instance.Placement.Base = App.Vector(0, 100, 0)
+        self.doc.recompute()
+        group = UtilsAssembly.getSnapshotGroup(self.assembly)
+
+        def position():
+            part = next(obj for obj in instance.Group if obj.isDerivedFrom("App::Link"))
+            shape = Part.getShape(self.assembly, f"{instance.Name}.{part.Name}.")
+            return shape.BoundBox.Center
+
+        expected = App.Vector(6, 107, 8)
+        for rigid in (True, False):
+            with self.subTest(rigid=rigid):
+                instance.Rigid = rigid
+                self.doc.recompute()
+                snapshot = group.newObject("App::FeaturePython", "Snapshot")
+                CommandCreateSnapshot.Snapshot(snapshot)
+                instance.Rigid = not rigid
+                other.Placement.Base = App.Vector(50, 0, 0)
+                self.doc.recompute()
+                self.assertLess((position() - expected).Length, 1e-6)
+                snapshot.Proxy.restoreState(snapshot)
+                self.assertLess((position() - expected).Length, 1e-6, position())
+                self.assertLess(other.Placement.Base.Length, 1e-6)
 
     def test_snapshot_links_parts_of_flexible_sub_assembly_globally(self):
         """The parts of a flexible sub-assembly are in its coordinate system, not in the
@@ -2981,6 +3067,214 @@ class TestCore(AssemblyTestBase):
         self.assertEqual(group.ObjectsToRigidGroup, [other, array])
         relative = App.Placement(App.Vector(30, 0, -50), App.Rotation())
         self.assertTrue(group.RigidPlacements[1].isSame(relative, 1e-9), group.RigidPlacements)
+
+    def test_link_array_replaces_link_component_everywhere(self):
+        """Simulation inputs, snapshots and exploded views of a link component refer to the
+        link array that replaces it. They silently lost the component."""
+        _msg("  Test 'Link array replaces a link component everywhere'")
+        import CommandCreateSnapshot
+        import Dynamics
+        import PointMeasurement
+
+        source = self._box(self.doc, "Source", 10, 20, 30, App.Placement())
+        other = self._box(self.assembly, "Other", 10, 20, 30, App.Placement())
+        plain = self.assembly.newObject("App::Link", "Plain")
+        plain.LinkedObject = source
+        plain.Placement = App.Placement(App.Vector(50, 0, 0), App.Rotation())
+        self.doc.recompute()
+        study = Dynamics.create_study(self.assembly)
+        load = Dynamics.create_load(study, "SpringDamper", plain, body_j=other)
+        attached = Dynamics.create_load(study, "Force", plain)
+        attached.AttachmentSupport = (plain, "Face6")
+        attached.MapMode = "FlatFace"
+        self.doc.recompute()
+        position = App.Placement(attached.Placement)
+        self.assertGreater(position.Base.z, 1)
+        attachment = App.Placement(load.AttachmentI)
+        velocity = Dynamics.create_initial_velocity(study, "Linear", plain)
+        contact = Dynamics.create_contact(study, other, plain)
+        excluding = Dynamics.create_contact(study, mode=Dynamics.Contact.MODES[1])
+        Dynamics.set_contact_exclusions(excluding, [(other, plain)])
+        measurement = PointMeasurement.create(study)
+        measurement.Point = (plain, ["Vertex1"])
+        snapshot = UtilsAssembly.getSnapshotGroup(self.assembly).newObject(
+            "App::FeaturePython", "Snapshot"
+        )
+        CommandCreateSnapshot.Snapshot(snapshot)
+        captured = [obj.Name for obj in snapshot.Components]
+        step = self.assembly.newObject("App::FeaturePython", "Move")
+        # As an ExplodedViewStep, whose module needs the GUI
+        step.addProperty("App::PropertyXLinkSubHidden", "References")
+        step.References = [self.assembly, ["Other.", "Plain."]]
+
+        array = self.assembly.newObject("Part::LinkArrayLinear", "Array")
+        UtilsAssembly.replaceComponentByLinkArray(plain, array)
+        self.doc.recompute()
+
+        first = array.ElementList[0].Name + "."
+        self.assertEqual((load.BodyI, load.BodyJ), (array, other))
+        self.assertTrue(load.AttachmentI.isSame(attachment, 1e-9), load.AttachmentI)
+        self.assertEqual(attached.BodyI, array)
+        self.assertEqual(attached.AttachmentSupport, [(array, (first + "Face6",))])
+        self.assertNotIn("Invalid", attached.State)
+        self.assertTrue(attached.Placement.isSame(position, 1e-9), attached.Placement)
+        self.assertEqual(velocity.Component, array)
+        self.assertEqual((contact.ComponentI, contact.ComponentJ), (other, array))
+        self.assertEqual(Dynamics.contact_exclusions(excluding), [(other, array)])
+        self.assertEqual(measurement.Point, (array, [first + "Vertex1"]))
+        self.assertEqual(
+            [obj.Name for obj in snapshot.Components],
+            ["Array" if name == "Plain" else name for name in captured],
+        )
+        self.assertEqual(len(snapshot.Placements), len(captured))
+        self.assertEqual(list(step.References[1]), ["Other.", "Array."])
+
+    def _joint_to_part_in_sub_assembly(self, link_type, levels):
+        """A joint of the assembly to a face of a link, "Plain", in a sub-assembly that the
+        assembly links to through 'levels' links"""
+        source = self._box(self.doc, "Source", 10, 20, 30, App.Placement())
+        inner = self.doc.addObject("Assembly::AssemblyObject", "Inner")
+        plain = inner.newObject("App::Link", "Plain")
+        plain.LinkedObject = source
+        plain.Placement.Base = App.Vector(5, 6, 7)
+        for level in range(levels):
+            last = level == levels - 1
+            outer = self.assembly
+            if not last:
+                outer = self.doc.addObject("Assembly::AssemblyObject", "Outer")
+            link = outer.newObject(link_type, "SubLink")
+            link.LinkedObject = inner
+            self.doc.recompute()
+            inner = outer
+        link.Placement.Base = App.Vector(100, 0, 0)
+        target = self._box(self.assembly, "Target", 10, 20, 30, App.Placement())
+        self.doc.recompute()
+        path = ""
+        obj = link
+        while not path.startswith("Plain") and ".Plain" not in path:
+            path += next(s for s in obj.getSubObjects() if s.startswith(("Plain", "SubLink")))
+            obj = link.getSubObject(path, 1)
+        self._fixed_to_target(target, link, path + "Face6", path + "Vertex1")
+        joint = self.doc.getObject("FixedJoint")
+        self.assertNotIn("Invalid", joint.State)
+        self.assertGreater(joint.Placement2.Base.Length, 1)
+        return plain, link, joint, path
+
+    def _check_replaced_in_joints_of_parent_assembly(self, levels):
+        """A joint of an assembly to a part of its sub-assembly holds the path to that part.
+        The path led nowhere after the replacement, and the joint moved to the origin without
+        any message."""
+        plain, link, joint, path = self._joint_to_part_in_sub_assembly("App::Link", levels)
+        step = self.assembly.newObject("App::FeaturePython", "Move")
+        step.addProperty("App::PropertyXLinkSubHidden", "References")
+        step.References = [self.assembly, [f"{link.Name}.{path}"]]
+        placement = App.Placement(link.Placement)
+        before = UtilsAssembly.getJcsGlobalPlc(joint.Placement2, joint.Reference2)
+
+        inner = plain.getParentGeoFeatureGroup()
+        array = inner.newObject("Part::LinkArrayLinear", "Array")
+        UtilsAssembly.replaceComponentByLinkArray(plain, array)
+        self.doc.recompute()
+        self.assembly.solve()
+
+        new_path = path.replace("Plain", array.Name)
+        first = new_path + array.ElementList[0].Name + "."
+        self.assertEqual(joint.Reference2, (link, [first + "Face6", first + "Vertex1"]))
+        self.assertNotIn("Invalid", joint.State)
+        after = UtilsAssembly.getJcsGlobalPlc(joint.Placement2, joint.Reference2)
+        self.assertTrue(after.isSame(before, 1e-6), f"{after} != {before}")
+        self.assertTrue(link.Placement.isSame(placement, 1e-6), link.Placement)
+        self.assertEqual(list(step.References[1]), [f"{link.Name}.{new_path}"])
+
+    def test_link_array_replaces_component_in_joints_of_parent_assembly(self):
+        self._check_replaced_in_joints_of_parent_assembly(1)
+
+    def test_link_array_replaces_component_in_joints_two_assemblies_up(self):
+        self._check_replaced_in_joints_of_parent_assembly(2)
+
+    def _check_joint_to_missing_part_of_sub_assembly(self, replaced):
+        """The parts of an assembly link are copies, made again when a part of its assembly is
+        replaced or deleted. The joint to such a part moved to the origin of the assembly link
+        without any message."""
+        plain, _link, joint, _path = self._joint_to_part_in_sub_assembly(
+            "Assembly::AssemblyLink", 1
+        )
+        placement = App.Placement(joint.Placement2)
+        if replaced:
+            inner = plain.getParentGeoFeatureGroup()
+            array = inner.newObject("Part::LinkArrayLinear", "Array")
+            UtilsAssembly.replaceComponentByLinkArray(plain, array)
+        else:
+            self.doc.removeObject(plain.Name)
+        self.doc.recompute()
+        self.assertIn("Invalid", joint.State)
+        self.assertTrue(joint.Placement2.isSame(placement, 1e-9), joint.Placement2)
+
+    def test_joint_to_replaced_part_of_sub_assembly_is_invalid(self):
+        self._check_joint_to_missing_part_of_sub_assembly(True)
+
+    def test_joint_to_deleted_part_of_sub_assembly_is_invalid(self):
+        self._check_joint_to_missing_part_of_sub_assembly(False)
+
+    def test_link_array_replacement_is_redone_with_its_joint(self):
+        """A joint was computed as soon as redo gave it its reference to the array, which had
+        no elements yet. The joint was then invalid."""
+        _msg("  Test 'Link array replacement is redone with its joint'")
+        source = self._box(self.doc, "Source", 10, 20, 30, App.Placement())
+        target = self._box(self.assembly, "Target", 10, 20, 30, App.Placement())
+        plain = self.assembly.newObject("App::Link", "Plain")
+        plain.LinkedObject = source
+        self.doc.recompute()
+        self._fixed_to_target(target, plain, "Face6", "Vertex1")
+        joint = self.doc.getObject("FixedJoint")
+        self.doc.UndoMode = 1
+        self.doc.openTransaction("Array")
+        array = self.assembly.newObject("Part::LinkArrayLinear", "Array")
+        UtilsAssembly.replaceComponentByLinkArray(plain, array)
+        # The panel of the array changes it before it closes
+        array.Occurrences = 3
+        array.recompute()
+        self.doc.commitTransaction()
+        placement = App.Placement(joint.Placement2)
+
+        self.doc.undo()
+        self.assertEqual(joint.Reference2[0], self.doc.getObject("Plain"))
+        self.doc.redo()
+        self.assertEqual(joint.Reference2[0], self.doc.getObject("Array"))
+        self.assertNotIn("Invalid", joint.State)
+        self.assertTrue(joint.Placement2.isSame(placement, 1e-9), joint.Placement2)
+
+    def test_snapshot_survives_cancelled_link_array(self):
+        """The rollback removes the array first, then brings the component back. The snapshot
+        took the removal for a deleted component and dropped its placement."""
+        _msg("  Test 'Snapshot survives a cancelled link array'")
+        import CommandCreateSnapshot
+
+        source = self._box(self.doc, "Source", 10, 20, 30, App.Placement())
+        plain = self.assembly.newObject("App::Link", "Plain")
+        plain.LinkedObject = source
+        self._box(self.assembly, "Other", 10, 20, 30, App.Placement())
+        self.doc.recompute()
+        snapshot = UtilsAssembly.getSnapshotGroup(self.assembly).newObject(
+            "App::FeaturePython", "Snapshot"
+        )
+        CommandCreateSnapshot.Snapshot(snapshot)
+        count = len(snapshot.Components)
+        for end in ("abort", "undo"):
+            with self.subTest(end=end):
+                self.doc.UndoMode = 1
+                self.doc.openTransaction("Array")
+                array = self.assembly.newObject("Part::LinkArrayLinear", "Array")
+                UtilsAssembly.replaceComponentByLinkArray(self.doc.getObject("Plain"), array)
+                if end == "abort":
+                    self.doc.abortTransaction()
+                else:
+                    self.doc.commitTransaction()
+                    self.doc.undo()
+                self.assertIn(self.doc.getObject("Plain"), snapshot.Components)
+                self.assertEqual(len(snapshot.Components), count)
+                self.assertEqual(len(snapshot.Placements), count)
+                self.assertEqual(len(snapshot.Visibilities), count)
 
     def test_link_array_joint_on_polar_pattern(self):
         self._check_pattern_array_joint("Polar")

@@ -854,7 +854,9 @@ class Joint:
         # App.Console.PrintMessage("Change property: " + str(prop) + "\n")
 
         # during loading the onchanged may be triggered before full init.
-        if App.isRestoring():
+        # Undo, redo and cancel restore the label, the placements and the parts too, one by one:
+        # what is computed from the others meanwhile is wrong.
+        if App.isRestoring() or joint.Document.Transacting:
             return
 
         if prop == "JointType":
@@ -920,6 +922,14 @@ class Joint:
             and (joint.Reference2[1][0].find("?") != -1)
         ):
             raise Exception(errStr + "Reference2")
+
+        # A part in a sub-assembly that was deleted or replaced there. The placement would be the
+        # origin of the sub-assembly.
+        for index in ("1", "2"):
+            ref = getattr(joint, "Reference" + index, None)
+            if UtilsAssembly.isRefValid(ref, 1) and ref[0] and not getattr(joint, "Detach" + index):
+                if UtilsAssembly.getObject(ref) is None:
+                    raise Exception(errStr + "Reference" + index)
 
         self.updateJCSPlacements(joint)
 
@@ -1254,10 +1264,11 @@ class ViewProviderJoint:
         if not hasattr(self, "switch_JCS1"):
             return
 
-        if prop == "Placement1" and hasattr(joint, "Reference1"):
+        # A marker is hidden without reference, which undo may restore after the placement
+        if prop in ("Placement1", "Reference1") and hasattr(joint, "Reference1"):
             self.redrawJointPlacement(self.switch_JCS1, joint.Placement1, joint.Reference1)
 
-        if prop == "Placement2" and hasattr(joint, "Reference2"):
+        if prop in ("Placement2", "Reference2") and hasattr(joint, "Reference2"):
             self.redrawJointPlacement(self.switch_JCS2, joint.Placement2, joint.Reference2)
 
     def redrawJointPlacements(self, joint):
@@ -2169,7 +2180,10 @@ class TaskAssemblyCreateJoint(QtCore.QObject):
         if self.blockOffsetRotation:
             return
 
-        self.joint.Offset2.Base = App.Vector(0, 0, self.jForm.offsetSpinbox.property("rawValue"))
+        # Keep the offsets across the joint, set by "Preserve position" or the advanced offset
+        base = self.joint.Offset2.Base
+        offset = self.jForm.offsetSpinbox.property("rawValue")
+        self.joint.Offset2.Base = App.Vector(base.x, base.y, offset)
 
     def onRotationChanged(self, quantity):
         if self.blockOffsetRotation:
