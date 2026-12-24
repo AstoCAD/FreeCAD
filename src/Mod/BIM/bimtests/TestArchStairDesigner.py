@@ -4107,6 +4107,29 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
                         self.assertGreater(share, least)
                         self.assertLess(share, 1.01)
 
+    def test_boards_beside_inset_newels_are_cut_out_whole(self):
+        # The faces reaching past the largest one, the board's ends, do not
+        # all fuse with it at once. One by one only those still needed are
+        # taken, not every small face of the housings, which never ended.
+        from stairdesigner.stair_bom import flat_pieces
+        from stairdesigner.stair_nesting import points_beyond
+
+        for post_shape in ("Square", "Circular"):
+            stair = self._railed_quarter_turn(
+                "Housed stringer", HandrailOffset=-20.0, HandrailPostShape=post_shape
+            )
+            pieces = [piece for piece in flat_pieces(stair) if piece.kind == "Stringer"]
+            self.assertEqual(len(pieces), 4)
+            for piece in pieces:
+                with self.subTest(posts=post_shape, board=piece.label):
+                    origin, along, across = piece.frame
+                    points = {
+                        ((point - origin).dot(along), (point - origin).dot(across))
+                        for edge in piece.source.Shape.Edges
+                        for point in edge.discretize(Number=max(2, math.ceil(edge.Length / 5.0)))
+                    }
+                    self.assertEqual(points_beyond(points, piece.outline, 1.0), [])
+
     def test_faces_of_a_bent_side_are_unrolled_side_by_side(self):
         from stairdesigner.stair_bom import _unrolled_faces
 
