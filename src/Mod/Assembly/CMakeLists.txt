@@ -95,6 +95,7 @@ SET(AssemblyTests_SRCS
     AssemblyTests/TestCommandInsertLink.py
     AssemblyTests/TestGroupedInsertGui.py
     AssemblyTests/TestInsertFastenerGui.py
+    AssemblyTests/TestInsertNewPartGui.py
     AssemblyTests/TestBomRestoredColumnsGui.py
     AssemblyTests/TestViewProviderAssembly.py
     AssemblyTests/TestSimulationExport.py

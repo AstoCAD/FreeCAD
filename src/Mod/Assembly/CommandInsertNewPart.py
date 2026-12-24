@@ -88,12 +88,15 @@ class CommandInsertNewPart:
         panel = TaskAssemblyNewPart()
         dialog = Gui.Control.showDialog(panel)
         if dialog is not None:
+            dialog.setAutoCloseOnTransactionChange(True)
             dialog.setAutoCloseOnDeletedDocument(True)
             dialog.setDocumentName(App.ActiveDocument.Name)
 
 
 class TaskAssemblyNewPart(JointObject.TaskAssemblyCreateJoint):
     def __init__(self):
+        # The joint is for the new part: two elements selected before would be joined instead.
+        Gui.Selection.clearSelection()
         super().__init__(0, None, True)
 
         self.assembly = UtilsAssembly.activeAssembly()
@@ -128,6 +131,7 @@ class TaskAssemblyNewPart(JointObject.TaskAssemblyCreateJoint):
         mainLayout.addWidget(jointGroupBox)
 
         self.link = self.assembly.newObject("App::Link", "Link")
+        self.linkName = self.link.Name
         # add the link as the first object of the joint
         Gui.Selection.addSelection(
             self.assembly.Document.Name, self.assembly.Name, self.link.Name + "."
@@ -192,6 +196,17 @@ class TaskAssemblyNewPart(JointObject.TaskAssemblyCreateJoint):
                 tree.expandItem(item)
 
     def accept(self):
+        if self.assembly.Document.getObject(self.linkName) is None:
+            # The user deleted the component that would hold the new part. The delete
+            # command committed the transaction of this panel: take the joint out here.
+            doc = self.assembly.Document
+            if not doc.HasPendingTransaction:
+                doc.openTransaction("Insert New Part")
+            doc.removeObject(self.joint.Name)
+            self.deactivate()
+            doc.commitTransaction()
+            return True
+
         if len(self.refs) != 2:
             # if the joint is not complete we cancel the joint but not the new part!
             self.joint.Document.removeObject(self.joint.Name)
