@@ -7,6 +7,8 @@ import math
 import FreeCAD
 import Part
 
+from .geometry_joinery import MORTISE_WALL
+
 
 QT_TRANSLATE_NOOP = FreeCAD.Qt.QT_TRANSLATE_NOOP
 translate = FreeCAD.Qt.translate
@@ -421,6 +423,32 @@ def tread_back_extension(stair):
     if not stair.PriorityToRiser:
         extension += max(_quantity_value(stair.RiserThickness), 0.01)
     return extension
+
+
+def riser_offset_limit(step_thickness):
+    """Return the least offset of a riser let into a tread: its groove
+    keeps ``MORTISE_WALL`` of the tread, which it would otherwise part."""
+
+    return min(MORTISE_WALL - float(step_thickness), 0.0)
+
+
+def riser_offsets(stair):
+    """Return the ``(upper, lower)`` offsets the stair's risers are made with.
+
+    They are those asked for, a negative one no deeper than the tread it
+    lets the riser into allows. A riser with priority comes down in front
+    of the tread before it instead of standing on it: a wooden one goes on
+    down as far as asked, on a cast stair it stands on the concrete.
+    """
+
+    limit = riser_offset_limit(_quantity_value(stair.StepThickness))
+    upper = max(_quantity_value(stair.RiserUpperOffset), limit)
+    lower = _quantity_value(stair.RiserLowerOffset)
+    if not stair.PriorityToRiser:
+        lower = max(lower, limit)
+    elif str(stair.StairType) == "Concrete":
+        lower = max(lower, 0.0)
+    return upper, lower
 
 
 def upper_floor_elevation(stair):

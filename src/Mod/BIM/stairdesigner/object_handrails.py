@@ -26,7 +26,7 @@ from .geometry_joinery import (
     MORTISE_WALL,
     fitted,
     make_handrail_joinery,
-    mortise_treads_for_pickets,
+    mortise_steps_for_pickets,
 )
 from .geometry_profiles import rail_profile_depth, rail_underside_is_flat
 from .geometry_steps import _local_step_expansion_faces, _section_band_faces
@@ -418,15 +418,16 @@ class StairHandrailMixin:
         ]
         if str(stair.StairType) == "Concrete":
             self._fit_cast_stair_members(stair, members["HandrailPost"], members["HandrailPicket"])
-        treads = [
+        steps = [
             part
             for part in (stair.StepsGroup.Group if stair.StepsGroup else [])
-            if str(getattr(part, "StairDesignerRole", "")) == "Tread" and not part.Shape.isNull()
+            if str(getattr(part, "StairDesignerRole", "")) in ("Tread", "Riser")
+            and not part.Shape.isNull()
         ]
-        if pickets and treads:
-            originals = [part.Shape for part in treads]
+        if pickets and steps:
+            originals = [part.Shape for part in steps]
             for part, original, shape in zip(
-                treads, originals, mortise_treads_for_pickets(originals, pickets)
+                steps, originals, mortise_steps_for_pickets(originals, pickets)
             ):
                 if shape is not original:
                     _set_global_shape(part, shape)
@@ -460,13 +461,22 @@ class StairHandrailMixin:
         around = [part.Shape for part in posts]
         # The picket feet are mortised into the treads afterwards.
         around = {"Tread": around, "Riser": around + [part.Shape for part in pickets]}
+        unfitted = []
         for part in stair.StepsGroup.Group if stair.StepsGroup else []:
             role = str(getattr(part, "StairDesignerRole", ""))
             if role not in around or part.Shape.isNull():
                 continue
-            shape = fitted(part.Shape, around[role])
+            left_out = []
+            shape = fitted(part.Shape, around[role], left_out)
             if not shape.isSame(part.Shape):
                 _set_global_shape(part, shape)
+            if any(other is post for other in left_out for post in around["Tread"]):
+                unfitted.append(part.Label)
+        if unfitted:
+            # As a wooden stair's, see ``_update_stringer_joinery``.
+            stair.GeometryStatus = translate(
+                "BIM", "{}; does not fit around the posts: {}"
+            ).format(stair.GeometryStatus, ", ".join(unfitted))
 
     def _update_handrails(
         self,

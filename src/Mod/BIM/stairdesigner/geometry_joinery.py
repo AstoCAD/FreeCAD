@@ -389,10 +389,11 @@ def _butted(shape, expected):
     return kept[0] if len(kept) == 1 else Part.makeCompound(kept)
 
 
-def fitted(member, others):
+def fitted(member, others, left_out=None):
     """Return ``member`` cut around each of ``others`` it runs into.
 
-    A cut that would part it is left out.
+    A cut that would part it is left out, and what it was for added to
+    ``left_out``.
     """
 
     for other in others:
@@ -401,6 +402,8 @@ def fitted(member, others):
         trimmed = _cut(member, [other])
         if _solid_count(trimmed) == _solid_count(member):
             member = trimmed
+        elif left_out is not None:
+            left_out.append(other)
     return member
 
 
@@ -1009,16 +1012,17 @@ def make_handrail_joinery(rails, posts, pickets):
     return rails, posts
 
 
-def mortise_treads_for_pickets(treads, pickets):
-    """Return ``treads`` mortised for the picket feet let into them.
+def mortise_steps_for_pickets(steps, pickets):
+    """Return treads and risers mortised for the picket feet let into them.
 
     A picket that no board's top edge carries, over a notched board or
     with no board at all, stands on a tread and enters it by its set
-    depth; the tread is cut to take it. A tread no picket enters is
+    depth; the tread is cut to take it, and a riser grooved into the tread
+    so deep that it meets the foot there. A step no picket enters is
     returned as it was.
     """
 
-    return [_cut(tread, pickets, keep_pieces=False) for tread in treads]
+    return [_cut(step, pickets, keep_pieces=False) for step in steps]
 
 
 def _vertical_planes(shape, minimum_area=0.0):

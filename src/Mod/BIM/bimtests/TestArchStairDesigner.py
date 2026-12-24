@@ -2110,6 +2110,30 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
         finally:
             panel.reject()
 
+    @unittest.skipUnless(FreeCAD.GuiUp, "Requires the GUI")
+    def test_riser_offsets_are_limited_by_the_step_thickness(self):
+        from stairdesigner.taskpanel import StairDesignerTaskPanel
+
+        stair = make_stair()
+        stair.StepThickness = 40.0
+        panel = StairDesignerTaskPanel(stair)
+        try:
+            upper, lower = panel.riser_upper_offset, panel.riser_lower_offset
+            upper.setValue(-45.0)
+            self.assertAlmostEqual(stair.RiserUpperOffset.Value, -35.0)
+            lower.setValue(-45.0)
+            self.assertAlmostEqual(stair.RiserLowerOffset.Value, -35.0)
+            # A thinner step holds them in.
+            panel.step_thickness.setValue(30.0)
+            self.assertAlmostEqual(stair.RiserUpperOffset.Value, -25.0)
+            self.assertAlmostEqual(stair.RiserLowerOffset.Value, -25.0)
+            # A riser with priority passes in front of the tread before it.
+            panel.priority_to_riser.setChecked(True)
+            lower.setValue(-45.0)
+            self.assertAlmostEqual(stair.RiserLowerOffset.Value, -45.0)
+        finally:
+            panel.reject()
+
     def test_side_entry_stringers_follow_turns_and_pass_bop_check(self):
         stair = make_stair()
         flight = get_flights(stair)[0]
@@ -3722,6 +3746,7 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
     @unittest.skipUnless(FreeCAD.GuiUp, "Requires the GUI")
     def test_selecting_a_stock_row_selects_its_parts(self):
         import FreeCADGui
+        from PySide import QtCore
         from stairdesigner.taskpanel import StairDesignerTaskPanel
 
         stair = make_stair()
@@ -3739,6 +3764,13 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
             def selected():
                 return sorted(part.Name for part in FreeCADGui.Selection.getSelection())
 
+            def choose(kind):
+                # As a click without a key, whatever keys an earlier test left pressed.
+                flags = QtCore.QItemSelectionModel
+                tree.setCurrentItem(
+                    tree.topLevelItem(rows[kind]), 0, flags.ClearAndSelect | flags.Rows
+                )
+
             def parts(kind):
                 return sorted(part.Name for part in panel.bom_rows[rows[kind]]["sources"])
 
@@ -3748,7 +3780,7 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
             # Measuring again fills the list anew: the selection stays.
             panel._refresh_bom()
             self.assertEqual(selected(), [other.Name])
-            tree.setCurrentItem(tree.topLevelItem(rows["Tread"]))
+            choose("Tread")
             self.assertGreater(len(parts("Tread")), 1)
             self.assertEqual(selected(), parts("Tread"))
             # The stair shows its parts within itself: they are selected
@@ -3763,7 +3795,7 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
                 sorted(paths), sorted((stair.Name, f"{name}.") for name in parts("Tread"))
             )
             # Another row replaces them; several rows add up.
-            tree.setCurrentItem(tree.topLevelItem(rows["Riser"]))
+            choose("Riser")
             self.assertEqual(selected(), parts("Riser"))
             tree.topLevelItem(rows["Tread"]).setSelected(True)
             self.assertEqual(selected(), sorted(parts("Tread") + parts("Riser")))
@@ -10145,7 +10177,7 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
         # square one, a third of a round one.
         share = 0.25 if stair.HandrailPostShape == "Square" else 1.0 / 3.0
         for post in self._handrail_posts(stair):
-            bounds = post.Shape.BoundBox
+            bounds = post.Shape.optimalBoundingBox(False, False)
             size = stair.HandrailPostWidth.Value
             self.assertAlmostEqual(bounds.XLength, size, places=3)
             whole = size**2 if stair.HandrailPostShape == "Square" else math.pi * size**2 / 4.0
@@ -10400,6 +10432,58 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
         stair = self._turning_stair({}, RiserUpperOffset=-50.0)
         for tread in self._steps_by_index(stair, "Tread").values():
             self.assertEqual(len(tread.Solids), 1)
+
+    def test_grooves_for_the_risers_keep_a_wall_of_the_treads(self):
+        # An offset deeper than the tread of 40 mm would part it and bring
+        # the riser out through it: its groove leaves 5 mm, as a mortise.
+        for settings in ({}, {"StairType": "Concrete", "StepsEnabled": True}):
+            with self.subTest(**settings):
+                full = self._steps_by_index(self._turning_stair({}, **settings), "Tread")
+                stair = self._turning_stair(
+                    {}, RiserUpperOffset=-45.0, RiserLowerOffset=-50.0, **settings
+                )
+                self._assert_no_part_overlaps(stair)
+                for index, tread in self._steps_by_index(stair, "Tread").items():
+                    self.assertAlmostEqual(
+                        full[index].Volume - tread.Volume, 900.0 * 18.0 * 2 * 35.0, delta=0.01
+                    )
+                # What is asked for is kept, for a thicker step.
+                self.assertAlmostEqual(stair.RiserUpperOffset.Value, -45.0)
+
+    def test_risers_with_priority_stop_at_the_concrete(self):
+        # There is no tread under them for a negative lower offset to enter.
+        settings = {"StairType": "Concrete", "StepsEnabled": True, "PriorityToRiser": True}
+        self._assert_no_part_overlaps(self._turning_stair({}, RiserLowerOffset=-6.0, **settings))
+
+    def test_picket_feet_are_let_into_risers_grooved_into_the_treads(self):
+        # The riser comes up into the tread past the foot of a picket over it.
+        flight = {
+            **self._RAILS,
+            "LeftStringerType": "Notched stringer",
+            "RightStringerType": "Notched stringer",
+        }
+        self._assert_no_part_overlaps(self._turning_stair(flight, RiserUpperOffset=-25.0))
+
+    def test_a_cast_stair_tells_of_risers_no_post_can_stand_in(self):
+        # Rails set in put the first and last posts in the middle of a riser.
+        # Cut around them it would come apart, and is left as it is.
+        settings = {"StairType": "Concrete", "StepsEnabled": True}
+        stair = self._turning_stair(self._RAILS, HandrailOffset=60.0, **settings)
+        risers = {
+            part.Index: part
+            for part in stair.StepsGroup.Group
+            if part.StairDesignerRole == "Riser"
+        }
+        for index, riser in risers.items():
+            self.assertEqual(len(riser.Shape.Solids), 1)
+            self.assertEqual(
+                riser.Label in stair.GeometryStatus.replace(",", " ,").split(": ")[-1].split(" , "),
+                index in (1, 15),
+                stair.GeometryStatus,
+            )
+        stair.HandrailOffset = 0.0
+        self.document.recompute()
+        self.assertNotIn("posts", stair.GeometryStatus)
 
     def test_handrail_members_stand_clear_of_a_cast_stair_and_its_dressing(self):
         for name, flights, settings in (

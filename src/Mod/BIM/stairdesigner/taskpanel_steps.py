@@ -8,6 +8,7 @@ from PySide import QtGui
 
 from .geometry_core import BLONDEL_MAXIMUM, BLONDEL_MINIMUM
 from .object_components import _set_tread_properties
+from .object_utils import riser_offset_limit
 from .taskpanel_position import _show_dragger_preference
 
 
@@ -254,6 +255,9 @@ class StepPanelMixin:
         self.priority_to_riser.setChecked(self.stair.PriorityToRiser)
         self.step_riser_overlap.setValue(_value(self.stair.StepRiserOverlap))
         self._update_overlap_label()
+        self._update_riser_offset_limits()
+        # Before the thickness applies, as the fillets.
+        self.step_thickness.valueChanged.connect(self._update_riser_offset_limits)
         self.riser_upper_offset.setValue(_value(self.stair.RiserUpperOffset))
         self.riser_lower_offset.setValue(_value(self.stair.RiserLowerOffset))
         self._connect_step_controls()
@@ -345,6 +349,20 @@ class StepPanelMixin:
         for spin, other in ((top, bottom), (bottom, top)):
             blocked = spin.blockSignals(True)
             spin.setMaximum(max(thickness - other.value(), 0.0))
+            spin.blockSignals(blocked)
+
+    def _update_riser_offset_limits(self, *args):
+        """Let the risers no deeper into the steps than these allow."""
+
+        limit = riser_offset_limit(self.step_thickness.value())
+        priority = self.priority_to_riser.isChecked()
+        for spin, minimum in (
+            (self.riser_upper_offset, limit),
+            # With priority a riser passes in front of the step before it.
+            (self.riser_lower_offset, -1000000.0 if priority else limit),
+        ):
+            blocked = spin.blockSignals(True)
+            spin.setMinimum(minimum)
             spin.blockSignals(blocked)
 
     def _nosing_fillets_changed(self, *args):
@@ -471,6 +489,7 @@ class StepPanelMixin:
 
     def _priority_changed(self, *args):
         self._update_overlap_label()
+        self._update_riser_offset_limits()
         self._apply(*args)
 
     def _update_overlap_label(self):

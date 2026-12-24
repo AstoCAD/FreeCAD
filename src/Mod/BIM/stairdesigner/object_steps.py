@@ -43,6 +43,7 @@ from .object_utils import (
     _set_global_shape,
     first_step_rounded,
     get_flights,
+    riser_offsets,
     tread_back_extension,
     upper_floor_elevation,
 )
@@ -282,8 +283,7 @@ class StairStepsMixin:
 
         if not stair.RisersEnabled:
             return
-        upper_offset = _quantity_value(stair.RiserUpperOffset)
-        lower_offset = _quantity_value(stair.RiserLowerOffset)
+        upper_offset, lower_offset = riser_offsets(stair)
         generated_index = 0
         for layout in layouts:
             metrics = layout["metrics"]
@@ -393,8 +393,7 @@ class StairStepsMixin:
 
         if not stair.RisersEnabled:
             return
-        upper_offset = _quantity_value(stair.RiserUpperOffset)
-        lower_offset = _quantity_value(stair.RiserLowerOffset)
+        upper_offset, lower_offset = riser_offsets(stair)
         riser_sections = [
             (index, section)
             for index, section in enumerate(sections if stair.EndWithRiser else sections[:-1])
@@ -499,14 +498,13 @@ class StairStepsMixin:
             return
         concrete = str(stair.StairType) == "Concrete"
         priority = bool(stair.PriorityToRiser)
+        upper_offset, lower_offset = riser_offsets(stair)
         joints = {
             "tread_into_riser": priority
             and not concrete
             and _quantity_value(stair.StepRiserOverlap) > 1e-7,
-            "riser_into_tread": _quantity_value(stair.RiserUpperOffset) < -1e-7,
-            "riser_into_lower_tread": (
-                concrete if priority else _quantity_value(stair.RiserLowerOffset) < -1e-7
-            ),
+            "riser_into_tread": upper_offset < -1e-7,
+            "riser_into_lower_tread": concrete if priority else lower_offset < -1e-7,
         }
         if not any(joints.values()):
             return
