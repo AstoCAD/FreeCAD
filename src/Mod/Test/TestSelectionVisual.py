@@ -30,7 +30,18 @@ class TestSelectionVisual(unittest.TestCase):
     _COLOR_DELTA_MIN = 0.15
     _COLOR_DELTA_RESTORE_MAX = 0.05
 
+    # The themes may give both nearly the same colour
+    _COLORS = {"SelectionColor": 0x1CAD1CFF, "HighlightColor": 0xE1E114FF}
+
     def setUp(self):
+        params = FreeCAD.ParamGet("User parameter:BaseApp/Preferences/View")
+        for name, color in self._COLORS.items():
+            if name in params.GetUnsigneds():
+                self.addCleanup(params.SetUnsigned, name, params.GetUnsigned(name))
+            else:
+                self.addCleanup(params.RemUnsigned, name)
+            params.SetUnsigned(name, color)
+
         self.doc = FreeCAD.newDocument("TestSelectionVisual")
         FreeCADGui.ActiveDocument = FreeCADGui.getDocument(self.doc.Name)
         self.view = FreeCADGui.ActiveDocument.ActiveView
