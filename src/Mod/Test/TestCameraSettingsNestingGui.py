@@ -9,6 +9,7 @@ import FreeCAD as App
 
 if App.GuiUp:
     import FreeCADGui as Gui
+    from PySide import QtCore, QtGui, QtWidgets
 
 
 @unittest.skipIf(not App.GuiUp, "GUI tests require FreeCAD GUI mode")
@@ -36,6 +37,30 @@ class TestCameraSettingsNestingGui(unittest.TestCase):
         self.assertIn("{", settings)
         self.view.setCamera(settings)
         self.assertTrue(self.view.getCameraOrientation().isSame(orientation, 1e-7))
+
+    def testOnlyPlainArrowKeysMoveTheCamera(self):
+        # https://github.com/FreeCAD/FreeCAD/issues/34945
+        # Ctrl+Right toggles the right overlay panel, and panned the view as well
+        importlib.import_module("pivy.coin")
+        camera = self.view.getCameraNode()
+        widget = self.view.graphicsView()
+
+        def moved(key, modifiers):
+            before = camera.position.getValue().getValue()
+            for kind in (QtCore.QEvent.KeyPress, QtCore.QEvent.KeyRelease):
+                event = QtGui.QKeyEvent(kind, key, modifiers)
+                QtWidgets.QApplication.sendEvent(widget, event)
+            return camera.position.getValue().getValue() != before
+
+        for key in (
+            QtCore.Qt.Key_Left,
+            QtCore.Qt.Key_Right,
+            QtCore.Qt.Key_Up,
+            QtCore.Qt.Key_Down,
+        ):
+            with self.subTest(key=key):
+                self.assertTrue(moved(key, QtCore.Qt.NoModifier))
+                self.assertFalse(moved(key, QtCore.Qt.ControlModifier))
 
     def testZoomOutKeepsTheHeightFinite(self):
         # https://github.com/FreeCAD/FreeCAD/issues/29619

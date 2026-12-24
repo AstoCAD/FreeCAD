@@ -683,7 +683,8 @@ bool SIM::Coin3D::Quarter::SoQTQuarterAdaptor::processSoEvent(const SoEvent* eve
     if(type.isDerivedFrom(SoKeyboardEvent::getClassTypeId())) {
         const SoKeyboardEvent* keyevent = static_cast<const SoKeyboardEvent*>(event);  // NOLINT
 
-        if(keyevent->getState() == SoButtonEvent::DOWN) {
+        // Ctrl and an arrow key are the shortcuts of the overlay panels, not a camera movement
+        if(keyevent->getState() == SoButtonEvent::DOWN && !keyevent->wasCtrlDown()) {
             switch(keyevent->getKey()) {
 
             case SoKeyboardEvent::LEFT_ARROW:
