@@ -35,6 +35,7 @@
 #include <ShapeFix_Shape.hxx>
 #include <ShapeFix_ShapeTolerance.hxx>
 
+#include <Base/Console.h>
 #include <Base/Exception.h>
 #include <Base/Reader.h>
 #include <Mod/Part/App/TopoShape.h>
@@ -125,7 +126,9 @@ App::DocumentObjectExecReturn* Fillet::execute()
 
         TopTools_ListOfShape aLarg;
         aLarg.Append(baseShape.getShape());
-        if (!BRepAlgo::IsValid(aLarg, shape.getShape(), Standard_False, Standard_False)) {
+        const bool needsRepair
+            = !BRepAlgo::IsValid(aLarg, shape.getShape(), Standard_False, Standard_False);
+        if (needsRepair) {
             ShapeFix_ShapeTolerance aSFT;
             aSFT.LimitTolerance(
                 shape.getShape(),
@@ -146,6 +149,17 @@ App::DocumentObjectExecReturn* Fillet::execute()
         }
 
         shape = getSolid(shape);
+        // Not an error: a later feature can remove the faulty part and make the body valid again.
+        if (needsRepair && !shape.isValid()) {
+            Base::Console().warning(
+                this->getFullLabel(),
+                QT_TRANSLATE_NOOP(
+                    "Notifications",
+                    "The result of this fillet is not a valid solid. Later features, exports and "
+                    "3D prints can fail. Try a smaller radius or fewer edges.\n"
+                )
+            );
+        }
         this->Shape.setValue(shape);
         return App::DocumentObject::StdReturn;
     }

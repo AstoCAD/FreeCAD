@@ -497,8 +497,9 @@ class PartDesignGuiTestCases(unittest.TestCase):
                     feature = body.newObject("PartDesign::" + feature_type, feature_type)
                     feature.Base = (box, ["Edge1"])
                     # Pick a size that is valid for the referenced edge alone but
-                    # too large for all edges of the unit cube.
-                    for size in (0.6, 0.8, 0.9):
+                    # too large for all edges of the unit cube. A fillet above half the edge
+                    # gives only a warning.
+                    for size in (0.5, 0.6, 0.8, 0.9):
                         setattr(feature, size_property, size)
                         feature.UseAllEdges = False
                         self.Doc.recompute()
