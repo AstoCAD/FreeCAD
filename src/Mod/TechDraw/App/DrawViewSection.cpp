@@ -1088,7 +1088,16 @@ std::pair<Base::Vector3d, Base::Vector3d> DrawViewSection::sectionLineEnds()
 
     Base::Vector3d sectionOrg = SectionOrigin.getValue() - getBaseDVP()->getOriginalCentroid();
     sectionOrg = getBaseDVP()->projectPoint(sectionOrg);// convert to base view CS
-    auto bounds = getBaseDVP()->getBoundsAlongVector(dir);
+
+    // The geometry of the base view is already rotated by its Rotation, but the
+    // result is not: QGIViewPart rotates the section line item. So measure the
+    // geometry along the rotated line (Y is inverted here, hence the sign).
+    const double baseRotation = -Base::toRadians(getBaseDVP()->Rotation.getValue());
+    Base::Vector3d measureDir = dir;
+    measureDir.RotateZ(baseRotation);
+    Base::Vector3d measureOrg = sectionOrg;
+    measureOrg.RotateZ(baseRotation);
+    auto bounds = getBaseDVP()->getBoundsAlongVector(measureDir);
 
     // The overall projected bounding box can extend far beyond the geometry
     // crossed by the cutting line (assemblies make this especially visible).
@@ -1098,10 +1107,10 @@ std::pair<Base::Vector3d, Base::Vector3d> DrawViewSection::sectionLineEnds()
     // coordinates.
     const double scale = getBaseDVP()->getScale();
     if (scale > std::numeric_limits<double>::epsilon()) {
-        const Base::Vector3d scaledOrigin = sectionOrg * scale;
+        const Base::Vector3d scaledOrigin = measureOrg * scale;
         const TopoDS_Edge cuttingEdge = BRepBuilderAPI_MakeEdge(
-            Base::convertTo<gp_Pnt>(scaledOrigin - dir),
-            Base::convertTo<gp_Pnt>(scaledOrigin + dir));
+            Base::convertTo<gp_Pnt>(scaledOrigin - measureDir),
+            Base::convertTo<gp_Pnt>(scaledOrigin + measureDir));
         BaseGeomPtr cuttingLine = BaseGeom::baseFactory(cuttingEdge);
         double firstIntersection = std::numeric_limits<double>::max();
         double lastIntersection = std::numeric_limits<double>::lowest();
@@ -1110,7 +1119,7 @@ std::pair<Base::Vector3d, Base::Vector3d> DrawViewSection::sectionLineEnds()
             // us skip edges lying entirely on one side of the line before running
             // the much more expensive intersection() on them.
             const gp_Vec planeNormal =
-                gp_Vec(dir.x, dir.y, dir.z).Crossed(gp_Vec(0.0, 0.0, 1.0));
+                gp_Vec(measureDir.x, measureDir.y, measureDir.z).Crossed(gp_Vec(0.0, 0.0, 1.0));
             const bool usePrefilter = planeNormal.Magnitude() > Precision::Confusion();
             gp_Pln cuttingPlane;
             if (usePrefilter) {
@@ -1139,7 +1148,7 @@ std::pair<Base::Vector3d, Base::Vector3d> DrawViewSection::sectionLineEnds()
                     if (geometry->minDist(point) > EWTOLERANCE * 10.0) {
                         continue;
                     }
-                    const double along = point.Dot(dir) / scale;
+                    const double along = point.Dot(measureDir) / scale;
                     firstIntersection = std::min(firstIntersection, along);
                     lastIntersection = std::max(lastIntersection, along);
                 }

@@ -123,6 +123,40 @@ class DrawViewSectionSelectionTest(unittest.TestCase):
             self.process_events()
         return current
 
+    def section_line_size(self):
+        """Width and height of the section line in the view, without the view rotation.
+
+        Without its letters, which stay upright when the view is rotated.
+        """
+        for item in TechDrawGui.getSceneForPage(self.page).items():
+            if item.data(10) == self.section.Name:
+                rect = QtCore.QRectF()
+                for child in item.childItems():
+                    if hasattr(child, "path"):
+                        rect |= child.mapToParent(child.path()).boundingRect()
+                self.assertFalse(rect.isEmpty())
+                return rect.width(), rect.height()
+        return None
+
+    def testSectionLineOfRotatedView(self):
+        """The section line keeps its length when the base view is rotated."""
+        self.source.Shape = Part.makeBox(60, 10, 10)
+        self.doc.recompute()
+        self.wait_for(lambda: abs(self.perimeter() - 140) < 1e-7)
+        self.stable_paint_state(self.view)
+        expected = self.section_line_size()
+        self.assertIsNotNone(expected)
+        for rotation in (90, 180, 30):
+            with self.subTest(rotation=rotation):
+                self.view.Rotation = rotation
+                self.doc.recompute()
+                self.wait_for(lambda: "Up-to-date" in self.view.State)
+                self.stable_paint_state(self.view)
+                size = self.section_line_size()
+                self.assertIsNotNone(size)
+                self.assertAlmostEqual(size[0], expected[0], delta=1)
+                self.assertAlmostEqual(size[1], expected[1], delta=1)
+
     def perimeter(self):
         return sum(edge.Length for edge in self.section.getVisibleEdges())
 
