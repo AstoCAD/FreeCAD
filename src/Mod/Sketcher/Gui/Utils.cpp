@@ -1344,6 +1344,8 @@ void SketcherGui::reloadFileGroup(ViewProviderSketch* view, int constraintId)
         == 0;
     const char* module = svg ? "importSVG" : "SketcherBlock";
     const char* function = svg ? "reloadSketchGroup" : "reload";
+    // The members get new indices, and the selected names would mean other geometry.
+    Gui::Selection().clearSelection();
     auto* doc = view->getDocument();
     doc->openCommand(QT_TRANSLATE_NOOP("Command", "Reload group from file"));
     try {

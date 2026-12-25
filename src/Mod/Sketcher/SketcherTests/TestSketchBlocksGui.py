@@ -821,6 +821,32 @@ class TestSketchBlocksGui(SketcherGuiTestCase):
         self.doc.undo()
         self.assertEqual(self.sketch.GeometryCount, 5)
 
+    def testReloadDoesNotSelectOtherGeometry(self):
+        import Part
+
+        path = Path(self.directory.name) / "reload-selection.txt"
+        path.write_text(
+            "# Copied from sketcher.\n"
+            "geoList = [Part.LineSegment(App.Vector(0,0,0),App.Vector(10,0,0)),"
+            "Part.LineSegment(App.Vector(10,0,0),App.Vector(10,5,0))]\n"
+            "objectStr.addGeometry(geoList,False)\n",
+            encoding="utf-8",
+        )
+        index = SketcherBlock.insert_geometry(self.sketch, SketcherBlock.read(path), path)
+        for x in (50, 60):
+            circle = Part.Circle(App.Vector(x, 0, 0), App.Vector(0, 0, 1), 3)
+            self.sketch.addGeometry(circle, False)
+        self.doc.recompute()
+        self.flush_gui(100)
+        Gui.Selection.clearSelection()
+        member = self.sketch.Constraints[index].Second
+        Gui.Selection.addSelection(self.sketch, f"Edge{member + 1}")
+        self.flush_gui(100)
+        Gui.runCommand("Sketcher_ReloadBlock", 0)
+        self.flush_gui(100)
+        self.assertFalse(Gui.Selection.getSelectionEx())
+        self.assertEqual(sum(isinstance(g, Part.Circle) for g in self.sketch.Geometry), 2)
+
     def prepareBlockSelection(self):
         import Part
 
