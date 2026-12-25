@@ -339,6 +339,50 @@ class TestSketchBlocks(unittest.TestCase):
         self.assertEqual(len(self.sketch.Shape.Wires), 1)
         self.assertTrue(self.sketch.Shape.Wires[0].isClosed())
 
+    def testOutlineWithLargeArcsStaysClosed(self):
+        """Rounded numbers in the block file left gaps between large arcs and their lines."""
+        v = App.Vector
+        angle, radius = math.radians(37), 200.0
+        along = v(math.cos(angle), math.sin(angle), 0)
+        across = v(-along.y, along.x, 0) * radius
+        first, second = v(3.3, 7.7, 0), v(3.3, 7.7, 0) + along * 60
+        source = self.doc.addObject("Sketcher::SketchObject", "Source")
+        source.addGeometry(
+            [
+                Part.LineSegment(first - across, second - across),
+                Part.ArcOfCircle(
+                    Part.Circle(second, v(0, 0, 1), radius),
+                    angle - math.pi / 2,
+                    angle + math.pi / 2,
+                ),
+                Part.LineSegment(second + across, first + across),
+                Part.ArcOfCircle(
+                    Part.Circle(first, v(0, 0, 1), radius),
+                    angle + math.pi / 2,
+                    angle + 3 * math.pi / 2,
+                ),
+            ],
+            False,
+        )
+        commands = [line.replace("ActiveSketch", "objectStr") for line in source.toPythonCommands()]
+        self.file.write_text(
+            "# Copied from sketcher.\n" + "\n".join(commands) + "\n", encoding="utf-8"
+        )
+        SketcherBlock.insert_geometry(
+            self.sketch, SketcherBlock.read(self.file), self.file, fixed_size=True
+        )
+        scaled = self.doc.addObject("Sketcher::SketchObject", "Scaled")
+        index = SketcherBlock.insert_geometry(scaled, SketcherBlock.read(self.file), self.file)
+        handle = scaled.Constraints[index].First
+        scaled.addConstraint(
+            Sketcher.Constraint("Distance", handle, scaled.Geometry[handle].length() * 20)
+        )
+        self.doc.recompute()
+        for sketch in (self.sketch, scaled):
+            with self.subTest(sketch=sketch.Name):
+                self.assertEqual(len(sketch.Shape.Wires), 1)
+                self.assertTrue(sketch.Shape.Wires[0].isClosed())
+
     def testFixedBlockRejectsNonPlanarReload(self):
         index = SketcherBlock.insert_geometry(
             self.sketch, SketcherBlock.read(self.file), self.file, fixed_size=True

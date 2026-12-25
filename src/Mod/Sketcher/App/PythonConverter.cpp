@@ -202,19 +202,22 @@ std::string PythonConverter::convert(
     return constraintlist;
 }
 
+// Numbers are written with 17 significant digits, which read back as the same double. With fewer
+// digits the ends of an arc move by the rounding of its angles times its radius, and an outline in
+// a block, whose geometry has no constraints that would close it again, falls apart.
 template<typename T>
 std::string makeSplineInfoArrayString(const std::vector<T>& rInfoVec)
 {
     std::stringstream stream;
     if constexpr (std::is_same_v<T, Base::Vector3d>) {
         for (const auto& rInfo : rInfoVec) {
-            stream << "App.Vector(" << boost::str(boost::format("%.8f") % rInfo.x) << ", "
-                   << boost::str(boost::format("%.8f") % rInfo.y) << "), ";
+            stream << "App.Vector(" << boost::str(boost::format("%#.17g") % rInfo.x) << ", "
+                   << boost::str(boost::format("%#.17g") % rInfo.y) << "), ";
         }
     }
     else {
         for (const auto& rInfo : rInfoVec) {
-            stream << boost::str(boost::format("%.8f") % rInfo) << ", ";
+            stream << boost::str(boost::format("%#.17g") % rInfo) << ", ";
         }
     }
 
@@ -235,7 +238,7 @@ PythonConverter::SingleGeometry PythonConverter::process(const Part::Geometry* g
              SingleGeometry sg;
              sg.creation = boost::str(
                  boost::format(
-                     "Part.LineSegment(App.Vector(%.8f, %.8f, %.8f),App.Vector(%.8f, %.8f, %.8f))"
+                     "Part.LineSegment(App.Vector(%#.17g, %#.17g, %#.17g),App.Vector(%#.17g, %#.17g, %#.17g))"
                  )
                  % sgeo->getStartPoint().x % sgeo->getStartPoint().y % sgeo->getStartPoint().z
                  % sgeo->getEndPoint().x % sgeo->getEndPoint().y % sgeo->getEndPoint().z
@@ -254,8 +257,8 @@ PythonConverter::SingleGeometry PythonConverter::process(const Part::Geometry* g
              SingleGeometry sg;
              sg.creation = boost::str(
                  boost::format(
-                     "Part.ArcOfCircle(Part.Circle(App.Vector(%.8f, %.8f, "
-                     "%.8f), App.Vector(%.8f, %.8f, %.8f), %.8f), %.8f, %.8f)"
+                     "Part.ArcOfCircle(Part.Circle(App.Vector(%#.17g, %#.17g, "
+                     "%#.17g), App.Vector(%#.17g, %#.17g, %#.17g), %#.17g), %#.17g, %#.17g)"
                  )
                  % arc->getCenter().x % arc->getCenter().y % arc->getCenter().z
                  % axis.x % axis.y % axis.z
@@ -269,7 +272,7 @@ PythonConverter::SingleGeometry PythonConverter::process(const Part::Geometry* g
              auto sgeo = static_cast<const Part::GeomPoint*>(geo);
              SingleGeometry sg;
              sg.creation = boost::str(
-                 boost::format("Part.Point(App.Vector(%.8f, %.8f, %.8f))") % sgeo->getPoint().x
+                 boost::format("Part.Point(App.Vector(%#.17g, %#.17g, %#.17g))") % sgeo->getPoint().x
                  % sgeo->getPoint().y % sgeo->getPoint().z
              );
              sg.construction = Sketcher::GeometryFacade::getConstruction(geo);
@@ -284,8 +287,8 @@ PythonConverter::SingleGeometry PythonConverter::process(const Part::Geometry* g
              auto positiveB = center + ellipse->getMinorAxisDir() * ellipse->getMinorRadius();
              sg.creation = boost::str(
                  boost::format(
-                     "Part.Ellipse(App.Vector(%.8f, %.8f, %.8f), App.Vector(%.8f, "
-                     "%.8f, %.8f), App.Vector(%.8f, %.8f, %.8f))"
+                     "Part.Ellipse(App.Vector(%#.17g, %#.17g, %#.17g), App.Vector(%#.17g, "
+                     "%#.17g, %#.17g), App.Vector(%#.17g, %#.17g, %#.17g))"
                  )
                  % periapsis.x % periapsis.y % periapsis.z % positiveB.x % positiveB.y % positiveB.z
                  % center.x % center.y % center.z
@@ -307,9 +310,9 @@ PythonConverter::SingleGeometry PythonConverter::process(const Part::Geometry* g
              auto positiveB = center + minorDir * aoe->getMinorRadius();
              sg.creation = boost::str(
                  boost::format(
-                     "Part.ArcOfEllipse(Part.Ellipse(App.Vector(%.8f, %.8f, %.8f), "
-                     "App.Vector(%.8f, "
-                     "%.8f, %.8f), App.Vector(%.8f, %.8f, %.8f)), %.8f, %.8f)"
+                     "Part.ArcOfEllipse(Part.Ellipse(App.Vector(%#.17g, %#.17g, %#.17g), "
+                     "App.Vector(%#.17g, "
+                     "%#.17g, %#.17g), App.Vector(%#.17g, %#.17g, %#.17g)), %#.17g, %#.17g)"
                  )
                  % periapsis.x % periapsis.y % periapsis.z % positiveB.x % positiveB.y % positiveB.z
                  % center.x % center.y % center.z % startAngle % endAngle
@@ -331,9 +334,9 @@ PythonConverter::SingleGeometry PythonConverter::process(const Part::Geometry* g
              auto minAxisPoint = center + minorDir * aoh->getMinorRadius();
              sg.creation = boost::str(
                  boost::format(
-                     "Part.ArcOfHyperbola(Part.Hyperbola(App.Vector(%.8f, %.8f, %.8f), "
-                     "App.Vector(%.8f, %.8f, %.8f), App.Vector(%.8f, %.8f, %.8f)), %.8f, "
-                     "%.8f)"
+                     "Part.ArcOfHyperbola(Part.Hyperbola(App.Vector(%#.17g, %#.17g, %#.17g), "
+                     "App.Vector(%#.17g, %#.17g, %#.17g), App.Vector(%#.17g, %#.17g, %#.17g)), %#.17g, "
+                     "%#.17g)"
                  )
                  % majAxisPoint.x % majAxisPoint.y % majAxisPoint.z % minAxisPoint.x % minAxisPoint.y
                  % minAxisPoint.z % center.x % center.y % center.z % startAngle % endAngle
@@ -351,8 +354,8 @@ PythonConverter::SingleGeometry PythonConverter::process(const Part::Geometry* g
              auto axisPoint = aop->getCenter();
              sg.creation = boost::str(
                  boost::format(
-                     "Part.ArcOfParabola(Part.Parabola(App.Vector(%.8f, %.8f, %.8f), "
-                     "App.Vector(%.8f, %.8f, %.8f), App.Vector(0, 0, 1)), %.8f, %.8f)"
+                     "Part.ArcOfParabola(Part.Parabola(App.Vector(%#.17g, %#.17g, %#.17g), "
+                     "App.Vector(%#.17g, %#.17g, %#.17g), App.Vector(0, 0, 1)), %#.17g, %#.17g)"
                  )
                  % focus.x % focus.y % focus.z % axisPoint.x % axisPoint.y % axisPoint.z
                  % startAngle % endAngle
@@ -383,7 +386,7 @@ PythonConverter::SingleGeometry PythonConverter::process(const Part::Geometry* g
              SingleGeometry sg;
              sg.creation = boost::str(
                  boost::format(
-                     "Part.Circle(App.Vector(%.8f, %.8f, %.8f), App.Vector(%.8f, %.8f, %.8f), %.8f)"
+                     "Part.Circle(App.Vector(%#.17g, %#.17g, %#.17g), App.Vector(%#.17g, %#.17g, %#.17g), %#.17g)"
                  )
                  % circle->getCenter().x % circle->getCenter().y % circle->getCenter().z
                  % circle->getAxisDirection().x % circle->getAxisDirection().y
