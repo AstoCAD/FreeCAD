@@ -185,8 +185,9 @@ class TestSelectionSearchClearGui(unittest.TestCase):
             item = self.listing.item(index)
             identity = item.data(QtCore.Qt.UserRole)
             self.assertIsNotNone(identity)
-            self.assertEqual(len(identity), 2)
-            subname = item.data(QtCore.Qt.UserRole + 1) or ""
+            # Document, object and, if one is selected, the subelement
+            self.assertIn(len(identity), (2, 3))
+            subname = identity[2] if len(identity) == 3 else ""
             rows.append((identity[0], identity[1], subname))
         return sorted(rows)
 
