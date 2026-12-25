@@ -73,6 +73,10 @@ DlgPrefsTechDrawAnnotationImp::DlgPrefsTechDrawAnnotationImp(QWidget* parent)
             this,
             &DlgPrefsTechDrawAnnotationImp::onLineStandardChanged);
 
+    connect(ui->cbEndCap, qOverload<int>(&QComboBox::activated), this, [this]() {
+        m_endCapChosen = true;
+    });
+
     m_lineGenerator = new LineGenerator();
 }
 
@@ -115,7 +119,10 @@ void DlgPrefsTechDrawAnnotationImp::saveSettings()
     if (ui->pcbHighlightStyle->currentIndex() >= 0) {
         ui->pcbHighlightStyle->onSave();
     }
-    if (ui->cbEndCap->currentIndex() >= 0) {
+    // Draft and Arch views keep their own line caps until the user picks a style, so do not
+    // store the style that is only shown
+    if (ui->cbEndCap->currentIndex() >= 0
+        && (m_endCapChosen || !Preferences::svgLineCap().empty())) {
         ui->cbEndCap->onSave();
     }
     if (ui->pcbHiddenStyle->currentIndex() >= 0) {

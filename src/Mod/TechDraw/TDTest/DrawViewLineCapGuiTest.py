@@ -6,7 +6,7 @@ import unittest
 
 import FreeCAD as App
 
-from .TechDrawTestUtilities import createPageWithSVGTemplate
+from .TechDrawTestUtilities import createPageWithSVGTemplate, keepPreferences
 
 CAP_PARAM = "User parameter:BaseApp/Preferences/Mod/TechDraw/General"
 CAP_ENTRY = "EdgeCapStyle"
@@ -80,6 +80,49 @@ class DrawViewLineCapGuiTest(unittest.TestCase):
 
     def testArchViewFollowsLineCapPreference(self):
         self.checkView(self.makeArchView())
+
+    def testPreferencesWithoutAChange(self):
+        """OK in the preferences must not pick a line cap style"""
+        import FreeCADGui as Gui
+        from PySide import QtCore, QtWidgets
+
+        keepPreferences(self)
+        # A message after OK would block the test
+        messages = []
+
+        def dismiss():
+            for widget in QtWidgets.QApplication.topLevelWidgets():
+                if isinstance(widget, QtWidgets.QMessageBox) and widget.isVisible():
+                    messages.append(widget.text())
+                    widget.reject()
+
+        timer = QtCore.QTimer()
+        timer.timeout.connect(dismiss)
+        timer.start(50)
+        self.addCleanup(timer.stop)
+
+        Gui.activateWorkbench("TechDrawWorkbench")
+        shown = []
+
+        def accept(choice=None):
+            dialog = QtWidgets.QApplication.activeModalWidget()
+            box = dialog.findChild(QtWidgets.QComboBox, "cbEndCap")
+            shown.append(box is not None)
+            if box and choice is not None:
+                box.setCurrentIndex(choice)
+                box.activated.emit(choice)
+            dialog.accept()
+
+        QtCore.QTimer.singleShot(500, accept)
+        Gui.showPreferences()
+        self.assertEqual(shown, [True])
+        self.assertNotIn(CAP_ENTRY, self.grp.GetInts())
+
+        QtCore.QTimer.singleShot(500, lambda: accept(0))
+        Gui.showPreferences()
+        self.assertIn(CAP_ENTRY, self.grp.GetInts())
+        self.assertEqual(self.grp.GetInt(CAP_ENTRY), 0)
+        self.assertEqual(messages, [])
 
 
 if __name__ == "__main__":
