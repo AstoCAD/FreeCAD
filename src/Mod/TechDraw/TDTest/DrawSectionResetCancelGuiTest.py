@@ -170,6 +170,26 @@ class DrawSectionResetCancelGuiTest(unittest.TestCase):
         self._pump(300)
         self.assertFalse(self.doc.HasPendingTransaction, "The transaction must be closed")
 
+    def test_ok_without_changes_keeps_rotation(self):
+        self.section.Rotation = 7
+        self.doc.recompute()
+        self._pump(1000)
+        self._edit(self.section)
+        Gui.Control.activeTaskDialog().accept()
+        self.assertTrue(
+            self._wait(lambda: not Gui.Control.activeDialog()), "The task did not close"
+        )
+        self.assertAlmostEqual(self.section.Rotation.Value, 7)
+
+    def test_ok_keeps_label_of_the_user(self):
+        self.section.Label = "Cut through the bore"
+        self._edit(self.section)
+        Gui.Control.activeTaskDialog().accept()
+        self.assertTrue(
+            self._wait(lambda: not Gui.Control.activeDialog()), "The task did not close"
+        )
+        self.assertEqual(self.section.Label, "Cut through the bore")
+
     def test_right_click_after_reset_cancels(self):
         symbol = self.section.SectionSymbol
         self._edit(self.section)

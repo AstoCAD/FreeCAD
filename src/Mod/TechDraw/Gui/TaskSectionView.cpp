@@ -955,7 +955,14 @@ void TaskSectionView::setUiEdit()
     Base::Vector3d projectedViewDirection = m_base->projectPoint(sectionNormalVec, false);
     projectedViewDirection.Normalize();
     double viewAngle = atan2(-projectedViewDirection.y, -projectedViewDirection.x);
-    m_compass->setDialAngle(Base::toDegrees(viewAngle));
+    if (viewAngle != 0.0) {
+        // Showing the current direction is no change of it: the signal of the compass
+        // would rebuild the section and replace its Rotation.
+        const QSignalBlocker blockCompass(m_compass);
+        m_compass->setDialAngle(Base::toDegrees(viewAngle));
+        // The angle comes from SectionNormal, which a script can set without SectionDirection.
+        m_dirName = "Aligned";
+    }
     // The direction widget and baseToDisplayedDirection() both operate in
     // BaseView coordinates.  SectionNormal is stored in global coordinates,
     // so feeding it directly to the widget corrupts non-standard views every
@@ -4802,7 +4809,6 @@ void TaskSectionView::updateSectionView()
         const bool updateDefaultCaption = oldCaption == makeSectionCaption()
             || oldCaption == tr("Section %1 - %1").arg(oldSymbol);
         std::string temp = Base::Tools::escapeEncodeString(qTemp.toStdString());
-        std::string sectionLabel = Base::Tools::escapeEncodeString(makeSectionLabel());
         Command::doCommand(Command::Doc, "App.ActiveDocument.%s.SectionSymbol = '%s'",
                            m_sectionName.c_str(), temp.c_str());
         if (updateDefaultCaption) {
@@ -4815,11 +4821,7 @@ void TaskSectionView::updateSectionView()
                                sectionCaption.c_str());
         }
 
-        Command::doCommand(Command::Doc, "App.ActiveDocument.%s.Label = '%s'",
-                           m_sectionName.c_str(),
-                           sectionLabel.c_str());
-        Command::doCommand(Command::Doc, "App.activeDocument().%s.translateLabel('DrawViewSection', 'Section', '%s')",
-              m_sectionName.c_str(), sectionLabel.c_str());
+        // The label was set when the section was created. It is the user's from then on.
 
         Command::doCommand(Command::Doc, "App.ActiveDocument.%s.Scale = %0.7f",
                            m_sectionName.c_str(), ui->sbScale->value());

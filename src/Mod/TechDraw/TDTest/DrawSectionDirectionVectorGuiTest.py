@@ -147,8 +147,8 @@ class DrawSectionDirectionVectorGuiTest(unittest.TestCase):
         self.assertTrue(self._wait(lambda: not Gui.Control.activeDialog()), "The task did not close")
         self.assertEqual(self.section.Caption, "")
 
-    def test_ok_labels_section_with_short_name(self):
-        # The task took the label suffix from the object name by skipping the length of
+    def test_ok_on_section_with_short_name(self):
+        # The task made a label from the object name by skipping the length of
         # "SectionView". A script can give a shorter name, and OK then failed.
         self.assertLess(len(self.section.Name), len("SectionView"))
         Gui.ActiveDocument.setEdit(self.section.Name, 0)
