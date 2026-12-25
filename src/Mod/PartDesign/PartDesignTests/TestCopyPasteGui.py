@@ -70,8 +70,8 @@ class TestCopyPasteGui(unittest.TestCase):
         if self.previous_document in App.listDocuments():
             App.setActiveDocument(self.previous_document)
 
-    def _run(self, command_name):
-        """Run a command; any dependency dialog is recorded and cancelled."""
+    def _run(self, command_name, accept=False):
+        """Run a command; any dependency dialog is recorded and cancelled, or accepted."""
         testcase = self
 
         class DialogRejecter(QtCore.QObject):
@@ -82,7 +82,7 @@ class TestCopyPasteGui(unittest.TestCase):
                         "Gui__DlgObjectSelection",
                     ):
                         testcase.dialogs.append(watched.objectName())
-                        QtCore.QTimer.singleShot(0, watched.reject)
+                        QtCore.QTimer.singleShot(0, watched.accept if accept else watched.reject)
                 return False
 
         rejecter = DialogRejecter()
@@ -233,6 +233,34 @@ class TestCopyPasteGui(unittest.TestCase):
         self.doc.recompute()
         self.assertTrue(pad.isValid())
         self.assertTrue(last.isValid())
+
+    def test_dressup_pasted_with_its_dependencies_makes_no_cycle(self):
+        # The dialog gives the dependencies sorted by name: "Chamfer" came before "Pad" and
+        # the pasted pad was rebased on the chamfer that is made on it.
+        pad = self._make_pad(self.body1, "Pad")
+        self.doc.recompute()
+        chamfer = self.body1.newObject("PartDesign::Chamfer", "Chamfer")
+        chamfer.Base = (pad, ["Edge1"])
+        chamfer.Size = 1
+        self.doc.recompute()
+        self.assertTrue(chamfer.isValid())
+        self._select(chamfer)
+        self._run("Std_Copy", accept=True)
+        self.assertEqual(len(self.dialogs), 1)
+
+        new = self._paste_and_get_new(chamfer)
+        new_pad = [o for o in new if o.isDerivedFrom("PartDesign::Pad")][0]
+        new_chamfer = [o for o in new if o.isDerivedFrom("PartDesign::Chamfer")][0]
+        group = self.body1.Group
+        self.assertLess(group.index(new_pad.Profile[0]), group.index(new_pad))
+        self.assertLess(group.index(new_pad), group.index(new_chamfer))
+        self.assertEqual(new_pad.BaseFeature, chamfer)
+        self.assertEqual(new_chamfer.BaseFeature, new_pad)
+        self.assertEqual(self.body1.Tip, new_chamfer)
+        self.doc.recompute()
+        ordered = {o.Name for o in self.doc.TopologicalSortedObjects}
+        self.assertEqual(ordered, {o.Name for o in self.doc.Objects})
+        self.assertFalse(self.body1.Shape.isNull())
 
     def _set_active(self, key, obj):
         Gui.getDocument(self.doc_name).ActiveView.setActiveObject(key, obj)

@@ -432,6 +432,38 @@ TEST_F(CopyPasteRulesPDTest, padAndSketchPastedIntoOtherBodyKeepTheirOrder)
     EXPECT_EQ(newSketch->AttachmentSupport.getValues().front(), _body2->getOrigin()->getXY());
 }
 
+TEST_F(CopyPasteRulesPDTest, featuresPastedInAnyOrderAreInsertedAfterTheirDependencies)
+{
+    // The dependency dialog of Std_Copy gives the objects sorted by name
+    auto selected = addPad(_body2, "Selected");
+    auto p1 = addPad(_body1, "P1");
+    auto p2 = addPad(_body1, "P2");
+    ASSERT_EQ(p2->BaseFeature.getValue(), p1);
+
+    for (auto target : {static_cast<App::DocumentObject*>(selected),
+                        static_cast<App::DocumentObject*>(_body2)}) {
+        auto oldTip = _body2->Tip.getValue();
+        auto pasted = copyPaste({p1, p2});
+        std::reverse(pasted.begin(), pasted.end());
+        auto new2 = findOfType<PartDesign::Pad>(pasted);
+        ASSERT_NE(new2, nullptr);
+        auto new1 = freecad_cast<PartDesign::Pad*>(new2->BaseFeature.getValue());
+        ASSERT_NE(new1, nullptr);
+
+        EXPECT_EQ(CopyPasteRules::placePastedObjects(pasted, target), _body2);
+        auto group = _body2->Group.getValues();
+        auto index = [&group](App::DocumentObject* obj) {
+            return std::find(group.begin(), group.end(), obj) - group.begin();
+        };
+        ASSERT_LT(index(new2), static_cast<std::ptrdiff_t>(group.size()));
+        EXPECT_LT(index(new1), index(new2));
+        EXPECT_LT(index(new1->Profile.getValue()), index(new1));
+        EXPECT_LT(index(new2->Profile.getValue()), index(new2));
+        EXPECT_EQ(new2->BaseFeature.getValue(), new1);
+        EXPECT_EQ(new1->BaseFeature.getValue(), target == _body2 ? oldTip : selected);
+    }
+}
+
 TEST_F(CopyPasteRulesPDTest, padPastedAfterSelectedFeatureIsInsertedInTheChain)
 {
     auto p1 = addPad(_body2, "P1");

@@ -20,6 +20,7 @@
  ******************************************************************************/
 
 #include <algorithm>
+#include <functional>
 #include <iterator>
 #include <list>
 #include <memory>
@@ -260,6 +261,32 @@ bool insertAfter(DocumentObject* container,
     return true;
 }
 
+// The objects in their order, but each one after the pasted objects it depends on. The
+// dependency dialog of Copy gives the objects sorted by name: a fillet came before its pad.
+std::vector<DocumentObject*> dependenciesFirst(const std::vector<DocumentObject*>& objs,
+                                               const std::vector<DocumentObject*>& pasted)
+{
+    const std::set<const DocumentObject*> all(pasted.begin(), pasted.end());
+    const std::set<const DocumentObject*> wanted(objs.begin(), objs.end());
+    std::set<const DocumentObject*> visited;
+    std::vector<DocumentObject*> res;
+    std::function<void(DocumentObject*)> visit = [&](DocumentObject* obj) {
+        if (all.count(obj) == 0 || !visited.insert(obj).second) {
+            return;
+        }
+        for (auto dep : obj->getOutList()) {
+            visit(dep);
+        }
+        if (wanted.count(obj) != 0) {
+            res.push_back(obj);
+        }
+    };
+    for (auto obj : objs) {
+        visit(obj);
+    }
+    return res;
+}
+
 void finish(const std::vector<DocumentObject*>& pasted,
             const std::map<const DocumentObject*, Base::Placement>& placements,
             std::set<const DocumentObject*>& removed)
@@ -487,7 +514,7 @@ DocumentObject* CopyPasteRules::placePastedObjects(
     auto grp = container ? container->getExtensionByType<GroupExtension>(true) : nullptr;
     if (grp) {
         // Computed before removing anything: removed objects must not be dereferenced.
-        auto roots = getRootObjects(pasted);
+        auto roots = dependenciesFirst(getRootObjects(pasted), pasted);
 
         if (auto originGroup = getOriginGroupOf(container)) {
             removed = relinkOrphanDatums(pasted, originGroup);
