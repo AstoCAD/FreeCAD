@@ -129,7 +129,6 @@ void QGVNavStyleTouchpad::setAnchor()
         // mouse is moving as part of zoom action
 
         if (m_viewer) {
-            m_viewer->setResizeAnchor(QGraphicsView::AnchorViewCenter);
             m_viewer->setTransformationAnchor(QGraphicsView::AnchorViewCenter);
         }
     }

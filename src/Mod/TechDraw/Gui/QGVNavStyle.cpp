@@ -23,6 +23,7 @@
  ***************************************************************************/
 
 #include <QContextMenuEvent>
+#include <QCursor>
 #include <QKeyEvent>
 #include <QScrollBar>
 
@@ -83,11 +84,9 @@ void QGVNavStyle::setAnchor()
 {
     if (m_viewer) {
         if (zoomAtCursor) {
-            m_viewer->setResizeAnchor(QGraphicsView::AnchorUnderMouse);
             m_viewer->setTransformationAnchor(QGraphicsView::AnchorUnderMouse);
         }
         else {
-            m_viewer->setResizeAnchor(QGraphicsView::AnchorViewCenter);
             m_viewer->setTransformationAnchor(QGraphicsView::AnchorViewCenter);
         }
     }
@@ -299,8 +298,25 @@ void QGVNavStyle::zoom(double factor)
     }
 
     setAnchor();
-    getViewer()->scale(factor, factor);
-    getViewer()->getScene()->updateScreenScale();
+    QGVPage* viewer = getViewer();
+    if (viewer->transformationAnchor() == QGraphicsView::AnchorUnderMouse && viewer->underMouse()) {
+        // Qt anchors at the last mouse move that the view has seen. In a page just opened there was
+        // none, and the first zoom would jump away.
+        const QPoint cursor = viewer->viewport()->mapFromGlobal(QCursor::pos());
+        const QPointF anchor = viewer->mapToScene(cursor);
+        viewer->setTransformationAnchor(QGraphicsView::NoAnchor);
+        viewer->scale(factor, factor);
+        const QPoint moved = viewer->mapFromScene(anchor) - cursor;
+        // The horizontal scroll bar runs the other way in a right-to-left layout.
+        const int movedX = viewer->isRightToLeft() ? -moved.x() : moved.x();
+        viewer->horizontalScrollBar()->setValue(viewer->horizontalScrollBar()->value() + movedX);
+        viewer->verticalScrollBar()->setValue(viewer->verticalScrollBar()->value() + moved.y());
+        setAnchor();
+    }
+    else {
+        viewer->scale(factor, factor);
+    }
+    viewer->getScene()->updateScreenScale();
     m_zoomPending = false;
 }
 

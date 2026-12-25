@@ -125,11 +125,9 @@ public:
         else if (strcmp(Reason, "ZoomAtCursor") == 0) {
             page->m_atCursor = rGrp.GetBool("ZoomAtCursor", true);
             if (page->m_atCursor) {
-                page->setResizeAnchor(QGVPage::AnchorUnderMouse);
                 page->setTransformationAnchor(QGVPage::AnchorUnderMouse);
             }
             else {
-                page->setResizeAnchor(QGVPage::AnchorViewCenter);
                 page->setTransformationAnchor(QGVPage::AnchorViewCenter);
             }
         }
@@ -177,12 +175,13 @@ QGVPage::QGVPage(ViewProviderPage* vpPage, QGSPage* scenePage, QWidget* parent)
     setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
 
     d->init();
+    // Only zooming follows the mouse: its last known position is out of date when the view is
+    // resized, and the page would jump away.
+    setResizeAnchor(AnchorViewCenter);
     if (m_atCursor) {
-        setResizeAnchor(AnchorUnderMouse);
         setTransformationAnchor(AnchorUnderMouse);
     }
     else {
-        setResizeAnchor(AnchorViewCenter);
         setTransformationAnchor(AnchorViewCenter);
     }
     setAlignment(Qt::AlignCenter);

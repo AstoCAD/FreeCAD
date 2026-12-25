@@ -73,6 +73,7 @@ from TDTest.CascadeSpacingPreferenceGuiTest import CascadeSpacingPreferenceGuiTe
 from TDTest.DrawSvgzSymbolTest import DrawSvgzSymbolTest  # noqa: F401
 from TDTest.DrawViewDimensionTreeTest import DrawViewDimensionTreeTest  # noqa: F401
 from TDTest.DrawPageDocumentWindowMenuGuiTest import DrawPageDocumentWindowMenuGuiTest  # noqa: F401
+from TDTest.DrawPageResizeGuiTest import DrawPageResizeGuiTest  # noqa: F401
 from TDTest.DrawViewAnnotationSpacesGuiTest import DrawViewAnnotationSpacesGuiTest  # noqa: F401
 from TDTest.DrawViewSelectionTeardownGuiTest import DrawViewSelectionTeardownGuiTest  # noqa: F401
 from TDTest.DrawViewDeleteWhileRunningGuiTest import DrawViewDeleteWhileRunningGuiTest  # noqa: F401
