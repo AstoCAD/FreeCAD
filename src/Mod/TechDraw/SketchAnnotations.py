@@ -16,6 +16,7 @@ _TYPES = {
     "Leader": "TechDraw::DrawLeaderLine",
     "Hatch": "TechDraw::DrawGeomHatch",
 }
+_COUNTERPART_TYPES = frozenset(_TYPES.values())
 _GROUP = "Sketch annotation"
 _busy = False
 # Names of the documents that hold, or once held, a drawing page. The observer ignores every
@@ -310,8 +311,12 @@ def synchronize(doc):
         existing = {}
         replaced = []
         for o in doc.Objects:
+            # Building PropertiesList is slow; ask only for the types that can be counterparts.
+            if o.TypeId not in _COUNTERPART_TYPES:
+                continue
+            properties = o.PropertiesList
             if not all(
-                name in o.PropertiesList
+                name in properties
                 for name in ("SourceAnnotationId", "AnnotationView", "SourceSketch")
             ):
                 continue
@@ -329,10 +334,18 @@ def synchronize(doc):
                 replaced.append(max(o, other, key=lambda obj: obj.ID))
                 o = min(o, other, key=lambda obj: obj.ID)
             existing[key] = o
+        annotated = {key[0] for key in existing}
         wanted = set()
         pending = False
         for view in list(doc.Objects):
             if not view.isDerivedFrom("TechDraw::DrawViewPart") or not hasattr(view, "Source"):
+                continue
+            # Do not wait for the projection of a view that shows no annotated sketch.
+            if view.Name not in annotated and not any(
+                source.isDerivedFrom("Sketcher::SketchObject")
+                and getattr(source, "Annotations", None)
+                for source in view.Source
+            ):
                 continue
             # Projection group items are in their group's Views, not in the page's.
             page = view.findParentPage()

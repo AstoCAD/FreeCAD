@@ -86,6 +86,17 @@ class SketchAnnotationsGuiTest(SketcherGuiTestCase):
             )
         )
 
+    def testViewWithoutAnnotatedSketchIsNotAwaited(self):
+        doc = App.newDocument("NoAnnotations")
+        self.addCleanup(App.closeDocument, doc.Name)
+        page = createPageWithSVGTemplate(doc)
+        view = doc.addObject("TechDraw::DrawViewPart", "View")
+        page.addView(view)
+        view.Source = [doc.addObject("Part::Box", "Box")]
+        doc.recompute()
+        self.assertFalse(view.isProjectionReady())
+        self.assertFalse(Adapter.synchronize(doc))
+
     def testLayerVisibilityAndColor(self):
         prefs = App.ParamGet("User parameter:BaseApp/Preferences/Mod/Sketcher")
         previous = prefs.GetBool("ShowLayers", False)
