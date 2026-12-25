@@ -59,6 +59,7 @@
 #include "Tree.h"
 #include "BitmapFactory.h"
 #include "Command.h"
+#include "Control.h"
 #include "Document.h"
 #include "ExpressionCompleter.h"
 #include "Macro.h"
@@ -1307,7 +1308,12 @@ void TreeWidget::contextMenuEvent(QContextMenuEvent* e)
     Gui::Application::Instance->setupContextMenu("Tree", &view);
 
     if (isDocItem) {
-        view << "Std_Expressions" << "Std_Group";
+        view << "Std_Expressions";
+        // The command acts on the active document, see below for the others
+        auto docitem = static_cast<DocumentItem*>(this->contextItem);
+        if (docitem->document()->getDocument() == App::GetApplication().getActiveDocument()) {
+            view << "Std_Group";
+        }
     }
     else {
         view << "Separator";
@@ -1363,7 +1369,10 @@ void TreeWidget::contextMenuEvent(QContextMenuEvent* e)
                 contextMenu.addAction(this->allowPartialRecomputeAction);
             }
             contextMenu.addAction(this->markRecomputeAction);
-            // contextMenu.addAction(this->createGroupAction);
+            if (doc != App::GetApplication().getActiveDocument()) {
+                this->createGroupAction->setEnabled(Gui::Control().isAllowedAlterDocument(doc));
+                contextMenu.addAction(this->createGroupAction);
+            }
         }
         contextMenu.addSeparator();
 
@@ -1409,6 +1418,9 @@ void TreeWidget::contextMenuEvent(QContextMenuEvent* e)
 
         if (!acrossDocuments) {  // is only sensible for selections within one document
             if (objitem->object()->getObject()->isDerivedFrom<App::DocumentObjectGroup>()) {
+                this->createGroupAction->setEnabled(
+                    Gui::Control().isAllowedAlterDocument(objitem->object()->getObject()->getDocument())
+                );
                 contextMenu.addAction(this->createGroupAction);
             }
             // if there are dependent objects in the selection, add context menu to add them to selection
