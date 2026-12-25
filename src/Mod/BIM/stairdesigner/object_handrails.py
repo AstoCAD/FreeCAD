@@ -98,12 +98,18 @@ def _newel_overhang_shift(sample, side, stringer, offset, width):
     return (outward[0] * gap, outward[1] * gap)
 
 
-def _step_top_under(steps, point, tangent, along, across):
-    """Return the highest top of ``steps`` under a member's foot, or ``None``.
+# Where a member's foot is probed for what lies under it, as shares of its reach
+# along and across: its middle and its corners, or for a board, which is
+# narrower than a post, between them too.
+_FOOT_CORNERS = ((0.0, 0.0), (-1.0, -1.0), (-1.0, 1.0), (1.0, -1.0), (1.0, 1.0))
+_FOOT_GRID = tuple((u / 2.0, v / 2.0) for u in range(-2, 3) for v in range(-2, 3))
+
+
+def _tops_under(shapes, point, tangent, along, across, places=_FOOT_CORNERS):
+    """Return the tops of ``shapes`` under the ``places`` of a member's foot.
 
     The foot stands at plan ``point`` and reaches ``along`` each way along
-    ``tangent`` and ``across`` each way square to it. A foot over the edge
-    of a step is measured on that step, the higher one: it stands on it.
+    ``tangent`` and ``across`` each way square to it.
     """
 
     tangent_length = max(math.hypot(*tangent), 1e-9)
@@ -113,19 +119,49 @@ def _step_top_under(steps, point, tangent, along, across):
     # not count.
     along = max(along - 0.5, 0.0)
     across = max(across - 0.5, 0.0)
-    elevations = []
-    for u, v in ((0.0, 0.0), (-along, -across), (-along, across), (along, -across), (along, across)):
-        x = point[0] + tangent[0] * u + normal[0] * v
-        y = point[1] + tangent[1] * u + normal[1] * v
+    tops = []
+    for u, v in places:
+        x = point[0] + tangent[0] * u * along + normal[0] * v * across
+        y = point[1] + tangent[1] * u * along + normal[1] * v * across
         probe = Part.makeLine(FreeCAD.Vector(x, y, -100000.0), FreeCAD.Vector(x, y, 100000.0))
-        for step in steps:
-            bounds = step.BoundBox
+        for shape in shapes:
+            bounds = shape.BoundBox
             if not (bounds.XMin - 1e-6 <= x <= bounds.XMax + 1e-6) or not (
                 bounds.YMin - 1e-6 <= y <= bounds.YMax + 1e-6
             ):
                 continue
-            elevations.extend(vertex.Point.z for vertex in step.common(probe).Vertexes)
-    return max(elevations) if elevations else None
+            found = [vertex.Point.z for vertex in shape.common(probe).Vertexes]
+            if found:
+                tops.append(max(found))
+    return tops
+
+
+def _step_top_under(steps, point, tangent, along, across):
+    """Return the highest top of ``steps`` under a member's foot, or ``None``
+    (see ``_tops_under``). A foot over the edge of a step is measured on that
+    step, the higher one: it stands on it.
+    """
+
+    return max(_tops_under(steps, point, tangent, along, across), default=None)
+
+
+def _post_foot(steps, boards, support, point, tangent, along, across):
+    """Return the level a wooden stair's post stands on where no board of its
+    own rail carries it (see ``_tops_under``).
+
+    That is ``support``, the level the rail is laid out from, where a step
+    under the foot has it. At a landing's corner it lies between the landing
+    and the next step, where the post would hang over the landing: the post
+    stands on the highest step lower than it, or on one of the ``boards``
+    standing higher there, as the next flight's does at an inner corner.
+    """
+
+    tops = _tops_under(steps, point, tangent, along, across)
+    lower = [top for top in tops if top < support]
+    if not lower or any(abs(top - support) < 0.5 for top in tops):
+        return support
+    found = _tops_under(boards, point, tangent, along, across, _FOOT_GRID)
+    return max(lower + [min(top, support) for top in found])
 
 
 def _convex_hull(points):
@@ -847,6 +883,14 @@ class StairHandrailMixin:
                 and run_index == 0
                 else 0.0
             )
+            end_extension = (
+                # The last post stands on the board's far end.
+                _housed_end_extension(stair, flight, side, str(stringer.StringerType))
+                if stringer is not None
+                and flight_index == last_flight_index
+                and run_index == run_count - 1
+                else 0.0
+            )
             path = make_handrail_path(
                 path_sections,
                 riser_height,
@@ -854,14 +898,7 @@ class StairHandrailMixin:
                 center_offset + global_offset,
                 _quantity_value(stair.HandrailHeightAboveNosing),
                 start_extension,
-                (
-                    # The last post stands on the board's far end.
-                    _housed_end_extension(stair, flight, side, str(stringer.StringerType))
-                    if stringer is not None
-                    and flight_index == last_flight_index
-                    and run_index == run_count - 1
-                    else 0.0
-                ),
+                end_extension,
                 step_nosing,
             )
             if path is None:
@@ -871,6 +908,7 @@ class StairHandrailMixin:
             if post_tops is not None:
                 path["post_tops"] = post_tops
             path["span"] = path["length"] if short_span is None else short_span
+            path["end_extension"] = end_extension
             prepared_runs.append(
                 (flight_index, side, sections, run_index, endpoint, stringer, center_offset, path)
             )
@@ -1306,6 +1344,22 @@ class StairHandrailMixin:
                     )
                 elif local_concrete_support is not None:
                     bottom = local_concrete_support
+                elif str(stair.StairType) == "Wood":
+                    bottom = _post_foot(
+                        tread_shapes,
+                        [
+                            part.Shape
+                            for part in stringers
+                            if str(getattr(part, "Side", "")) == side
+                            and str(part.StringerType) == "Housed stringer"
+                            and not part.Shape.isNull()
+                        ],
+                        sample["support"],
+                        sample["point"],
+                        sample["tangent"],
+                        post_path_size / 2.0,
+                        post_width / 2.0,
+                    )
                 else:
                     bottom = sample["support"]
                 # The post's own settings: the floor is the lowest it goes.
@@ -1376,7 +1430,19 @@ class StairHandrailMixin:
                         picket_width / 2.0,
                     )
                     board_top = seat[0] if seat is not None else (span[1] if span else None)
-                    if tread_top is not None and (board_top is None or tread_top > board_top):
+                    # A notched board lies under its treads, though its edge,
+                    # before the joinery cuts it for them, still stands above a
+                    # landing next to it. Without risers it keeps that edge, and
+                    # past the last step it runs on by itself.
+                    under_treads = (
+                        stringer is not None
+                        and bool(stair.RisersEnabled)
+                        and str(stringer.StringerType) == "Notched stringer"
+                        and path["length"] * (1.0 - fraction) >= path["end_extension"]
+                    )
+                    if tread_top is not None and (
+                        under_treads or board_top is None or tread_top > board_top
+                    ):
                         # Never through the tread: it keeps a wall under
                         # the mortise.
                         foot = (

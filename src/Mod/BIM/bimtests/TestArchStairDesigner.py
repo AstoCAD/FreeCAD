@@ -2857,6 +2857,8 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
         self.assertGreater(recorded, 4)
         self.assertEqual(len(wedges), recorded)
         for wedge in wedges:
+            # As thick as its housing is deep.
+            self.assertAlmostEqual(wedge.thickness, stair.StringerStepOverlap.Value)
             # Tapering 1 in 10 from its tip.
             xs = [x for x, _y in wedge.outline]
             ys = [y for _x, y in wedge.outline]
@@ -3414,6 +3416,10 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
             },
             {"Full": ["Stringer"], "Roomy": ["Tread"] + ["Wedge"] * 3},
         )
+        # Nor are they cut from stock thinner than they are.
+        thick = FlatPiece("Wedge", "thick", 41.0, wedges[0].outline)
+        layouts, _unassigned = stair_layout([full, roomy], assignment, pieces + [thick])
+        self.assertEqual([found.unplaced for found in layouts], [[], [thick]])
         # On the full one alone they are left to the offcuts.
         assignment["Wedge"] = "Full"
         layouts, _unassigned = stair_layout([full, roomy], assignment, pieces)
@@ -4016,7 +4022,14 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
                 self.assertEqual(found, [first, second, []])
 
     def test_curved_stringers_are_listed_unrolled(self):
-        from stairdesigner.stair_bom import default_materials, flat_pieces, stair_layout
+        from stairdesigner.stair_bom import (
+            default_materials,
+            flat_pieces,
+            kind_label,
+            stair_layout,
+            stair_stock,
+            stock_csv,
+        )
         from stairdesigner.stair_drawing import distinct_parts
 
         housed = {
@@ -4059,6 +4072,14 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
                 self.assertEqual((piece.pockets, piece.back_pockets), ([], []))
                 self.assertIs(piece.source, board)
                 self.assertIsNone(piece.frame)
+
+        # The list tells them from boards sawn from a plank.
+        self.assertEqual([piece.bent for piece in flat_pieces(stair)], [True] * 2 + [False] * 29)
+        rows = stair_stock(stair)
+        for row in rows:
+            self.assertEqual(row["bent"], row["kind"] == "Stringer", row["parts"])
+        self.assertEqual(stock_csv(rows).count("\nStringer (curved),"), 2)
+        self.assertNotEqual(kind_label("Stringer", True), kind_label("Stringer"))
 
         # Stock is found for them; no view of the part shows them unrolled.
         layouts, unassigned = stair_layout(*default_materials(stair, pieces), pieces)
@@ -8872,7 +8893,12 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
         self.document.recompute()
         riser_box = first_riser.Shape.BoundBox
         self.assertAlmostEqual(riser_box.XMin, 0.0)
-        self.assertAlmostEqual(riser_box.ZMin, -5.0)
+        # It stands on the floor: there is no tread to let it into.
+        self.assertAlmostEqual(riser_box.ZMin, 0.0)
+        self.assertAlmostEqual(
+            ordered_risers[1].Shape.BoundBox.ZMin,
+            stair.RiserHeight.Value - stair.StepThickness.Value - 5.0,
+        )
         self.assertAlmostEqual(
             riser_box.ZMax,
             stair.RiserHeight.Value - stair.StepThickness.Value + 10.0,
@@ -9219,6 +9245,170 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
                 self.assertAlmostEqual(bounds.ZMax, 2800.0, places=3)
                 self.assertAlmostEqual(bounds.ZLength, stair.RiserHeight.Value, places=3)
 
+    def test_risers_stay_between_the_floors(self):
+        # Negative offsets let a riser into the treads above and below it.
+        # The first stands on the lower floor, the last ends at the upper.
+        for name, flights, settings in (
+            ("straight", ({},), {}),
+            ("priority", ({},), {"PriorityToRiser": True}),
+            ("winders", ({}, {}), {}),
+            ("cast", ({}, {}), {"StairType": "Concrete", "StepsEnabled": True}),
+        ):
+            with self.subTest(stair=name):
+                stair = self._turning_stair(
+                    *flights,
+                    RisersEnabled=True,
+                    RiserUpperOffset=-8.0,
+                    RiserLowerOffset=-8.0,
+                    **settings,
+                )
+                risers = self._steps_by_index(stair, "Riser")
+                self.assertAlmostEqual(risers[1].BoundBox.ZMin, 0.0, places=6)
+                self.assertAlmostEqual(risers[max(risers)].BoundBox.ZMax, 2800.0, places=6)
+                self.assertAlmostEqual(
+                    risers[1].BoundBox.ZMax, 2800.0 / 15 - stair.StepThickness.Value + 8.0, places=6
+                )
+
+    def test_going_of_a_stair_with_a_landing_leaves_the_landing_out(self):
+        short = {"LeftLength": 1930.0}
+        stair = self._turning_stair(short, {**short, "TurnType": "Landing"})
+        goings = list(stair.WalkingLineGoings)
+        landing = goings.index(max(goings))
+        steps = goings[:landing] + goings[landing + 1 :]
+        self.assertEqual(len(steps), 13)
+        self.assertGreater(goings[landing], 1.5 * max(steps))
+        self.assertAlmostEqual(stair.TreadWidth.Value, sum(steps) / len(steps), places=6)
+
+    def test_steps_beside_a_cast_landing_share_the_flights(self):
+        # The landing is level with the step before it: the fourteen steps of
+        # two like flights are shared seven and seven, all of one going.
+        specs = [(2700.0, 900.0, 0.0), (2700.0, 900.0, 90.0)]
+        sections, _going = balanced_winder_sections(
+            specs, 14, 1.0, ["Landing"], landing_replaces_tread=False
+        )
+        landing = next(index for index, section in enumerate(sections) if section.landing_to_next)
+        self.assertEqual((landing, len(sections) - 2 - landing), (7, 7))
+        goings = [
+            math.dist(front.center, rear.center)
+            for front, rear in zip(sections, sections[1:])
+            if not front.landing_to_next
+        ]
+        for going in goings:
+            self.assertAlmostEqual(going, 2250.0 / 7.0, places=6)
+
+        # And beside a landing of its own flight.
+        stair = self._turning_stair(
+            {}, {"FlightType": "Straight landing"}, {}, StairType="Concrete"
+        )
+        self.assertEqual([flight.NumberOfTreads for flight in get_flights(stair)], [7, 1, 7])
+
+    def test_strongly_gathered_winders_stay_between_the_square_steps(self):
+        for local, distant in ((90, 90), (50, 100), (100, 100)):
+            for stair_type in ("Wood", "Concrete"):
+                with self.subTest(local=local, distant=distant, stair_type=stair_type):
+                    stair = self._turning_stair(
+                        {}, {"WindingLocal": local, "WindingDistant": distant}, StairType=stair_type
+                    )
+                    self.assertEqual(stair.GeometryStatus, "Balanced multi-flight stair")
+                    self.assertEqual(len(stair.WalkingLineGoings), 14)
+
+    def test_a_stair_without_a_plan_says_why(self):
+        def turning(count, length, stair_type="Wood", **turn):
+            stair = make_stair(
+                floor_height=2800.0,
+                flight_length=length,
+                width=900.0,
+                steps=15,
+                stair_type=stair_type,
+            )
+            stair.Proxy._updating = True
+            try:
+                flights = resize_flights(
+                    stair, count, length=length, width=900.0, rotations=["Left"] * (count - 1)
+                )
+                for flight in flights[1:]:
+                    for name, value in turn.items():
+                        setattr(flight, name, value)
+            finally:
+                stair.Proxy._updating = False
+            stair.Proxy.rebuild(stair, allow_structure_changes=True)
+            return stair
+
+        # Four flights as long as they are wide, each turning left: the last
+        # comes back over the first.
+        self.assertIn("Flights overlap in plan", turning(4, 900.0).GeometryStatus)
+        # Two flights turned back on each other do not: they have no room for
+        # the turn. The steps of five turned a little end off the outline.
+        for name, count, length, turn in (
+            ("sharp", 2, 2700.0, {"TurnType": "Landing", "Angle": 170.0}),
+            ("slight", 5, 1930.0, {"Angle": 10.0}),
+        ):
+            for stair_type in ("Wood", "Concrete"):
+                with self.subTest(stair=name, stair_type=stair_type):
+                    stair = turning(count, length, stair_type, **turn)
+                    self.assertNotIn("overlap", stair.GeometryStatus)
+                    self.assertIn("cannot be laid out", stair.GeometryStatus)
+
+    def test_risers_at_a_wide_side_exit_keep_their_order(self):
+        # A riser ending on the newel's face is not passed by the next one,
+        # whose inner end lay in the corner behind it.
+        for width in (900.0, 950.0, 1040.0, 1200.0):
+            with self.subTest(width=width):
+                # 1930 long in their middle.
+                flight = {
+                    "LeftLength": 1480.0,
+                    "LeftStringerType": "Housed stringer",
+                    "RightStringerType": "Housed stringer",
+                    "LeftHandrailEnabled": True,
+                    "RightHandrailEnabled": True,
+                }
+                turn = {"TurnType": "Landing", "ExitDirection": "To right", "ExitWidth": width}
+                stair = self._turning_stair(flight, {**flight, **turn})
+                self.assertEqual(stair.GeometryStatus, "Multi-flight stair with landing")
+
+    def test_posts_and_pickets_beside_a_landing_stand_on_it(self):
+        # A picket's foot is let into the landing. The outer newel stands at
+        # the landing's corner: on it, or on boards passing under it.
+        for stringers in ("None", "Notched stringer"):
+            with self.subTest(stringers=stringers):
+                flight = {
+                    "LeftStringerType": stringers,
+                    "RightStringerType": stringers,
+                    "RightHandrailEnabled": True,
+                }
+                stair = self._turning_stair(flight, {**flight, "TurnType": "Landing"})
+                treads = self._steps_by_index(stair, "Tread")
+                index = max(
+                    treads,
+                    key=lambda item: min(
+                        treads[item].BoundBox.XLength, treads[item].BoundBox.YLength
+                    ),
+                )
+                top = index * 2800.0 / 15.0
+                self.assertAlmostEqual(treads[index].BoundBox.ZMax, top, places=6)
+                edge = treads[index + 1].BoundBox.YMin
+                feet = [
+                    part.Shape.BoundBox.ZMin
+                    for part in stair.HandrailsGroup.Group
+                    if part.StairDesignerRole == "HandrailPicket"
+                    and part.FlightIndex == 2
+                    and part.Shape.BoundBox.YMax < edge
+                ]
+                self.assertGreaterEqual(len(feet), 3)
+                depth = stair.HandrailPicketStringerPenetration.Value
+                for foot in feet:
+                    self.assertAlmostEqual(foot, top - depth, places=6)
+                newel = next(
+                    post.Shape.BoundBox
+                    for post in self._handrail_posts(stair)
+                    if post.Shape.BoundBox.XMax > treads[index].BoundBox.XMax - 100.0
+                    and post.Shape.BoundBox.YMin < 100.0
+                )
+                if stringers == "None":
+                    self.assertAlmostEqual(newel.ZMin, top, places=6)
+                else:
+                    self.assertLess(newel.ZMin, top - stair.StepThickness.Value)
+
     def test_top_post_of_a_cast_stair_stands_on_the_upper_floor(self):
         rail = {"RightHandrailEnabled": True}
         for name, flights in (
@@ -9239,7 +9429,7 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
         for priority_to_riser in (False, True):
             for name, flights, landing in (
                 # Level with the step before it, or with the floor.
-                ("turn", ({}, {"TurnType": "Landing"}), 9),
+                ("turn", ({}, {"TurnType": "Landing"}), 8),
                 ("first flight", ({"FlightType": "Straight landing"}, {}), 1),
             ):
                 with self.subTest(landing=name, priority_to_riser=priority_to_riser):

@@ -1064,12 +1064,9 @@ def _landing_winder_sections(
             exit_width=exit_width,
         )
 
-    chunk_tread_counts = distribute_treads(
-        chunk_lengths, distributed_tread_count
-    )
-    if not landing_replaces_tread:
-        for index in range(min(landing_count, len(chunk_tread_counts) - 1)):
-            chunk_tread_counts[index] += 1
+    # A landing that takes no tread is level with the step before it, one of
+    # its flight's like the others.
+    chunk_tread_counts = distribute_treads(chunk_lengths, free_tread_count)
     extras = list(extra_widths or [])[:tread_count]
     extras.extend([0.0] * (tread_count - len(extras)))
     sampled = []

@@ -236,39 +236,11 @@ def tangent_flight_sections(
             exit_width,
         )
 
+    # A landing that takes no tread is level with the step before it, one of
+    # its flight's like the others.
     stair_chunk_counts = distribute_treads(
-        [chunk_lengths[index] for index in stair_chunk_indices],
-        distributed_tread_count,
+        [chunk_lengths[index] for index in stair_chunk_indices], free_tread_count
     )
-    if not landing_replaces_tread:
-        stair_count_positions = {
-            chunk_index: position
-            for position, chunk_index in enumerate(stair_chunk_indices)
-        }
-        for landing_index, is_landing in enumerate(chunk_is_landing):
-            if not is_landing:
-                continue
-            receiving_index = next(
-                (
-                    chunk_index
-                    for chunk_index in reversed(stair_chunk_indices)
-                    if chunk_index < landing_index
-                ),
-                None,
-            )
-            if receiving_index is None:
-                receiving_index = next(
-                    (
-                        chunk_index
-                        for chunk_index in stair_chunk_indices
-                        if chunk_index > landing_index
-                    ),
-                    None,
-                )
-            if receiving_index is not None:
-                stair_chunk_counts[
-                    stair_count_positions[receiving_index]
-                ] += 1
     chunk_tread_counts = [1 if is_landing else 0 for is_landing in chunk_is_landing]
     for index, count in zip(stair_chunk_indices, stair_chunk_counts):
         chunk_tread_counts[index] = count

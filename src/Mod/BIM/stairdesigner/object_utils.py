@@ -451,6 +451,21 @@ def riser_offsets(stair):
     return upper, lower
 
 
+def riser_offsets_at(stair, on_lower_floor, at_upper_floor):
+    """Return the ``(upper, lower)`` offsets of one of the stair's risers.
+
+    The first riser, ``on_lower_floor``, is not let down into the floor, nor
+    the one closing the stair, ``at_upper_floor``, up past the upper floor:
+    neither has a tread there to be let into.
+    """
+
+    upper, lower = riser_offsets(stair)
+    return (
+        max(upper, 0.0) if at_upper_floor else upper,
+        max(lower, 0.0) if on_lower_floor else lower,
+    )
+
+
 def upper_floor_elevation(stair):
     """Return the elevation the stair climbs to; landings alone climb to none."""
 

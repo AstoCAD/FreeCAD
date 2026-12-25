@@ -69,6 +69,7 @@ def corner_post_sections(
         # Retain a central section even when the two balancing zones meet.
         halfway = (sections[indices[0]].station + sections[indices[-1]].station) / 2.0
         previous_landing = 0.0
+        reached = 0.0
         for index in indices[1:]:
             section = result[index]
             if section.locked_to_flight or (
@@ -91,7 +92,10 @@ def corner_post_sections(
             # Once the outer nosing has passed the newel, this is a straight
             # tread. Continuing to pin its inner end to the post reverses
             # the fan angle. Preserve its outer station and square the tread.
-            along = _newel_half(reach) if at_face else max(advance, 0.0)
+            # Nor does one end behind the riser before it: past one on the
+            # post's face, it ends there too.
+            along = max(_newel_half(reach) if at_face else advance, reached)
+            reached = along
             inner = tuple(corner[i] + along * into_flight[i] for i in (0, 1))
             left = inner if side == "left" else section.left
             right = inner if side == "right" else section.right
@@ -105,7 +109,7 @@ def corner_post_sections(
                 width=width,
                 center=((left[0] + right[0]) / 2.0, (left[1] + right[1]) / 2.0),
                 tangent=((left[1] - right[1]) / width, (right[0] - left[0]) / width),
-                locked_to_flight=advance > 1e-7 and not at_face,
+                locked_to_flight=advance > 1e-7 and not at_face and along <= advance,
             )
     return result
 
@@ -2000,6 +2004,19 @@ def fit_balanced_sections_to_footprint(sections, footprint):
         boundary,
         orientation,
     )
+    kept = [
+        section.locked_to_flight
+        or section.endpoint_fan
+        or section.landing_to_next
+        or bool(index and sections[index - 1].landing_to_next)
+        for index, section in enumerate(sections)
+    ]
+    left_parameters = _parameters_between_kept(
+        left_parameters, [section.left for section in sections], sections, kept, boundary, -orientation
+    )
+    right_parameters = _parameters_between_kept(
+        right_parameters, [section.right for section in sections], sections, kept, boundary, orientation
+    )
 
     fitted = []
     for index, (section, left_parameter, right_parameter) in enumerate(
@@ -2010,13 +2027,7 @@ def fit_balanced_sections_to_footprint(sections, footprint):
                 FreeCAD.Vector(section.center[0], section.center[1], 0.0)
             )
         )[0] < 1e-7
-        if (
-            section.locked_to_flight
-            or section.endpoint_fan
-            or center_on_boundary
-            or section.landing_to_next
-            or (index and sections[index - 1].landing_to_next)
-        ):
+        if kept[index] or center_on_boundary:
             fitted.append(section)
             continue
         left = _boundary_point(left_parameter, boundary)
@@ -2054,6 +2065,38 @@ def fit_balanced_sections_to_footprint(sections, footprint):
             )
         )
     return fitted
+
+
+def flights_overlap(flight_specs):
+    """Return whether two flights that do not follow each other cover the
+    same ground, as those on either side of too short a one do."""
+
+    directions = [
+        (math.cos(math.radians(heading)), math.sin(math.radians(heading)))
+        for _length, _width, heading in flight_specs
+    ]
+    start = (0.0, 0.0)
+    faces = []
+    for (length, width, _heading), (dx, dy) in zip(flight_specs, directions):
+        end = (start[0] + dx * length, start[1] + dy * length)
+        side = (-dy * width / 2.0, dx * width / 2.0)
+        faces.append(
+            _horizontal_face(
+                [
+                    (start[0] + side[0], start[1] + side[1]),
+                    (end[0] + side[0], end[1] + side[1]),
+                    (end[0] - side[0], end[1] - side[1]),
+                    (start[0] - side[0], start[1] - side[1]),
+                ],
+                0.0,
+            )
+        )
+        start = end
+    return any(
+        first.common(second).Area > 1.0
+        for index, first in enumerate(faces)
+        for second in faces[index + 2 :]
+    )
 
 
 def inset_flight_specs(
@@ -2384,12 +2427,16 @@ def balanced_tread_faces(sections, footprint):
         return _tangent_tread_faces(sections, footprint)
     boundary = _boundary_data(footprint)
     orientation = 1.0 if boundary["signed_area"] > 0.0 else -1.0
-    left_parameters = _unwrap_boundary_parameters(
-        [section.left for section in sections], boundary
-    )
-    right_parameters = _unwrap_boundary_parameters(
-        [section.right for section in sections], boundary
-    )
+    try:
+        left_parameters = _unwrap_boundary_parameters(
+            [section.left for section in sections], boundary
+        )
+        right_parameters = _unwrap_boundary_parameters(
+            [section.right for section in sections], boundary
+        )
+    except ValueError:
+        # One that ends off the outline bounds no tread of it.
+        return []
     left_direction = -orientation
     right_direction = orientation
 
@@ -2554,6 +2601,55 @@ def _monotone_boundary_parameters(points, sections, boundary, direction):
         elif index == len(sections) - 1:
             blended = total
         result.append(start + direction * blended)
+    return result
+
+
+def _parameters_between_kept(parameters, points, sections, kept, boundary, direction):
+    """Return the ``parameters`` along the boundary, those of the sections
+    between two that are ``kept`` in place laid out again where one of them
+    passes either of the two: strongly gathered winders would cross the
+    square step beside them.
+
+    ``points`` are the sections' own ends, where the ``kept`` ones stay.
+    """
+
+    raw = _unwrap_boundary_parameters(points, boundary)
+    start = parameters[0]
+    last = len(parameters) - 1
+    total = direction * (parameters[-1] - start)
+    tolerance = max(boundary["perimeter"] * 1e-7, 1e-7)
+    own = [direction * (parameter - raw[0]) for parameter in raw]
+    own[0], own[-1] = 0.0, total
+    fitted = [direction * (parameter - start) for parameter in parameters]
+    # One that ends off this side, on the opposite one, says nothing of it.
+    known = [
+        index
+        for index, value in enumerate(own)
+        if index in (0, last)
+        or (kept[index] and -tolerance <= value <= total + tolerance)
+    ]
+    result = list(parameters)
+    for front, rear in zip(known, known[1:]):
+        low, high = own[front], own[rear]
+        inside = range(front + 1, rear)
+        if low > high or all(
+            low - tolerance <= fitted[index] <= high + tolerance for index in inside
+        ):
+            continue
+        between = sections[front : rear + 1]
+        steady = _isotonic_increasing(
+            _interpolate_missing_progress(
+                [low]
+                + [own[index] if low <= own[index] <= high else None for index in inside]
+                + [high],
+                between,
+            )
+        )
+        span = max(between[-1].station - between[0].station, 1e-9)
+        for index in inside:
+            even = low + (high - low) * (sections[index].station - between[0].station) / span
+            # As the whole side is: the ends spread a little, never as one.
+            result[index] = start + direction * (steady[index - front] * 0.9 + even * 0.1)
     return result
 
 

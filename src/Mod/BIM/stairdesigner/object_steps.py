@@ -44,6 +44,7 @@ from .object_utils import (
     first_step_rounded,
     get_flights,
     riser_offsets,
+    riser_offsets_at,
     tread_back_extension,
     upper_floor_elevation,
 )
@@ -283,7 +284,6 @@ class StairStepsMixin:
 
         if not stair.RisersEnabled:
             return
-        upper_offset, lower_offset = riser_offsets(stair)
         generated_index = 0
         for layout in layouts:
             metrics = layout["metrics"]
@@ -294,6 +294,9 @@ class StairStepsMixin:
             )
             for local_index in range(local_riser_count):
                 riser = risers[generated_index]
+                upper_offset, lower_offset = riser_offsets_at(
+                    stair, generated_index == 0, local_index == metrics.tread_count
+                )
                 riser.Label = f"{translate('BIM', 'Riser')} {generated_index + 1}"
                 riser.Index = generated_index + 1
                 riser.FlightIndex = layout["index"] + 1
@@ -393,7 +396,6 @@ class StairStepsMixin:
 
         if not stair.RisersEnabled:
             return
-        upper_offset, lower_offset = riser_offsets(stair)
         riser_sections = [
             (index, section)
             for index, section in enumerate(sections if stair.EndWithRiser else sections[:-1])
@@ -406,6 +408,7 @@ class StairStepsMixin:
             top = riser_tops[index]
             previous_top = riser_tops[index - 1] if index else 0.0
             rise = max(top - previous_top, 0.01)
+            upper_offset, lower_offset = riser_offsets_at(stair, index == 0, index == tread_count)
             if concrete_dressing:
                 base = (
                     previous_top

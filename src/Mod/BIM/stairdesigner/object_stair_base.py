@@ -22,6 +22,7 @@ from .geometry_plan import (
     even_walking_line_goings,
     follow_moved_ends,
     fit_balanced_sections_to_footprint,
+    flights_overlap,
     inner_corner_newel_sections,
     inset_flight_specs,
     fit_tangent_sections_to_footprint,
@@ -1109,6 +1110,36 @@ class StairBaseMixin:
             return False
         return balanced_partition_is_valid(faces, footprint, len(sections) - 1)
 
+    @staticmethod
+    def _unplanned_status(layouts, crossing=True):
+        """Return why the steps have no plan and what to try. They are built
+        flight by flight, without joining at the turns."""
+
+        if (
+            crossing
+            and len(layouts) > 2
+            and flights_overlap(
+                [
+                    (layout["metrics"].flight_length, layout["outer_width"], layout["heading"])
+                    for layout in layouts
+                ]
+            )
+        ):
+            return translate(
+                "BIM", "Flights overlap in plan; try longer flights between the turns"
+            )
+        if len(layouts) > 1:
+            return translate(
+                "BIM",
+                "The steps cannot be laid out around the turns; try longer flights, "
+                "another angle or less winding",
+            )
+        return translate(
+            "BIM",
+            "The steps cannot be laid out on this flight; try a longer one, or another "
+            "angle, direction or exit width at its ends",
+        )
+
     def _store_walking_line(self, obj, sections, regions, widths, nosing):
         """Keep each tread's stretch of the walking line, at the tread's
         top, for the view to show: its going, from its nosing to the next,
@@ -1528,10 +1559,15 @@ class StairBaseMixin:
                     balanced_sections, balanced_footprint, plan_shift
                 )
                 unfitted_sections = balanced_sections
-                balanced_sections = fit_balanced_sections_to_footprint(
-                    balanced_sections, balanced_footprint
-                )
-                if obj.StairType == "Wood":
+                try:
+                    balanced_sections = fit_balanced_sections_to_footprint(
+                        balanced_sections, balanced_footprint
+                    )
+                    on_outline = True
+                except ValueError:
+                    # A step ends off the flights' outline: there is no plan.
+                    on_outline = False
+                if on_outline and obj.StairType == "Wood":
                     # The newel's size, as the stringers carry the nosings
                     # within it.
                     newel_reach = max(
@@ -1709,20 +1745,30 @@ class StairBaseMixin:
                     balanced_footprint = None
                     balanced_plan_shapes = None
                     step_sections = None
+            walking_sections = step_sections if step_sections is not None else balanced_sections
             walking_goings = self._store_walking_line(
                 obj,
-                step_sections if step_sections is not None else balanced_sections,
+                walking_sections,
                 walking_regions,
                 walking_widths,
                 walking_nosing,
             )
             if walking_balanced and walking_goings and min(walking_goings) > 0.0:
                 # The treads' going is the walking line's, less their extras.
-                average_going = (
-                    sum(walking_goings) - sum(list(extra_widths or [])[: len(walking_goings)])
-                ) / len(walking_goings)
-                for flight in flights:
-                    flight.TreadWidth = average_going
+                # A landing is walked over, not stepped up: it has no going.
+                goings = [
+                    going - extra
+                    for section, going, extra in zip(
+                        walking_sections,
+                        walking_goings,
+                        list(extra_widths or []) + [0.0] * len(walking_goings),
+                    )
+                    if not section.landing_to_next
+                ]
+                if goings:
+                    average_going = sum(goings) / len(goings)
+                    for flight in flights:
+                        flight.TreadWidth = average_going
 
             if balanced_sections is None:
                 average_going, _goings = tread_goings(
@@ -1771,9 +1817,8 @@ class StairBaseMixin:
             elif len(flights) == 1 and not has_endpoint_geometry:
                 obj.GeometryStatus = translate("BIM", "Straight flight")
             elif not winding_geometry_valid:
-                obj.GeometryStatus = translate(
-                    "BIM",
-                    "Flights overlap in plan; balanced winding is unavailable",
+                obj.GeometryStatus = self._unplanned_status(
+                    layouts, crossing=not has_circular
                 )
             else:
                 if len(flights) == 1:

@@ -735,7 +735,7 @@ class BomPanelMixin:
         for index, row in enumerate(self.bom_rows):
             item = QtGui.QTreeWidgetItem(
                 [
-                    kind_label(row["kind"]),
+                    kind_label(row["kind"], row["bent"]),
                     str(row["quantity"]),
                     _number(row["thickness"]),
                     _number(row["length"]),
@@ -746,6 +746,15 @@ class BomPanelMixin:
             for column in range(1, 5):
                 item.setTextAlignment(column, QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter)
             item.setData(0, _PIECE_ROLE, index)
+            if row["bent"]:
+                item.setToolTip(
+                    0,
+                    translate(
+                        "BIM",
+                        "Laminated or cut from a block: its size is that of its "
+                        "outer side, unrolled",
+                    ),
+                )
             self.bom_tree.addTopLevelItem(item)
         for column in range(5):
             self.bom_tree.resizeColumnToContents(column)

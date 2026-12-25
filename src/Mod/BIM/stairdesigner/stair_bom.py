@@ -315,7 +315,8 @@ class FlatPiece:
     tells how it lies in that part's shape: the point its outline is
     measured from, its X and its Y axis there, as vectors. Seen along
     their cross product, towards the part, the board shows as ``outline``.
-    A board bent round an axis has no ``frame``: its outline is unrolled.
+    A board bent round an axis has no ``frame``: its outline is unrolled,
+    and ``bent`` tells it is laminated or cut from a block, not from a plank.
     """
 
     kind: str
@@ -327,6 +328,7 @@ class FlatPiece:
     nosing_low: bool = True
     source: object = None
     frame: tuple = None
+    bent: bool = False
 
     @property
     def length(self):
@@ -702,7 +704,9 @@ def _bent_board(kind, label, shape):
         pass
     x0 = min(px for px, _py in outline)
     y0 = min(py for _px, py in outline)
-    return FlatPiece(kind, label, thickness, [(px - x0, py - y0) for px, py in outline])
+    return FlatPiece(
+        kind, label, thickness, [(px - x0, py - y0) for px, py in outline], bent=True
+    )
 
 
 def flat_pieces(stair):
@@ -741,13 +745,16 @@ def wedge_pieces(stair):
     """Return the wedges the stair's wedged housings take, as ``FlatPiece``.
 
     Each is drawn on its side: its tip at the origin, thickening along X
-    to its full width, then straight on to its driven end. It is cut from
-    any stock at least as thick as its housing is deep, and planed down.
+    to its full width, then straight on to its driven end. It is as thick
+    as its housing is deep, cut from any stock at least that thick and
+    planed down.
     """
 
     pieces = []
     group = getattr(stair, "StringersGroup", None)
     for part in group.Group if group else ():
+        depth = getattr(part, "StepOverlap", None)
+        thickness = float(getattr(depth, "Value", depth or 0.0))
         for kind, label in (
             ("Tread", translate("BIM", "tread wedge")),
             ("Riser", translate("BIM", "riser wedge")),
@@ -759,7 +766,9 @@ def wedge_pieces(stair):
                 outline = [(0.0, 0.0), (length, 0.0), (length, width)]
                 if taper < length - 0.01:
                     outline.append((taper, width))
-                pieces.append(FlatPiece("Wedge", f"{part.Label}: {label} {index}", 0.0, outline))
+                pieces.append(
+                    FlatPiece("Wedge", f"{part.Label}: {label} {index}", thickness, outline)
+                )
     return pieces
 
 
@@ -881,7 +890,8 @@ def stair_stock(stair, plank_width=0.0, pieces=None):
     millimetre, ``quantity``, the ``parts`` it serves, and the
     ``stock_width`` of the plank it is cut from. Identical sizes are
     grouped; ``sources`` are the stair's parts a row's items are boards
-    of, none for wedges. With a ``plank_width``, treads are cut from planks
+    of, none for wedges. ``bent`` tells they are bent boards, whose size is
+    that of their side unrolled. With a ``plank_width``, treads are cut from planks
     that wide, and those wider than it are listed as the strips they are
     glued up from.
     ``pieces`` are the stair's ``flat_pieces`` when already known.
@@ -898,6 +908,7 @@ def stair_stock(stair, plank_width=0.0, pieces=None):
             _round(math.ceil(piece.thickness - 0.05)),
             _round(math.ceil(piece.length - 0.05)),
             _round(math.ceil(piece.width - 0.05)),
+            piece.bent,
         )
         grouped.setdefault(key, []).append(piece)
 
@@ -911,7 +922,7 @@ def stair_stock(stair, plank_width=0.0, pieces=None):
 
     order = {"Stringer": 0, "Tread": 1, "Tread strip": 2, "Riser": 3, "Wedge": 4}
     rows = []
-    for (kind, thickness, length, width), found in sorted(
+    for (kind, thickness, length, width, bent), found in sorted(
         grouped.items(),
         key=lambda item: (order.get(item[0][0], 9), -item[0][1], -item[0][2], -item[0][3]),
     ):
@@ -929,6 +940,7 @@ def stair_stock(stair, plank_width=0.0, pieces=None):
                 "parts": [piece.label for piece in found],
                 "sources": sources,
                 "stock_width": stock_width(kind, width),
+                "bent": bent,
             }
         )
     return rows
@@ -962,7 +974,7 @@ def stock_csv(rows):
     for row in rows:
         writer.writerow(
             [
-                row["kind"],
+                f"{row['kind']} (curved)" if row.get("bent") else row["kind"],
                 row["quantity"],
                 f"{row['thickness']:.0f}",
                 f"{row['length']:.0f}",
@@ -980,9 +992,11 @@ def stock_csv(rows):
 MEMBER_KINDS = ("Stringer", "Tread", "Riser", "Wedge")
 
 
-def kind_label(kind):
+def kind_label(kind, bent=False):
     """Return the name of a kind of piece, in the user's language."""
 
+    if bent and kind == "Stringer":
+        return translate("BIM", "Curved stringer")
     return {
         "Stringer": translate("BIM", "Stringer"),
         "Tread": translate("BIM", "Tread"),
@@ -1239,8 +1253,8 @@ def stair_layout(materials, assignment, pieces, flip=True):
     own, parts spaced by the material's cut spacing. A kind with several
     materials is cut from the first one its parts fit, and its parts go to
     another only where that saves stock. Wedges only fill the room the
-    other parts leave on the thickest stock of their materials, never
-    needing stock of their own. With ``flip``, parts without housings may
+    other parts leave on the thickest stock of their materials, where that
+    is as thick as they are, never needing stock of their own. With ``flip``, parts without housings may
     be turned over, laid on their other face, when that saves stock in
     all: not for stock with one finished face. Returns ``(layouts,
     unassigned)``: a ``MaterialLayout`` per material and thickness used,
@@ -1361,7 +1375,11 @@ def _stair_layout(materials, assignment, pieces, flip):
             if not chosen:
                 continue
             if fillers:
-                stocks, unplaced = lay(material, chosen, fillers)
+                thin = [wedge for wedge in fillers if wedge.thickness <= thickness + 0.1]
+                stocks, unplaced = lay(material, chosen, thin)
+                unplaced = unplaced + [
+                    wedge for wedge in fillers if not any(wedge is other for other in thin)
+                ]
                 placed.update(id(item.part) for stock in stocks for item in stock.placed)
                 # Those finding no room here may find some on their next
                 # material; they are left out on their last one.
