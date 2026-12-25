@@ -232,6 +232,8 @@ class _TaskPanel(base_femtaskpanel._BaseTaskPanel):
         )
         self.get_fluidsection_props()
         self.updateParameterWidget()
+        # the widgets reported the rounded values they show, keep the exact ones
+        self.get_fluidsection_props()
 
         # geometry selection widget
         self.selectionWidget = selection_widgets.GeometryElementsSelection(

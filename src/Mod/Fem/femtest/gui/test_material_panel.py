@@ -54,3 +54,40 @@ class TestMaterialTaskPanel(unittest.TestCase):
                 expected = FreeCAD.Units.Quantity(value)
                 self.assertEqual(stored.Unit, expected.Unit)
                 self.assertAlmostEqual(stored.Value / expected.Value, 1)
+
+
+class TestElement1DTaskPanels(unittest.TestCase):
+    """OK in the panel of a 1D element leaves the values that nobody edited as they are."""
+
+    def setUp(self):
+        self.document = FreeCAD.newDocument("TestElement1DTaskPanels")
+        self.analysis = ObjectsFem.makeAnalysis(self.document)
+
+    def tearDown(self):
+        FreeCADGui.getDocument(self.document.Name).resetEdit()
+        if FreeCADGui.Control.activeDialog():
+            FreeCADGui.Control.closeDialog()
+        FreeCAD.closeDocument(self.document.Name)
+
+    def check_unedited_values(self, obj, values):
+        self.analysis.addObject(obj)
+        for name, value in values.items():
+            setattr(obj, name, value)
+        self.document.recompute()
+        FreeCADGui.getDocument(self.document.Name).setEdit(obj.Name)
+        FreeCADGui.Control.activeTaskDialog().accept()
+        for name, value in values.items():
+            with self.subTest(name=name):
+                stored = getattr(obj, name)
+                self.assertAlmostEqual(getattr(stored, "Value", stored) / value, 1, places=9)
+
+    def test_fluid_element(self):
+        self.check_unedited_values(
+            ObjectsFem.makeElementFluid1D(self.document),
+            {
+                "ManningCoefficient": 0.0125,
+                "ManningRadius": 1.23456,
+                "ColebrookeGrainDiameter": 0.0015,
+                "InletPressure": 0.12345678,
+            },
+        )
