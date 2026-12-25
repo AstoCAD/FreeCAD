@@ -983,6 +983,38 @@ class TestArchIfc(TestArchBase.TestArchBase):
             FreeCAD.closeDocument(target.Name)
             FreeCAD.setActiveDocument(self.document.Name)
 
+    def test_export_styles(self):
+        """The styles of materials and objects have the class and the transparency asked for."""
+        import Arch
+        from importers import exportIFC, exportIFCHelper
+
+        recycler = exportIFCHelper.recycler(ifcopenshell.file(schema="IFC4"), template=False)
+        arguments = ("Paint", 1.0, 0.0, 0.0, 0.0)
+        for ifc4, name in (
+            (True, "IfcSurfaceStyle"),
+            (False, "IfcPresentationStyleAssignment"),
+            (True, "IfcSurfaceStyle"),
+        ):
+            style = recycler.createIfcPresentationStyleAssignment(*arguments, ifc4=ifc4)
+            self.assertTrue(style.is_a(name))
+        for transparency in (None, 0.0, 0.4, 1.0):
+            style = recycler.createIfcSurfaceStyle("Glass", 0.0, 0.0, 1.0, transparency)
+            self.assertEqual(style.Styles[0].Transparency, transparency)
+
+        # a dictionary of colors has the transparency of faces, not their opacity
+        box = self.document.addObject("Part::Box", "Box")
+        wall = Arch.makeWall(length=1000, width=200, height=1000)
+        wall.Material = Arch.makeMaterial("Air", color=(0.0, 1.0, 0.0), transparency=100)
+        self.document.recompute()
+        for color in ((1.0, 0.0, 0.0, 0.25), [(1.0, 0.0, 0.0, 0.25)] * 6):
+            path = os.path.join(tempfile.mkdtemp(), "styles.ifc")
+            exportIFC.export([box, wall], path, colors={box.Name: color})
+            transparencies = {
+                tuple(style.SurfaceColour)[1:]: style.Transparency
+                for style in ifcopenshell.open(path).by_type("IfcSurfaceStyleRendering")
+            }
+            self.assertEqual(transparencies, {(1.0, 0.0, 0.0): 0.25, (0.0, 1.0, 0.0): 1.0})
+
     def test_export_rebar_ifc2x3(self):
         """IFC2X3 requires the parameters of the start and the end of a rebar."""
         import Arch

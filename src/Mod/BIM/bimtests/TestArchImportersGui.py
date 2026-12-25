@@ -81,6 +81,103 @@ class TestArchImportersGui(TestArchBaseGui):
             shutil.rmtree(tmpdir, ignore_errors=True)
         self.assertEqual(names, ["o " + visible.Label])
 
+    def test_ifc_import_colors(self):
+        """The importers set the color and the transparency of the objects of an IFC file."""
+        try:
+            import ifcopenshell
+        except ImportError:
+            self.skipTest("IfcOpenShell is not installed")
+        import Arch
+        from importers import exportIFC, importIFC, importIFCHelper
+
+        sources = []
+        for name, color, transparency in (
+            ("Opaque", (1.0, 0.0, 0.0), 0),
+            ("Glass", (0.0, 0.0, 1.0), 40),
+            ("SameColor", (0.0, 0.0, 1.0), 0),
+            # 0.29 * 100 is less than 29
+            ("Tinted", (0.0, 1.0, 0.0), 29),
+        ):
+            box = self.document.addObject("Part::Box", name)
+            box.Placement.Base.x = 20 * len(sources)
+            box.ViewObject.ShapeColor = color
+            box.ViewObject.Transparency = transparency
+            sources.append(box)
+        for name, color, transparency in (
+            ("Brick", (0.6, 0.2, 0.0), 0),
+            ("Ice", (0.6, 0.8, 1.0), 60),
+        ):
+            wall = Arch.makeWall(length=1000, width=200, height=1000, name=name + "Wall")
+            wall.Placement.Base.y = 1000 * len(sources)
+            wall.Material = Arch.makeMaterial(name, color=color, transparency=transparency)
+            sources.append(wall)
+        self.document.recompute()
+
+        with tempfile.TemporaryDirectory() as directory:
+            filename = os.path.join(directory, "colors.ifc")
+            exportIFC.export(sources, filename)
+            for cores in (0, 1):
+                preferences = importIFCHelper.getPreferences()
+                preferences["MULTICORE"] = cores
+                target = App.newDocument("IfcImportColors")
+                try:
+                    importIFC.insert(filename, target.Name, preferences=preferences)
+                    for source in sources:
+                        with self.subTest(cores=cores, source=source.Label):
+                            self.assertSameColor(target, source)
+                finally:
+                    App.closeDocument(target.Name)
+
+    def test_ifc_import_shared_material(self):
+        """Objects keep their own transparency if the other objects of their material have
+        another one."""
+        try:
+            import ifcopenshell
+        except ImportError:
+            self.skipTest("IfcOpenShell is not installed")
+        import Arch
+        from importers import exportIFC, importIFC, importIFCHelper
+
+        concrete = Arch.makeMaterial("Concrete", color=(0.6, 0.6, 0.6))
+        names = ("First", "Second", "Third")
+        walls = [Arch.makeWall(length=1000, width=200, height=1000, name=n) for n in names]
+        for index, wall in enumerate(walls):
+            wall.Placement.Base.y = 1000 * index
+            wall.Material = concrete
+        self.document.recompute()
+
+        with tempfile.TemporaryDirectory() as directory:
+            filename = os.path.join(directory, "shared_material.ifc")
+            exportIFC.export(walls, filename)
+            for transparencies in ((0, 60, 0), (60, 0, 0), (0, 0, 60), (60, 60, 60)):
+                # Other programs write a style for each object.
+                ifcfile = ifcopenshell.open(filename)
+                for name, transparency in zip(names, transparencies):
+                    product = [p for p in ifcfile.by_type("IfcProduct") if p.Name == name][0]
+                    item = product.Representation.Representations[0].Items[0]
+                    color = ifcfile.createIfcColourRgb(None, 0.6, 0.6, 0.6)
+                    rendering = ifcfile.createIfcSurfaceStyleRendering(
+                        color, transparency / 100.0, None, None, None, None, None, None, "FLAT"
+                    )
+                    style = ifcfile.createIfcSurfaceStyle(name, "BOTH", [rendering])
+                    item.StyledByItem[0].Styles = [style]
+                changed = os.path.join(directory, "changed.ifc")
+                ifcfile.write(changed)
+                for cores in (0, 1):
+                    preferences = importIFCHelper.getPreferences()
+                    preferences["MULTICORE"] = cores
+                    target = App.newDocument("IfcSharedMaterial")
+                    try:
+                        importIFC.insert(changed, target.Name, preferences=preferences)
+                        copies = [target.getObjectsByLabel(name)[0] for name in names]
+                        with self.subTest(cores=cores, transparencies=transparencies):
+                            self.assertEqual(
+                                tuple(copy.ViewObject.Transparency for copy in copies),
+                                transparencies,
+                            )
+                    finally:
+                        App.closeDocument(target.Name)
+
     def assertSameColor(self, target, source):
         """Compares the colors of an object with those of its copy in the target document."""
         copies = target.getObjectsByLabel(source.Label)
@@ -94,6 +191,41 @@ class TestArchImportersGui(TestArchBaseGui):
         material = getattr(source, "Material", None)
         if material:
             self.assertEqual(copies[0].Material.Transparency, material.Transparency)
+
+    def test_ifc_color_dict(self):
+        """The colors stored by an import without a window can be missing for an object."""
+        from importers import importIFCHelper
+
+        boxes = [self.document.addObject("Part::Box", "Box") for _ in range(2)]
+        self.document.recompute()
+        colors = {boxes[0].Name: None, boxes[1].Name: (1.0, 0.0, 0.0, 40)}
+        importIFCHelper.applyColorDict(self.document, colors)
+        self.assertEqual([box.ViewObject.Transparency for box in boxes], [0, 40])
+
+    def test_ifc_export_face_colors(self):
+        """The alpha value of a face color is an opacity, IFC files contain a transparency."""
+        try:
+            import ifcopenshell
+        except ImportError:
+            self.skipTest("IfcOpenShell is not installed")
+        import Part
+        from importers import exportIFC
+
+        obj = self.document.addObject("Part::Feature", "TwoColors")
+        obj.Shape = Part.makeCompound(
+            [Part.makeBox(10, 10, 10), Part.makeBox(10, 10, 10, App.Vector(20, 0, 0))]
+        )
+        self.document.recompute()
+        obj.ViewObject.DiffuseColor = [(1.0, 0.0, 0.0, 1.0)] * 6 + [(0.0, 0.0, 1.0, 0.8)] * 6
+        with tempfile.TemporaryDirectory() as directory:
+            filename = os.path.join(directory, "face_colors.ifc")
+            exportIFC.export([obj], filename)
+            styles = ifcopenshell.open(filename).by_type("IfcSurfaceStyleRendering")
+        transparencies = {
+            tuple(style.SurfaceColour)[1:]: style.Transparency or 0.0 for style in styles
+        }
+        self.assertAlmostEqual(transparencies[(1.0, 0.0, 0.0)], 0.0, places=3)
+        self.assertAlmostEqual(transparencies[(0.0, 0.0, 1.0)], 0.2, places=3)
 
     def test_native_ifc2x3_dimension(self):
         """Moving a point of a dimension changes the IFC file, also in an IFC2X3 project."""

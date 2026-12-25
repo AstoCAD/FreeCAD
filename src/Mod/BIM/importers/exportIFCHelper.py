@@ -478,14 +478,12 @@ class recycler:
                 self.rgbs[key] = c
             return c
 
-    def createIfcSurfaceStyleRendering(self, col, alpha=1):
+    def createIfcSurfaceStyleRendering(self, col, alpha=None):
         key = (col.Red, col.Green, col.Blue, alpha)
         if self.compress and key in self.ssrenderings:
             self.spared += 1
             return self.ssrenderings[key]
         else:
-            if alpha == 1:
-                alpha = None
             c = self.ifcfile.createIfcSurfaceStyleRendering(
                 col, alpha, None, None, None, None, None, None, "FLAT"
             )
@@ -512,11 +510,11 @@ class recycler:
                 self.transformationoperators[key] = c
             return c
 
-    def createIfcSurfaceStyle(self, name, r, g, b, a=1):
+    def createIfcSurfaceStyle(self, name, r, g, b, a=None):
         if name:
-            key = name + str((r, g, b))
+            key = name + str((r, g, b, a))
         else:
-            key = str((r, g, b))
+            key = str((r, g, b, a))
         if self.compress and key in self.sstyles:
             self.spared += 1
             return self.sstyles[key]
@@ -528,11 +526,12 @@ class recycler:
                 self.sstyles[key] = c
             return c
 
-    def createIfcPresentationStyleAssignment(self, name, r, g, b, a=1, ifc4=False):
+    def createIfcPresentationStyleAssignment(self, name, r, g, b, a=None, ifc4=False):
+        # a is the transparency, None if it is not known
         if name:
-            key = name + str((r, g, b, a))
+            key = name + str((r, g, b, a, ifc4))
         else:
-            key = str((r, g, b, a))
+            key = str((r, g, b, a, ifc4))
         if self.compress and key in self.psas:
             self.spared += 1
             return self.psas[key]

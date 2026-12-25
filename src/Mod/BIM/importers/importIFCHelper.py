@@ -610,7 +610,7 @@ def getColorFromStyledItem(styled_item):
                 rgb_color.Red,
                 rgb_color.Green,
                 rgb_color.Blue,
-                int(transparency) if transparency else 0,
+                int(round(transparency)) if transparency else 0,
             )
     else:
         col = None
@@ -1197,12 +1197,14 @@ def applyColorDict(doc, colordict=None):
             colordict = json.loads(doc.Meta["colordict"])
     if colordict:
         for obj in doc.Objects:
-            if obj.Name in colordict:
-                color = colordict[obj.Name]
+            # objects without a color of their own have None here
+            color = colordict.get(obj.Name)
+            if color:
                 if hasattr(obj.ViewObject, "ShapeColor"):
                     obj.ViewObject.ShapeColor = tuple(color[0:3])
                 if hasattr(obj.ViewObject, "Transparency") and (len(color) >= 4):
-                    obj.ViewObject.Transparency = 1.0 - color[3]
+                    # already a percentage, see getColorFromStyledItem()
+                    obj.ViewObject.Transparency = int(color[3])
     else:
         print("No valid color dict to apply")
 

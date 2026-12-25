@@ -894,7 +894,8 @@ def insert(srcfile, docname, skip=[], only=[], root=None, preferences=None):
                     if hasattr(obj.ViewObject, "ShapeColor"):
                         obj.ViewObject.ShapeColor = tuple(colors[pid][0:3])
                     if hasattr(obj.ViewObject, "Transparency"):
-                        obj.ViewObject.Transparency = 1.0 - colors[pid][3]
+                        # already a percentage, see importIFCHelper.getColorFromStyledItem()
+                        obj.ViewObject.Transparency = int(colors[pid][3])
 
             # if preferences['DEBUG'] is on, recompute after each shape
             if preferences["DEBUG"]:
@@ -1231,14 +1232,25 @@ def insert(srcfile, docname, skip=[], only=[], root=None, preferences=None):
         # thus the "DiffuseColor" will only be set if the color is not None
         mat_color = None
         if material.id() in colors and colors[material.id()] is not None:
-            mat_color = str(colors[material.id()])
+            mat_color = colors[material.id()]
+            transparencies = {mat_color[3]}
         else:
+            transparencies = set()
             for o, m in mattable.items():
                 if m == material.id():
                     if o in colors and colors[o] is not None:
-                        mat_color = str(colors[o])
+                        mat_color = colors[o]
+                        transparencies.add(mat_color[3])
+                    elif o in prodrepr:
+                        # its colour was not found, so its transparency is not known
+                        transparencies.add(None)
         if mat_color is not None:
-            mdict["DiffuseColor"] = mat_color
+            mdict["DiffuseColor"] = str(tuple(mat_color[:3]))
+            # An object gets the transparency of its material: only set it if it is the one of
+            # all objects of this material.
+            if len(transparencies) == 1 and mat_color[3]:
+                # a percentage, see importIFCHelper.getColorFromStyledItem()
+                mdict["Transparency"] = str(mat_color[3])
         else:
             if preferences["DEBUG"]:
                 print("/n  no color for material: {}, ".format(str(material.id)), end="")
@@ -1257,6 +1269,8 @@ def insert(srcfile, docname, skip=[], only=[], root=None, preferences=None):
                             "DiffuseColor" in added_mat.Material
                             and "DiffuseColor" in mdict
                             and added_mat.Material["DiffuseColor"] == mdict["DiffuseColor"]
+                            and int(added_mat.Material.get("Transparency", 0))
+                            == int(mdict.get("Transparency", 0))
                         )  # color in added mat with the same matname and new mat is the same
                         or (
                             "DiffuseColor" not in added_mat.Material and "DiffuseColor" not in mdict
@@ -1280,6 +1294,9 @@ def insert(srcfile, docname, skip=[], only=[], root=None, preferences=None):
                     if hasattr(objects[o], "Material"):
                         objects[o].Material = matobj
                         if FreeCAD.GuiUp:
+                            if len(transparencies) > 1 and colors.get(o) is not None:
+                                # the color of the material has reset the one of the object
+                                objects[o].ViewObject.Transparency = int(colors[o][3])
                             # the reason behind ...
                             # there are files around in which the material color is different from the shape color
                             # all viewers use the shape color whereas in FreeCAD the shape color will be

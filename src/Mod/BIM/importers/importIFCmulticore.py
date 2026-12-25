@@ -226,6 +226,8 @@ def setColor(obj, ifcproduct):
     colors[obj.Name] = color
     if FreeCAD.GuiUp and color:
         obj.ViewObject.ShapeColor = color[:3]
+        # already a percentage, see importIFCHelper.getColorFromStyledItem()
+        obj.ViewObject.Transparency = color[3]
 
 
 def createLayer(obj, ifcproduct):
@@ -254,7 +256,11 @@ def createMaterial(obj, ifcproduct):
             if material.is_a("IfcMaterial"):
                 if not material.id() in materials:
                     color = importIFCHelper.getColorFromMaterial(material)
-                    materials[material.id()] = Arch.makeMaterial(material.Name, color=color)
+                    materials[material.id()] = Arch.makeMaterial(
+                        material.Name,
+                        color=color[:3] if color else None,
+                        transparency=color[3] if color else None,
+                    )
                 obj.Material = materials[material.id()]
 
 

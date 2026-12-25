@@ -1463,7 +1463,12 @@ def export(exportList, filename, colors=None, preferences=None):
                                 break
             if rgb:
                 psa = ifcbin.createIfcPresentationStyleAssignment(
-                    l, rgb[0], rgb[1], rgb[2], ifc4=(preferences["SCHEMA"] == "IFC4")
+                    l,
+                    rgb[0],
+                    rgb[1],
+                    rgb[2],
+                    getattr(m, "Transparency", 0) / 100.0,
+                    ifc4=(preferences["SCHEMA"] == "IFC4"),
                 )
                 isi = ifcfile.createIfcStyledItem(None, [psa], None)
                 isr = ifcfile.createIfcStyledRepresentation(context, "Style", "Material", [isi])
@@ -2620,6 +2625,10 @@ def getRepresentation(
                     # this is a diffusecolor. For now, use the first color - #TODO: Support per-face colors
                     diffusecolor = color
                     shapecolor = color[0]
+                if len(shapecolor) > 3:
+                    # RGBT, see OfflineRenderingUtils.getColors()
+                    transparency = shapecolor[3]
+                    shapecolor = shapecolor[:3]
         elif FreeCAD.GuiUp and (not subtraction) and hasattr(obj.ViewObject, "ShapeColor"):
             # every object gets a surface style. If the obj has a material, the surfstyle
             # is named after it. Revit will treat surfacestyles as materials (and discard
@@ -2631,7 +2640,10 @@ def getRepresentation(
                 # TODO there is some problem somewhere in ShapeAppearance that needs solving.
                 transparency = 0.0
             if hasattr(obj.ViewObject, "DiffuseColor"):
-                diffusecolor = obj.ViewObject.DiffuseColor
+                # RGBA to RGBT, a fully transparent color is written as opaque as above
+                diffusecolor = [
+                    c[:3] + (1.0 - c[3] if c[3] else 0.0,) for c in obj.ViewObject.DiffuseColor
+                ]
         if shapecolor and (shapetype != "clone"):  # cloned objects are already colored
             key = None
             rgbt = [shapecolor + (transparency,)] * len(shapes)
@@ -2643,10 +2655,8 @@ def getRepresentation(
                 i = 0
                 rgbt = []
                 for sol in obj.Shape.Solids:
-                    if i < len(diffusecolor):
-                        rgbt.append(diffusecolor[i])
-                    else:
-                        rgbt.append(diffusecolor[0])
+                    color = diffusecolor[i] if i < len(diffusecolor) else diffusecolor[0]
+                    rgbt.append(color[:3] + (color[3] if len(color) > 3 else transparency,))
                     i += len(sol.Faces)
             for i, shape in enumerate(colorshapes):
                 # TODO handle multimaterials
