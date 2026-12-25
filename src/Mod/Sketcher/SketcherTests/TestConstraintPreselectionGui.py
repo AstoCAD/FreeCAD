@@ -360,7 +360,8 @@ class SketcherGuiTestCases(unittest.TestCase):
             )
         )
         self.sketch.setLabelDistance(constraint_id, 0.0)
-        self.sketch.setLabelPosition(constraint_id, 12.0)
+        # The text must keep clear of the probed points, also in a small window
+        self.sketch.setLabelPosition(constraint_id, 20.0)
         self.expected_constraint_name = f"Constraint{constraint_id + 1}"
         self.doc.recompute()
         self.pump_gui_events()
