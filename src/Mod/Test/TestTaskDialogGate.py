@@ -59,6 +59,48 @@ class TestTaskDialogGate(unittest.TestCase):
         self.assertFalse(self.is_box_selectable())
 
 
+class Panel:
+    def __init__(self):
+        self.form = QtWidgets.QWidget()
+
+
+class RenamedButtonPanel(Panel):
+    def modifyStandardButtons(self, box):
+        box.button(QtWidgets.QDialogButtonBox.Ok).setText("Create")
+
+
+class TestTaskDialogButtons(unittest.TestCase):
+    """OK and Cancel show an icon instead of their text, so they need a name"""
+
+    def setUp(self):
+        self.doc = FreeCAD.newDocument("TestTaskDialogButtons")
+
+    def tearDown(self):
+        FreeCADGui.Control.closeDialog()
+        FreeCAD.closeDocument(self.doc.Name)
+
+    def names(self, panel):
+        FreeCADGui.Control.showDialog(panel)
+        parent = panel.form.parentWidget()
+        while not parent.findChildren(QtWidgets.QDialogButtonBox):
+            parent = parent.parentWidget()
+        box = parent.findChild(QtWidgets.QDialogButtonBox)
+        buttons = [
+            box.button(button)
+            for button in (QtWidgets.QDialogButtonBox.Ok, QtWidgets.QDialogButtonBox.Cancel)
+        ]
+        return [(b.text(), b.toolTip(), b.accessibleName()) for b in buttons]
+
+    def test_icon_buttons_have_names(self):
+        for text, tool_tip, name in self.names(Panel()):
+            self.assertEqual(text, "")
+            self.assertTrue(tool_tip)
+            self.assertEqual(name, tool_tip)
+
+    def test_renamed_button_keeps_its_text(self):
+        self.assertEqual(self.names(RenamedButtonPanel())[0], ("Create", "", ""))
+
+
 class LabelWatcher:
     def __init__(self, show):
         self.title = "Watcher"

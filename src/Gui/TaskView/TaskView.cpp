@@ -693,12 +693,15 @@ bool TaskView::showDialog(TaskDialog* dlg, App::Document* doc)
     taskInfo->ActiveCtrl->buttonBox->setStandardButtons(dlg->getStandardButtons());
 
     // Replace text with icons for the OK and Cancel buttons
+    std::vector<std::pair<QPushButton*, QString>> iconButtons;
     if (QPushButton* okButton = taskInfo->ActiveCtrl->buttonBox->button(QDialogButtonBox::Ok)) {
         okButton->setIcon(Gui::BitmapFactory().pixmap("edit_OK.svg"));
+        iconButtons.emplace_back(okButton, okButton->text().remove(QLatin1Char('&')));
         okButton->setText(QString::fromLatin1(""));
     }
     if (QPushButton* cancelButton = taskInfo->ActiveCtrl->buttonBox->button(QDialogButtonBox::Cancel)) {
         cancelButton->setIcon(Gui::BitmapFactory().pixmap("edit_Cancel.svg"));
+        iconButtons.emplace_back(cancelButton, cancelButton->text().remove(QLatin1Char('&')));
         cancelButton->setText(QString::fromLatin1(""));
     }
 
@@ -708,6 +711,19 @@ bool TaskView::showDialog(TaskDialog* dlg, App::Document* doc)
 
     // give to task dialog to customize the button box
     dlg->modifyStandardButtons(taskInfo->ActiveCtrl->buttonBox);
+
+    // A button that shows only an icon still tells its name, also to a screen reader
+    for (const auto& [button, name] : iconButtons) {
+        if (!button->text().isEmpty()) {
+            continue;
+        }
+        if (button->toolTip().isEmpty()) {
+            button->setToolTip(name);
+        }
+        if (button->accessibleName().isEmpty()) {
+            button->setAccessibleName(name);
+        }
+    }
 
     if (dlg->buttonPosition() == TaskDialog::North) {
         // Add button box to the top of the main layout
