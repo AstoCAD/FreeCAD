@@ -331,6 +331,9 @@ TEST_F(BaseQuantityLoc, psi_parse_safe_user_str)
 
 TEST_F(BaseQuantityLoc, exact_user_str_keeps_the_value)
 {
+    // The settings of the user may have other decimals
+    const int decimals = Base::UnitsApi::getDecimals();
+    Base::UnitsApi::setDecimals(2);
     const std::array units {
         Base::Unit::Length,
         Base::Unit::Pressure,
@@ -365,6 +368,7 @@ TEST_F(BaseQuantityLoc, exact_user_str_keeps_the_value)
         EXPECT_EQ(Quantity(10.0, Base::Unit::Length).getExactUserString(), "10 mm");
     }
     EXPECT_EQ(Quantity(10.0, Base::Unit::Length).getExactUserString(), "10.00 mm");
+    Base::UnitsApi::setDecimals(decimals);
 }
 
 TEST_F(BaseQuantityLoc, psi_parse_unit_type)
