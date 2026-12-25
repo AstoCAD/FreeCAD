@@ -571,3 +571,45 @@ class TestSketchSplitTrimConstraints(unittest.TestCase):
     def testTrimCounterClockwiseEllipse(self):
         # control
         self._trimEllipse(False)
+
+    def _trimLineAtClosedConic(self, conic, line, click, cutPoint):
+        """Trim the start of the line (geometry 1) up to the closed conic (geometry 0)."""
+        self.sketch.addGeometry(conic)  # 0
+        self.sketch.addGeometry(line)  # 1
+        self.sketch.addConstraint(Sketcher.Constraint("Block", 0))
+        self.doc.recompute()
+
+        self.sketch.trim(1, click)
+
+        self.assertEqual(self._constraintsBetween(0, 1), [("PointOnObject", 1, 1)])
+        self._assertSolveKeepsGeometry()
+        self.assertLess((self.sketch.getPoint(1, 1) - cutPoint).Length, 1e-6)
+        self.doc.recompute()
+        self.assertTrue(self.sketch.isValid())
+
+    def testTrimLineWhereCircleStarts(self):
+        # A circle has no start point to be coincident with, wherever it is cut. The horizontal
+        # line through its center cuts it where its parametrization starts.
+        self._trimLineAtClosedConic(
+            Part.Circle(V(0, 0, 0), V(0, 0, 1), 5),
+            Part.LineSegment(V(0, 0, 0), V(20, 0, 0)),
+            V(2, 0, 0),
+            V(5, 0, 0),
+        )
+
+    def testTrimLineWhereEllipseStarts(self):
+        self._trimLineAtClosedConic(
+            Part.Ellipse(V(0, 0, 0), 12, 8),
+            Part.LineSegment(V(0, 0, 0), V(20, 0, 0)),
+            V(2, 0, 0),
+            V(12, 0, 0),
+        )
+
+    def testTrimLineAwayFromCircleStart(self):
+        # control
+        self._trimLineAtClosedConic(
+            Part.Circle(V(0, 0, 0), V(0, 0, 1), 5),
+            Part.LineSegment(V(0, 0, 0), V(0, 20, 0)),
+            V(0, 2, 0),
+            V(0, 5, 0),
+        )

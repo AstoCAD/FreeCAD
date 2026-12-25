@@ -837,7 +837,11 @@ std::unique_ptr<Constraint> getNewConstraintAtTrimCut(
     newConstr->First = cutGeoId;
     newConstr->FirstPos = cutPosId;
     newConstr->Second = cuttingGeoId;
-    if (isCuttingGeoAlignedToCutGeo) {
+    // getPoint() gives a full circle or ellipse a start and an end point, but only their center
+    // is a point for the constraints: a coincidence with the others would be malformed.
+    const auto* cuttingGeo = obj->getGeometry(cuttingGeoId);
+    const bool isClosedConic = cuttingGeo && cuttingGeo->isDerivedFrom<Part::GeomConic>();
+    if (isCuttingGeoAlignedToCutGeo || isClosedConic) {
         newConstr->Type = Sketcher::PointOnObject;
         newConstr->SecondPos = PointPos::none;
     }
