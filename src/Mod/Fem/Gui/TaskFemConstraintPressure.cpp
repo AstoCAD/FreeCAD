@@ -260,7 +260,7 @@ const std::string TaskFemConstraintPressure::getReferences() const
 
 std::string TaskFemConstraintPressure::getPressure() const
 {
-    return ui->if_pressure->value().getSafeUserString();
+    return ui->if_pressure->value().getExactUserString();
 }
 
 bool TaskFemConstraintPressure::getReverse() const

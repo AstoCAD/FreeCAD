@@ -87,6 +87,34 @@ class TestQuantityExpressionCommitGui(unittest.TestCase):
         QtCore.QObject.connect(self.spin, QtCore.SIGNAL("valueChanged(double)"),
                                self.values.append)
 
+    def test_ok_keeps_the_digits_that_are_not_displayed(self):
+        """OK in the panel of a primitive stores the values, not their rounded display."""
+        Gui.activateWorkbench("PartDesignWorkbench")
+        body = self.doc.addObject("PartDesign::Body", "PrimitiveBody")
+        self.gui_doc.activeView().setActiveObject("pdbody", body)
+        cylinder = body.newObject("PartDesign::AdditiveCylinder", "Cylinder")
+        cylinder.Radius = 1.587512
+        cylinder.Height = 10
+        self.doc.recompute()
+        self.assertTrue(self.gui_doc.setEdit(cylinder.Name))
+        Gui.updateGui()
+        height = next(
+            widget
+            for widget in Gui.getMainWindow().findChildren(
+                QtWidgets.QAbstractSpinBox, "cylinderHeight"
+            )
+            if not widget.isHidden()
+        )
+        line = height.findChild(QtWidgets.QLineEdit)
+        line.selectAll()
+        QtTest.QTest.keyClicks(line, "7.123456 mm")
+        # Return takes the value and then presses OK
+        QtTest.QTest.keyClick(height, QtCore.Qt.Key_Return)
+        Gui.updateGui()
+        self.assertIsNone(Gui.Control.activeTaskDialog())
+        self.assertAlmostEqual(cylinder.Radius.Value, 1.587512, places=9)
+        self.assertAlmostEqual(cylinder.Height.Value, 7.123456, places=9)
+
     def _open_fx(self, editor, expression):
         icons = [widget for widget in editor.findChildren(QtWidgets.QLabel)
                  if widget.inherits("ExpressionLabel")]

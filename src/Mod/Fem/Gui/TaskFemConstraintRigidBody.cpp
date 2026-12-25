@@ -620,18 +620,18 @@ Base::Rotation TaskFemConstraintRigidBody::getRotation() const
 
 std::vector<std::string> TaskFemConstraintRigidBody::getForce() const
 {
-    std::string x = ui->qsb_force_x->value().getSafeUserString();
-    std::string y = ui->qsb_force_y->value().getSafeUserString();
-    std::string z = ui->qsb_force_z->value().getSafeUserString();
+    std::string x = ui->qsb_force_x->value().getExactUserString();
+    std::string y = ui->qsb_force_y->value().getExactUserString();
+    std::string z = ui->qsb_force_z->value().getExactUserString();
 
     return {x, y, z};
 }
 
 std::vector<std::string> TaskFemConstraintRigidBody::getMoment() const
 {
-    std::string x = ui->qsb_moment_x->value().getSafeUserString();
-    std::string y = ui->qsb_moment_y->value().getSafeUserString();
-    std::string z = ui->qsb_moment_z->value().getSafeUserString();
+    std::string x = ui->qsb_moment_x->value().getExactUserString();
+    std::string y = ui->qsb_moment_y->value().getExactUserString();
+    std::string z = ui->qsb_moment_z->value().getExactUserString();
 
     return std::vector<std::string>({x, y, z});
 }

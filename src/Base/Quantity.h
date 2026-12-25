@@ -162,6 +162,8 @@ public:
     std::string getUserString(double& factor, std::string& unitString) const;
     std::string getUserString(UnitsSchema* schema, double& factor, std::string& unitString) const;
     std::string getSafeUserString() const;
+    /// the user string if it holds the exact value, else all digits in the internal unit
+    std::string getExactUserString() const;
 
     static Quantity parse(const std::string& string);
     /** Parse quantity text using the supplied numeric-locale context. */

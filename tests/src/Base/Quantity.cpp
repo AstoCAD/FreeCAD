@@ -1,9 +1,12 @@
 #include <gtest/gtest.h>
+#include <array>
+#include <cmath>
 #include <Base/Exception.h>
 #include <Base/NumericFormatting.h>
 #include <Base/Quantity.h>
 #include "Base/UnitsApi.h"
 #include <QLocale>
+#include <src/LocaleTestHelpers.h>
 
 using Base::ParserError;
 using Base::Quantity;
@@ -324,6 +327,44 @@ TEST_F(BaseQuantityLoc, psi_parse_safe_user_str)
     format.setPrecision(2);
     qParsed.setFormat(format);
     EXPECT_EQ(qParsed.getSafeUserString(), "6894.76 Pa");
+}
+
+TEST_F(BaseQuantityLoc, exact_user_str_keeps_the_value)
+{
+    const std::array units {
+        Base::Unit::Length,
+        Base::Unit::Pressure,
+        Base::Unit::Angle,
+        Base::Unit::Temperature,
+        Base::Unit::ThermalTransferCoefficient,
+        Base::Unit::One,
+    };
+    for (const auto* language : {"C", "de_DE", "ar_EG"}) {
+        const tests::ScopedLocaleEnvironment localeState {{.formattingLocale = language}};
+        for (const auto* schema : {"Internal", "Imperial", "ImperialBuilding", "ImperialCivil"}) {
+            Base::UnitsApi::setSchema(schema);
+            for (const double value : {10.0, 0.0145, 10.12345, -1.0 / 3.0, 1.5e-7, 1234.5, 0.0}) {
+                for (const auto& unit : units) {
+                    const auto text = Quantity(value, unit).getExactUserString();
+                    const auto parsed = Quantity::parse(text);
+                    EXPECT_NEAR(parsed.getValue(), value, 1e-12 * std::abs(value)) << text;
+                    EXPECT_EQ(parsed.getUnit(), value == 0.0 ? parsed.getUnit() : unit) << text;
+                }
+            }
+        }
+    }
+    Base::UnitsApi::setSchema("Internal");
+    {
+        const tests::ScopedLocaleEnvironment localeState {{.formattingLocale = "de_DE"}};
+        EXPECT_EQ(Quantity(10.0, Base::Unit::Length).getExactUserString(), "10,00 mm");
+    }
+    {
+        // the reader of the properties does not know these digits
+        const tests::ScopedLocaleEnvironment localeState {{.formattingLocale = "ar_EG"}};
+        EXPECT_NE(Quantity(10.0, Base::Unit::Length).getUserString(), "10.00 mm");
+        EXPECT_EQ(Quantity(10.0, Base::Unit::Length).getExactUserString(), "10 mm");
+    }
+    EXPECT_EQ(Quantity(10.0, Base::Unit::Length).getExactUserString(), "10.00 mm");
 }
 
 TEST_F(BaseQuantityLoc, psi_parse_unit_type)

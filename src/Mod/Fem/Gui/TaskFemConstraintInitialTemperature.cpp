@@ -71,7 +71,7 @@ TaskFemConstraintInitialTemperature::~TaskFemConstraintInitialTemperature() = de
 
 std::string TaskFemConstraintInitialTemperature::get_temperature() const
 {
-    return ui->if_temperature->value().getSafeUserString();
+    return ui->if_temperature->value().getExactUserString();
 }
 
 void TaskFemConstraintInitialTemperature::changeEvent(QEvent*)

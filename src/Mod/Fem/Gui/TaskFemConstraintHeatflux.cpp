@@ -444,25 +444,25 @@ std::string TaskFemConstraintHeatflux::getAmbientTemp() const
 {
     std::string type = this->getConstraintType();
     if (type == "Convection") {
-        return ui->qsb_ambienttemp_conv->value().getSafeUserString();
+        return ui->qsb_ambienttemp_conv->value().getExactUserString();
     }
     else if (type == "Convection") {
-        return ui->qsb_ambienttemp_rad->value().getSafeUserString();
+        return ui->qsb_ambienttemp_rad->value().getExactUserString();
     }
     else {
         auto obj = ConstraintView->getObject<Fem::ConstraintHeatflux>();
-        return obj->AmbientTemp.getQuantityValue().getSafeUserString();
+        return obj->AmbientTemp.getQuantityValue().getExactUserString();
     }
 }
 
 std::string TaskFemConstraintHeatflux::getFilmCoef() const
 {
-    return ui->qsb_film_coef->value().getSafeUserString();
+    return ui->qsb_film_coef->value().getExactUserString();
 }
 
 std::string TaskFemConstraintHeatflux::getDFlux() const
 {
-    return ui->qsb_heat_flux->value().getSafeUserString();
+    return ui->qsb_heat_flux->value().getExactUserString();
 }
 
 double TaskFemConstraintHeatflux::getEmissivity() const

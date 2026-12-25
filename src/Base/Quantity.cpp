@@ -340,6 +340,29 @@ std::string Quantity::getSafeUserString() const
     return Tools::escapeQuotesFromString(userStr);
 }
 
+std::string Quantity::getExactUserString() const
+{
+    // The user string has the decimals of the preferences only. A command that stores it
+    // would change the value, e.g. 0.0145 mm into 0.01 mm.
+    constexpr double relativeTolerance = 1e-12;
+    const auto userStr = getUserString();
+    try {
+        // the reader of the properties, which does not know the digits of every locale
+        const double shown = parse(userStr).getValue();
+        if (std::abs(shown - myValue) <= relativeTolerance * std::abs(myValue)) {
+            return Tools::escapeQuotesFromString(userStr);
+        }
+    }
+    catch (const Base::Exception&) {
+        // not readable: write the internal value
+    }
+
+    const auto unitStr = getUnit().getString();
+    return Tools::escapeQuotesFromString(
+        std::format("{}{}{}", myValue, unitStr.empty() ? "" : " ", unitStr)
+    );
+}
+
 /// true if unit equals to 1, therefore quantity has no dimension
 bool Quantity::isDimensionless() const
 {

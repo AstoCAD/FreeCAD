@@ -519,12 +519,12 @@ const std::string TaskFemConstraintContact::getReferences() const
 
 const std::string TaskFemConstraintContact::getSlope() const
 {
-    return ui->spbSlope->value().getSafeUserString();
+    return ui->spbSlope->value().getExactUserString();
 }
 
 const std::string TaskFemConstraintContact::getAdjust() const
 {
-    return ui->spbAdjust->value().getSafeUserString();
+    return ui->spbAdjust->value().getExactUserString();
 }
 
 bool TaskFemConstraintContact::getFriction() const
@@ -539,7 +539,7 @@ double TaskFemConstraintContact::getFrictionCoeff() const
 
 const std::string TaskFemConstraintContact::getStickSlope() const
 {
-    return ui->spbStickSlope->value().getSafeUserString();
+    return ui->spbStickSlope->value().getExactUserString();
 }
 
 const std::vector<bool> TaskFemConstraintContact::getRevMaster() const

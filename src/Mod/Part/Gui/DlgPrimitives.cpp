@@ -120,7 +120,7 @@ const char* gce_ErrorStatusText(gce_ErrorType et)
 
 static QString safeQuantityQString(Gui::QuantitySpinBox* qs)
 {
-    return QString::fromStdString(qs->value().getSafeUserString());
+    return QString::fromStdString(qs->value().getExactUserString());
 }
 
 void Picker::createPrimitive(QWidget* widget, const QString& descr, Gui::Document* doc)

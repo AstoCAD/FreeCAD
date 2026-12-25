@@ -261,12 +261,12 @@ const std::string TaskFemConstraintSpring::getReferences() const
 
 std::string TaskFemConstraintSpring::getNormalStiffness() const
 {
-    return ui->qsb_norm->value().getSafeUserString();
+    return ui->qsb_norm->value().getExactUserString();
 }
 
 std::string TaskFemConstraintSpring::getTangentialStiffness() const
 {
-    return ui->qsb_tan->value().getSafeUserString();
+    return ui->qsb_tan->value().getExactUserString();
 }
 
 std::string TaskFemConstraintSpring::getElmerStiffness() const
