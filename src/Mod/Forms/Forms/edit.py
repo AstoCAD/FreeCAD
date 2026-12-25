@@ -702,7 +702,11 @@ class FormEditSession(FormEditToolsMixin):
         form_type = str(self.obj.FormType)
         # Measure radii from *points* (the drag baseline), not from the live
         # ControlPoints that earlier drag events have already overwritten.
-        base_radial = [(point.x * point.x + point.y * point.y) ** 0.5 for point in points]
+        # Like _dimension_value(), leave out the local controls that follow the base cage.
+        base_radial = [
+            (point.x * point.x + point.y * point.y) ** 0.5
+            for point in points[: len(self.obj.ControlPoints)]
+        ]
         if form_type == "Forms::Torus" and property_name in (
             "MajorRadius",
             "MinorRadius",
@@ -755,7 +759,8 @@ class FormEditSession(FormEditToolsMixin):
         return result
 
     def _scale_dimension(self, property_name, requested):
-        points = self._scaled_dimension_points(self.obj.ControlPoints, property_name, requested)
+        points = self._all_control_points()
+        points = self._scaled_dimension_points(points, property_name, requested)
         self._clear_editor_selection()
         self._set_control_points(points, recompute=True)
         self._configure_symmetry(apply=False)
@@ -1241,7 +1246,7 @@ class FormEditSession(FormEditToolsMixin):
         self.dimension_transaction_open = self._begin_action(
             App.Qt.translate("Forms_Edit", "Resize form")
         )
-        self.dimension_base_points = [App.Vector(point) for point in self.obj.ControlPoints]
+        self.dimension_base_points = self._all_control_points()
         self.dimension_base_value = self._gizmo_dimension_value(name)
 
     def _dimension_drag_value(self, name, dragger):

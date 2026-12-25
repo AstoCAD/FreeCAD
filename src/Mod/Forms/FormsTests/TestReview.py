@@ -2030,6 +2030,52 @@ class ReviewTest(unittest.TestCase):
         self.assertMirrored(obj)
         session.accept()
 
+    @unittest.skipUnless(App.GuiUp, "Edit sessions require FreeCADGui")
+    def test_gui_resizing_a_form_scales_its_local_controls(self):
+        import FreeCADGui as Gui
+        from Forms.edit import active_form_session
+
+        for create, name, axes in (
+            (Forms.create_box, "Length", (0,)),
+            (Forms.create_cylinder, "Radius", (0, 1)),
+            (Forms.create_torus, "MajorRadius", None),
+            (Forms.create_tube, "OuterRadius", None),
+        ):
+            for drag in (False, True):
+                with self.subTest(name=name, drag=drag):
+                    obj = create(self.doc)
+                    self.doc.recompute()
+                    Forms.subdivide_faces(obj, [0])
+                    self.doc.recompute()
+                    count = len(obj.LocalControlPoints)
+                    self.assertGreater(count, 0)
+                    before = self._controls(obj)
+                    faces = len(obj.Shape.Faces)
+                    Gui.getDocument(self.doc.Name).setEdit(obj, 0)
+                    session = active_form_session(obj)
+                    old = session._dimension_value(name)
+                    if drag:
+                        dragger = session.dimension_gizmos[name][1]
+                        session._dimension_drag_started(name, dragger)
+                        length = 1.5 * old / (1.0 if name == "Radius" else 2.0)
+                        dragger.translation.setValue(0, length, 0)
+                        session._dimension_drag_moved(name, dragger)
+                        session._dimension_drag_finished(name, dragger)
+                    else:
+                        session._scale_dimension(name, 1.5 * old)
+                    self.assertEqual(len(obj.LocalControlPoints), count)
+                    self.assertEqual(len(obj.Shape.Faces), faces)
+                    self.assertAlmostEqual(session._dimension_value(name), 1.5 * old, places=3)
+                    if axes:
+                        after = self._controls(obj)
+                        for axis in axes:
+                            # the same factor for all controls
+                            for a, b in zip(after, before):
+                                moved = (a[axis] - after[0][axis]) / 1.5
+                                self.assertAlmostEqual(moved, b[axis] - before[0][axis], places=5)
+                    session.accept()
+                    self.doc.removeObject(obj.Name)
+
     @unittest.skipUnless(App.GuiUp, "Dragging requires FreeCADGui")
     def test_gui_moving_a_whole_symmetric_form_keeps_its_shape(self):
         import FreeCADGui as Gui
