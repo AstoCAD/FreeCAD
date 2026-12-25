@@ -406,7 +406,8 @@ class TestAdditiveForm(unittest.TestCase):
         self.assertIs(result, self.body.Tip)
         self.assertIs(result.BaseFeature, self.source)
         self.assertEqual(result.CageMode, "Editable")
-        self.assertEqual(result.FormPlacement, App.Placement())
+        # The dimensions of the Form stay along its own axes
+        self.assertTrue(result.FormPlacement.isSame(relative, 1.0e-9))
         self.assertEqual(len(result.ControlPoints), len(expected))
         for actual, target in zip(result.ControlPoints, expected):
             self.assertLess(actual.sub(target).Length, 1.0e-9)
