@@ -52,3 +52,36 @@ class AttachmentEditorGuiTestCases(unittest.TestCase):
         self.assertEqual(self.feature.MapMode, "FlatFace")
         self.Doc.recompute()
         self.assertAlmostEqual(self.feature.Placement.Base.z, 30.0)
+
+    def testNumberWithoutUnitIsInTheUnitOfTheField(self):
+        """With inches as the unit, 1 is one inch and not 1 mm."""
+        self.feature.addExtension("Part::AttachExtensionPython")
+        schema = FreeCAD.Units.getSchema()
+        self.addCleanup(FreeCAD.Units.setSchema, schema)
+        FreeCAD.Units.setSchema(FreeCAD.Units.listSchemas().index("ImperialDecimal"))
+        panel = self.openEditor()
+        panel.form.attachmentOffsetX.lineEdit().setText("1")
+        QtWidgets.QApplication.processEvents()
+        self.assertAlmostEqual(panel.attacher.AttachmentOffset.Base.x, 25.4)
+        panel.reject()
+
+    def testChangedAngleKeepsTheOthers(self):
+        """The two other angles are not set to the digits that are displayed."""
+        self.feature.addExtension("Part::AttachExtensionPython")
+        support = self.Doc.addObject("Part::Box", "Support")
+        self.feature.AttachmentSupport = [(support, "Face6")]
+        self.feature.MapMode = "FlatFace"
+        angles = (12.345678, 23.456789, 34.567891)
+        self.feature.AttachmentOffset = FreeCAD.Placement(
+            FreeCAD.Vector(), FreeCAD.Rotation(*angles)
+        )
+        self.Doc.recompute()
+        panel = self.openEditor()
+        panel.form.attachmentOffsetRoll.lineEdit().setText("45.678912 deg")
+        panel.form.attachmentOffsetX.setProperty("rawValue", 9.876543)
+        QtWidgets.QApplication.processEvents()
+        panel.accept()
+        self.assertAlmostEqual(self.feature.AttachmentOffset.Base.x, 9.876543, places=9)
+        result = self.feature.AttachmentOffset.Rotation.toEuler()
+        for value, expected in zip(result, angles[:2] + (45.678912,)):
+            self.assertAlmostEqual(value, expected, places=5)

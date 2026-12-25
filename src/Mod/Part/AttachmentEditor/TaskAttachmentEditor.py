@@ -29,7 +29,6 @@ import Part
 
 mm = App.Units.MilliMetre
 deg = App.Units.Degree
-Q = App.Units.Quantity
 
 from AttachmentEditor.FrozenClass import FrozenClass
 
@@ -190,6 +189,7 @@ class AttachmentEditorTaskPanel(FrozenClass):
         self.refLines = []  # reference lineEdit widgets, packed into a list for convenience
         self.refButtons = []  # buttons next to reference lineEdits
         self.attachmentOffsetEdits = []  # all edit boxes related to attachmentOffset
+        self.offsetAngles = [0.0, 0.0, 0.0]  # exact yaw, pitch and roll, the edit boxes round them
         self.i_active_ref = (
             -1
         )  # index of reference being selected (-1 means no reaction to selecting)
@@ -489,22 +489,20 @@ class AttachmentEditorTaskPanel(FrozenClass):
     def attachmentOffsetChanged(self, index, value):
         if self.block:
             return
+        # value is exact and in mm or degrees; the text can be rounded, or a number in inches
         plm = self.attacher.AttachmentOffset
         pos = plm.Base
         if index == 0:
-            pos.x = Q(self.form.attachmentOffsetX.text()).Value
+            pos.x = value
         if index == 1:
-            pos.y = Q(self.form.attachmentOffsetY.text()).Value
+            pos.y = value
         if index == 2:
-            pos.z = Q(self.form.attachmentOffsetZ.text()).Value
+            pos.z = value
         if index >= 0 and index <= 2:
             plm.Base = pos
         if index >= 3 and index <= 5:
-            yaw = Q(self.form.attachmentOffsetYaw.text()).Value
-            pitch = Q(self.form.attachmentOffsetPitch.text()).Value
-            roll = Q(self.form.attachmentOffsetRoll.text()).Value
-            rot = App.Rotation(yaw, pitch, roll)
-            plm.Rotation = rot
+            self.offsetAngles[index - 3] = value
+            plm.Rotation = App.Rotation(*self.offsetAngles)
 
         self.attacher.AttachmentOffset = plm
 
@@ -573,6 +571,7 @@ class AttachmentEditorTaskPanel(FrozenClass):
             self.attacher.readParametersFromFeature(self.obj)
 
         plm = self.attacher.AttachmentOffset
+        self.offsetAngles = list(plm.Rotation.toEuler())
         try:
             old_selfblock = self.block
             self.block = True
