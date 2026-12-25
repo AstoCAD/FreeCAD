@@ -187,6 +187,7 @@ class MirrorMeshFeature:
         selection=FreeCADGui.Selection.getSelectionEx()
         doc = FreeCAD.ActiveDocument
         doc.openTransaction(QtCore.QT_TRANSLATE_NOOP('Command', 'Mirror Mesh Feature'))
+        changed = False
         try:
             for selobj in selection:
                 newobj=selobj.Document.addObject("Mesh::Feature",'mirror')
@@ -203,11 +204,16 @@ class MirrorMeshFeature:
                     newmesh=OpenSCADUtils.mirrormesh(msh, vec)
                     newobj.Mesh=newmesh
                     selobj.Object.ViewObject.hide()
+                    changed = True
                 else:
                     selobj.Document.removeObject(newobj.Name)
         except Exception:
             doc.abortTransaction()
             raise
+        if not changed:
+            # The dialog was cancelled: do not leave an empty undo step
+            doc.abortTransaction()
+            return
         doc.commitTransaction()
 
         FreeCAD.ActiveDocument.recompute()
@@ -224,6 +230,7 @@ class ScaleMeshFeature:
         selection=FreeCADGui.Selection.getSelectionEx()
         doc = FreeCAD.ActiveDocument
         doc.openTransaction(QtCore.QT_TRANSLATE_NOOP('Command', 'Scale Mesh Feature'))
+        changed = False
         try:
             for selobj in selection:
                 newobj=selobj.Document.addObject("Mesh::Feature",'scale')
@@ -240,11 +247,16 @@ class ScaleMeshFeature:
                     newmesh=OpenSCADUtils.scalemesh(msh, vec)
                     newobj.Mesh=newmesh
                     selobj.Object.ViewObject.hide()
+                    changed = True
                 else:
                     selobj.Document.removeObject(newobj.Name)
         except Exception:
             doc.abortTransaction()
             raise
+        if not changed:
+            # The dialog was cancelled: do not leave an empty undo step
+            doc.abortTransaction()
+            return
         doc.commitTransaction()
         FreeCAD.ActiveDocument.recompute()
     def GetResources(self):
@@ -261,6 +273,7 @@ class ResizeMeshFeature:
         selection=FreeCADGui.Selection.getSelectionEx()
         doc = FreeCAD.ActiveDocument
         doc.openTransaction(QtCore.QT_TRANSLATE_NOOP('Command', 'Resize Mesh Feature'))
+        changed = False
         try:
             for selobj in selection:
                 newobj=selobj.Document.addObject("Mesh::Feature",'resize')
@@ -277,11 +290,16 @@ class ResizeMeshFeature:
                     newmesh=OpenSCADUtils.resizemesh(msh, vec)
                     newobj.Mesh=newmesh
                     selobj.Object.ViewObject.hide()
+                    changed = True
                 else:
                     selobj.Document.removeObject(newobj.Name)
         except Exception:
             doc.abortTransaction()
             raise
+        if not changed:
+            # The dialog was cancelled: do not leave an empty undo step
+            doc.abortTransaction()
+            return
         doc.commitTransaction()
         FreeCAD.ActiveDocument.recompute()
     def GetResources(self):

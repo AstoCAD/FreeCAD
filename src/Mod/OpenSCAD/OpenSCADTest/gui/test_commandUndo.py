@@ -2,11 +2,13 @@
 """Undo of the OpenSCAD commands that change the document."""
 
 import unittest
+from unittest import mock
 
 import FreeCAD as App
 import FreeCADGui as Gui
+import Mesh
 import Part
-import OpenSCADCommands  # noqa: F401  registers the OpenSCAD commands
+import OpenSCADCommands  # registers the OpenSCAD commands
 
 
 class TestCommandUndo(unittest.TestCase):
@@ -83,3 +85,40 @@ class TestCommandUndo(unittest.TestCase):
         self.before = self._state()
         after = self._run_undo_redo("OpenSCAD_Edgestofaces", "Square")
         self.assertIn("facefromedges_0", after)
+
+    def _run_mesh_command(self, command, accepted):
+        # Added without a transaction, like the objects of setUp.
+        mesh = self.doc.addObject("Mesh::Feature", "Mesh")
+        mesh.Mesh = Mesh.createBox(1, 2, 3)
+        self.before = self._state()
+        # The mesh functions need the OpenSCAD program, which may be missing.
+        function = command[len("OpenSCAD_"):-len("Feature")].lower()
+        with (
+            mock.patch.object(OpenSCADCommands.QtGui, "QInputDialog") as dialog,
+            mock.patch.object(OpenSCADCommands.OpenSCADUtils, function, lambda msh, vec: msh),
+        ):
+            dialog.getItem.return_value = ("[1;1;1]", accepted)
+            Gui.Selection.clearSelection()
+            Gui.Selection.addSelection(mesh)
+            Gui.runCommand(command)
+            dialog.getItem.assert_called_once()
+
+    def test_mesh_commands(self):
+        for name in ("Mirror", "Scale", "Resize"):
+            with self.subTest(name):
+                self._run_mesh_command(f"OpenSCAD_{name}MeshFeature", True)
+                self.assertIn(name.lower(), self._state())
+                self.assertEqual(self.doc.UndoNames, [f"{name} Mesh Feature"])
+                self.doc.undo()
+                self.assertEqual(self._state(), self.before)
+                self.doc.clearUndos()
+                self.doc.removeObject("Mesh")
+
+    def test_cancelled_mesh_commands_leave_no_undo_step(self):
+        for name in ("Mirror", "Scale", "Resize"):
+            with self.subTest(name):
+                self._run_mesh_command(f"OpenSCAD_{name}MeshFeature", False)
+                self.assertEqual(self._state(), self.before)
+                self.assertEqual(self.doc.UndoNames, [])
+                self.assertFalse(self.doc.HasPendingTransaction)
+                self.doc.removeObject("Mesh")
