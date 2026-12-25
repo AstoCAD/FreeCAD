@@ -23,11 +23,15 @@
  ***************************************************************************/
 
 
+#include <set>
+#include <utility>
+
 #include <QApplication>
 #include <QInputDialog>
 #include <QMessageBox>
 #include <TopExp_Explorer.hxx>
 
+#include <App/AutoTransaction.h>
 #include <App/Datums.h>
 #include <App/Document.h>
 #include <App/DocumentObserver.h>
@@ -830,21 +834,26 @@ void CmdPartDesignDuplicateSelection::activated(int iMsg)
     std::vector<App::DocumentObject*> beforeFeatures = getDocument()->getObjects();
 
     openCommand(QT_TRANSLATE_NOOP("Command", "Duplicate a Part Design object"));
-    doCommand(Doc, "FreeCADGui.runCommand('Std_DuplicateSelection')");
+    {
+        // Std_DuplicateSelection opens and commits a transaction of its own. Without the lock that
+        // ends this one: the changes of the Body below are not recorded and undo loses its Tip.
+        App::TransactionLocker lock(getDocument());
+        doCommand(Doc, "FreeCADGui.runCommand('Std_DuplicateSelection')");
+    }
 
     if (pcActiveBody) {
         // Find the features that were added
-        std::vector<App::DocumentObject*> afterFeatures = getDocument()->getObjects();
-        std::vector<App::DocumentObject*> newFeatures;
-        std::sort(beforeFeatures.begin(), beforeFeatures.end());
-        std::sort(afterFeatures.begin(), afterFeatures.end());
-        std::set_difference(
-            afterFeatures.begin(),
-            afterFeatures.end(),
-            beforeFeatures.begin(),
-            beforeFeatures.end(),
-            std::back_inserter(newFeatures)
-        );
+        const std::set<App::DocumentObject*> before(beforeFeatures.begin(), beforeFeatures.end());
+        std::vector<App::DocumentObject*> newFeatures = getDocument()->getObjects();
+        std::erase_if(newFeatures, [&before](auto obj) { return before.contains(obj); });
+
+        // A feature goes into the body after the ones it depends on
+        const std::set<App::DocumentObject*> added(newFeatures.begin(), newFeatures.end());
+        auto sorted = App::Document::getDependencyList(newFeatures, App::Document::DepSort);
+        std::erase_if(sorted, [&added](auto obj) { return !added.contains(obj); });
+        if (sorted.size() == newFeatures.size()) {
+            newFeatures = std::move(sorted);
+        }
 
         for (auto feature : newFeatures) {
             if (PartDesign::Body::isAllowed(feature)) {
@@ -859,7 +868,11 @@ void CmdPartDesignDuplicateSelection::activated(int iMsg)
 
         // Adjust visibility of features
         if (!newFeatures.empty()) {
-            FCMD_OBJ_SHOW(newFeatures.back());
+            auto shown = newFeatures.back();
+            if (auto tip = pcActiveBody->Tip.getValue(); added.contains(tip)) {
+                shown = tip;
+            }
+            FCMD_OBJ_SHOW(shown);
         }
     }
 

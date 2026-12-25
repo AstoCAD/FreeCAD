@@ -255,3 +255,52 @@ class TestPartDesignDuplicateCancellationGui(unittest.TestCase):
             self.assertIsNone(self.doc.getObject(duplicate_name))
         with self.subTest(oracle="one_undo_restores_original_model"):
             self.assertEqual(self._model(), before)
+
+    def test_undo_restores_the_tip_of_the_active_body(self):
+        profile = self.target_body.newObject("Sketcher::SketchObject", "TargetProfile")
+        profile.addGeometry(self.profile.Geometry, False)
+        own = self.target_body.newObject("PartDesign::Pad", "TargetPad")
+        own.Profile = profile
+        own.Length = 3
+        self.doc.recompute()
+        self.assertEqual(self.target_body.Tip, own)
+        self.doc.clearUndos()
+        self._select_source()
+        before = self._model()
+        self._run("PartDesign_DuplicateSelection", "accept")
+        self.doc.recompute()
+        self.assertNotEqual(self.target_body.Tip, own)
+        self.assertEqual(self.doc.UndoCount, 1)
+        self.doc.undo()
+        self.doc.recompute()
+        self.assertEqual(self._model(), before)
+        self.assertEqual(self.target_body.Tip, own)
+        self.assertAlmostEqual(self.target_body.Shape.Volume, 600)
+        self.doc.redo()
+        self.doc.recompute()
+        self.assertIn(self.target_body.Tip, self.target_body.Group)
+        self.assertNotEqual(self.target_body.Tip, own)
+        self.assertAlmostEqual(self.target_body.Shape.Volume, 1400)
+
+    def test_features_go_into_the_body_after_the_ones_they_depend_on(self):
+        chamfer = self.source_body.newObject("PartDesign::Chamfer", "Chamfer")
+        chamfer.Base = (self.source, ["Edge1"])
+        chamfer.Size = 1
+        self.doc.recompute()
+        self.assertTrue(chamfer.isValid())
+        for _ in range(3):
+            body = self.doc.addObject("PartDesign::Body", "Body")
+            self.gui_doc.activeView().setActiveObject("pdbody", body)
+            Gui.Selection.clearSelection()
+            Gui.Selection.addSelection(chamfer)
+            self._run("PartDesign_DuplicateSelection", "accept")
+            self.doc.recompute()
+            pad = next(obj for obj in body.Group if obj.isDerivedFrom("PartDesign::Pad"))
+            copy = next(obj for obj in body.Group if obj.isDerivedFrom("PartDesign::Chamfer"))
+            self.assertEqual(body.Group, [pad.Profile[0], pad, copy])
+            self.assertIsNone(pad.BaseFeature)
+            self.assertEqual(copy.BaseFeature, pad)
+            self.assertEqual(body.Tip, copy)
+            self.assertTrue(copy.ViewObject.Visibility)
+            self.assertTrue(copy.isValid())
+            self.assertAlmostEqual(body.Shape.Volume, chamfer.Shape.Volume)
