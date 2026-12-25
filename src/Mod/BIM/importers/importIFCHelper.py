@@ -824,13 +824,31 @@ def getVector(entity, scaling=1000):
     return v
 
 
+def getAngleScale(ifcfile):
+    """returns the factor to convert the plane angles of a file to radians"""
+
+    for assignment in ifcfile.by_type("IfcUnitAssignment"):
+        for unit in assignment.Units:
+            if getattr(unit, "UnitType", None) == "PLANEANGLEUNIT":
+                if unit.is_a("IfcConversionBasedUnit"):
+                    return unit.ConversionFactor.ValueComponent.wrappedValue
+                return 1.0
+    return math.radians(1.0)
+
+
 def get2DShape(representation, scaling=1000, notext=False):
     """Returns a shape from a 2D IfcShapeRepresentation
     if notext is True, no Draft text is created"""
 
     import Part
-    import DraftVecUtils
     import Draft
+
+    def makePolygon(pts):
+        # An ellipse or a closed spline exported by an older version has a single point:
+        # return None, getCurveSet() leaves it out.
+        if all(p.isEqual(pts[0], 1e-7) for p in pts):
+            return None
+        return Part.makePolygon(pts)
 
     def getPolyline(ent):
         pts = []
@@ -839,7 +857,7 @@ def get2DShape(representation, scaling=1000, notext=False):
             c = FreeCAD.Vector(c[0], c[1], c[2] if len(c) > 2 else 0)
             c.multiply(scaling)
             pts.append(c)
-        return Part.makePolygon(pts)
+        return makePolygon(pts)
 
     def getRectangle(ent):
         return Part.makePlane(ent.XDim, ent.YDim)
@@ -855,27 +873,50 @@ def get2DShape(representation, scaling=1000, notext=False):
         pts.append(p2)
         return Part.makePolygon(pts)
 
+    def toVector(values):
+        return FreeCAD.Vector(values[0], values[1], values[2] if len(values) > 2 else 0)
+
+    def getCirclePlacement(position):
+        # the directions are optional, and 2D positions have no axis
+        axis = getattr(position, "Axis", None)
+        zdir = toVector(axis.DirectionRatios) if axis else FreeCAD.Vector(0, 0, 1)
+        if position.RefDirection:
+            xdir = toVector(position.RefDirection.DirectionRatios)
+        else:
+            xdir = FreeCAD.Vector(1, 0, 0)
+            if zdir.cross(xdir).Length < 1e-7:
+                xdir = FreeCAD.Vector(0, 0, 1)
+        return FreeCAD.Placement(
+            toVector(position.Location.Coordinates).multiply(scaling),
+            FreeCAD.Rotation(xdir, FreeCAD.Vector(), zdir, "ZXY"),
+        )
+
     def getCircle(ent):
-        c = ent.Position.Location.Coordinates
-        c = FreeCAD.Vector(c[0], c[1], c[2] if len(c) > 2 else 0)
-        c.multiply(scaling)
-        r = ent.Radius * scaling
-        return Part.makeCircle(r, c)
+        circle = Part.makeCircle(ent.Radius * scaling)
+        circle.Placement = getCirclePlacement(ent.Position)
+        return circle
 
     def getArc(ent):
         base = ent.BasisCurve
-        t1 = ent.Trim1[0].wrappedValue
-        t2 = ent.Trim2[0].wrappedValue
+        placement = getCirclePlacement(base.Position)
+
+        def getAngle(trim):
+            for value in trim:
+                if value.is_a("IfcParameterValue"):
+                    return value.wrappedValue * getAngleScale(ent.file)
+            point = toVector(trim[0].Coordinates).multiply(scaling)
+            point = placement.inverse().multVec(point)
+            return math.atan2(point.y, point.x)
+
+        t1 = getAngle(ent.Trim1)
+        t2 = getAngle(ent.Trim2)
         if not ent.SenseAgreement:
             t1, t2 = t2, t1
-        bc = getCircle(base)
-        if math.isclose(t1, t2, abs_tol=1e-7):
-            return bc
-        e = Part.ArcOfCircle(bc.Curve, math.radians(t1), math.radians(t2)).toShape()
-        d = base.Position.RefDirection.DirectionRatios
-        v = FreeCAD.Vector(d[0], d[1], d[2] if len(d) > 2 else 0)
-        a = -DraftVecUtils.angle(v)
-        e.rotate(bc.Curve.Center, FreeCAD.Vector(0, 0, 1), math.degrees(a))
+        if math.isclose(t1, t2, abs_tol=1e-9):
+            return getCircle(base)
+        circle = Part.Circle(FreeCAD.Vector(), FreeCAD.Vector(0, 0, 1), base.Radius * scaling)
+        e = Part.ArcOfCircle(circle, t1, t2).toShape()
+        e.Placement = placement
         return e
 
     def getTrimmedCurve(ent):
@@ -955,7 +996,7 @@ def get2DShape(representation, scaling=1000, notext=False):
                     # use all points
                     verts = [FreeCAD.Vector(c[0], c[1], c[2] if len(c) > 2 else 0) for c in coords]
                     verts = [v.multiply(scaling) for v in verts]
-                    result.append(Part.makePolygon(verts))
+                    result.append(makePolygon(verts))
                 else:
                     for segm in el.Segments:
                         if segm.is_a("IfcLineIndex"):
@@ -970,7 +1011,7 @@ def get2DShape(representation, scaling=1000, notext=False):
             else:
                 print("importIFCHelper.getCurveSet: unhandled element: ", el)
 
-        return result
+        return [curve for curve in result if curve is not None]
 
     result = []
     if representation.is_a("IfcShapeRepresentation"):

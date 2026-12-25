@@ -55,7 +55,7 @@ from draftutils.messages import _msg, _err
 
 from importers import exportIFCHelper
 from importers import exportIFCStructuralTools
-from importers.importIFCHelper import dd2dms
+from importers.importIFCHelper import dd2dms, getAngleScale
 
 PARAMS = FreeCAD.ParamGet("User parameter:BaseApp/Preferences/Mod/BIM")
 
@@ -1877,33 +1877,60 @@ def buildAddress(obj, ifcfile):
     return addr
 
 
-def createCurve(ifcfile, wire, scaling=1.0):
-    """creates an IfcIndexdPolyCurve from a wire
-    if possible, or defects to createCurveWithArcs"""
+def getEdgePoints(edge):
+    """returns the end points of a straight edge, or points along any other edge"""
+
+    if isinstance(edge.Curve, (Part.Line, Part.LineSegment)):
+        return [v.Point for v in edge.Vertexes]
+    return edge.discretize(Deflection=edge.Length / 10000)
+
+
+def createCurve(ifcfile, wire, scaling=1.0, is2d=False):
+    """creates an IfcIndexdPolyCurve (an IfcPolyline in IFC2X3) from a wire
+    if possible, or defects to createCurveWithArcs
+    if is2d is True, the wire is in the XY plane and the curve gets 2D points"""
 
     if wire.ShapeType != "Wire":
-        return createCurveWithArcs(ifcfile, wire, scaling)
+        return createCurveWithArcs(ifcfile, wire, scaling, is2d)
     for e in wire.Edges:
         if isinstance(e.Curve, Part.Circle):
-            return createCurveWithArcs(ifcfile, wire, scaling)
-    verts = [v.Point for v in wire.OrderedVertexes]
+            return createCurveWithArcs(ifcfile, wire, scaling, is2d)
+    if any(not isinstance(e.Curve, (Part.Line, Part.LineSegment)) for e in wire.Edges):
+        # ellipses, splines...: join the points of all edges, sorting them also orients them
+        verts = []
+        for e in Part.__sortEdges__(wire.Edges):
+            points = getEdgePoints(e)
+            verts.extend(points[1:] if verts else points)
+        if wire.isClosed():
+            verts[-1] = FreeCAD.Vector(verts[0])
+    else:
+        verts = [v.Point for v in wire.OrderedVertexes]
+        if wire.isClosed():
+            # an IfcIndexedPolyCurve is only closed if it ends at its first point
+            verts.append(FreeCAD.Vector(verts[0]))
     if scaling != 1:
         verts = [v.multiply(scaling) for v in verts]
-    if wire.isClosed():
-        # an IfcIndexedPolyCurve is only closed if it ends at its first point
-        verts.append(verts[0])
-    verts = tuple([tuple(v) for v in verts])
-    pts = ifcfile.createIfcCartesianPointList3D(verts)
+    verts = tuple([tuple(v)[:2] if is2d else tuple(v) for v in verts])
+    if ifcfile.schema == "IFC2X3":
+        # this schema has no IfcIndexedPolyCurve
+        return ifcfile.createIfcPolyline([ifcfile.createIfcCartesianPoint(v) for v in verts])
+    if is2d:
+        pts = ifcfile.createIfcCartesianPointList2D(verts)
+    else:
+        pts = ifcfile.createIfcCartesianPointList3D(verts)
     idc = ifcfile.createIfcIndexedPolyCurve(pts, None, None)
     return idc
 
 
-def createCurveWithArcs(ifcfile, wire, scaling=1.0):
-    "creates an IfcCompositeCurve from a shape"
+def createCurveWithArcs(ifcfile, wire, scaling=1.0, is2d=False):
+    """creates an IfcCompositeCurve from a shape
+    if is2d is True, the shape is in the XY plane and the curve gets 2D points"""
 
     segments = []
     pol = None
     last = None
+    # the trims are in the angle unit of the file
+    degree = math.radians(1) / getAngleScale(ifcfile)
     if wire.ShapeType == "Edge":
         edges = [wire]
     else:
@@ -1917,6 +1944,10 @@ def createCurveWithArcs(ifcfile, wire, scaling=1.0):
             xaxis = e.Curve.XAxis
             zaxis = e.Curve.Axis
             follow = True
+            # a 2D circle always turns around +Z
+            flipped = is2d and zaxis.z < 0
+            if flipped:
+                zaxis = zaxis.negative()
             if last:
                 if not DraftVecUtils.equals(last, e.Vertexes[0].Point):
                     follow = False
@@ -1942,36 +1973,50 @@ def createCurveWithArcs(ifcfile, wire, scaling=1.0):
                 # follow = not(follow) # now we always draw segments in the correct order, so follow is always true
                 pass
             # print("  circle from",prev,"to",last,"a1=",p1,"a2=",p2)
-            ovc = ifcbin.createIfcCartesianPoint(tuple(e.Curve.Center))
-            zvc = ifcbin.createIfcDirection(tuple(zaxis))
-            xvc = ifcbin.createIfcDirection(tuple(xaxis))
-            plc = ifcbin.createIfcAxis2Placement3D(ovc, zvc, xvc)
+            if is2d:
+                ovc = ifcbin.createIfcCartesianPoint(tuple(e.Curve.Center)[:2])
+                xvc = ifcbin.createIfcDirection(tuple(xaxis)[:2])
+                plc = ifcbin.createIfcAxis2Placement2D(ovc, xvc)
+            else:
+                ovc = ifcbin.createIfcCartesianPoint(tuple(e.Curve.Center))
+                zvc = ifcbin.createIfcDirection(tuple(zaxis))
+                xvc = ifcbin.createIfcDirection(tuple(xaxis))
+                plc = ifcbin.createIfcAxis2Placement3D(ovc, zvc, xvc)
             cir = ifcfile.createIfcCircle(plc, e.Curve.Radius)
             curve = ifcfile.createIfcTrimmedCurve(
                 cir,
-                [ifcfile.createIfcParameterValue(p1)],
-                [ifcfile.createIfcParameterValue(p2)],
-                follow,
+                [ifcfile.createIfcParameterValue(p1 * degree)],
+                [ifcfile.createIfcParameterValue(p2 * degree)],
+                follow != flipped,
                 "PARAMETER",
             )
         else:
-            verts = [vertex.Point for vertex in e.Vertexes]
-            if last:
-                if not DraftVecUtils.equals(last, verts[0]):
-                    verts.reverse()
-                    last = e.Vertexes[0].Point
-                else:
-                    last = e.Vertexes[-1].Point
-            else:
-                last = e.Vertexes[-1].Point
+            verts = getEdgePoints(e)
+            if last and not DraftVecUtils.equals(last, verts[0]):
+                verts.reverse()
+            last = verts[-1]
             # print("  polyline:",verts)
-            pts = [ifcbin.createIfcCartesianPoint(tuple(v)) for v in verts]
+            pts = [
+                ifcbin.createIfcCartesianPoint(tuple(v)[:2] if is2d else tuple(v)) for v in verts
+            ]
             curve = ifcbin.createIfcPolyline(pts)
         segment = ifcfile.createIfcCompositeCurveSegment("CONTINUOUS", True, curve)
         segments.append(segment)
     if segments:
         pol = ifcfile.createIfcCompositeCurve(segments, False)
     return pol
+
+
+def getCurveLength(curve):
+    """returns the length of the parameter range of a curve made by createCurve in IFC2X3"""
+
+    if curve.is_a("IfcCompositeCurve"):
+        return sum(getCurveLength(segment.ParentCurve) for segment in curve.Segments)
+    if curve.is_a("IfcTrimmedCurve"):
+        start, end = curve.Trim1[0].wrappedValue, curve.Trim2[0].wrappedValue
+        turn = 2 * math.pi / getAngleScale(curve.file)
+        return ((end - start) if curve.SenseAgreement else (start - end)) % turn or turn
+    return float(len(curve.Points) - 1)
 
 
 def getEdgesAngle(edge1, edge2):
@@ -1984,6 +2029,16 @@ def getEdgesAngle(edge1, edge2):
     return angle
 
 
+def isStraight(edge):
+    """returns True if the edge is straight, whatever the type of its curve is: scaling a shape
+    turns its lines into splines"""
+
+    if isinstance(edge.Curve, (Part.Line, Part.LineSegment)):
+        return True
+    length = edge.Vertexes[0].Point.distanceToPoint(edge.Vertexes[-1].Point)
+    return edge.Length - length <= edge.Length * 1e-7
+
+
 def checkRectangle(edges):
     """checkRectangle(edges=[]): This function checks whether the given form is a rectangle
     or not. It will return True when edges form a rectangular shape or return False
@@ -1992,6 +2047,9 @@ def checkRectangle(edges):
     if params.get_param_arch("DisableIfcRectangleProfileDef"):
         return False
     if len(edges) != 4:
+        return False
+    if not all(isStraight(edge) for edge in edges):
+        # a slot, for example
         return False
     angles = [
         round(getEdgesAngle(edges[0], edges[1])),
@@ -2003,6 +2061,17 @@ def checkRectangle(edges):
     return False
 
 
+def getProfileKey(p):
+    """returns a text that identifies the profile of a shape, to use equal profiles again"""
+
+    points = [v.Point for v in p.Vertexes]
+    for e in p.Edges:
+        # different curves can have the same vertices: add a point on each edge
+        if not e.Degenerated:
+            points.append(e.valueAt(e.FirstParameter + 0.4 * (e.LastParameter - e.FirstParameter)))
+    return str(points)
+
+
 def getProfile(ifcfile, p):
     """returns an IFC profile definition from a shape"""
 
@@ -2010,17 +2079,24 @@ def getProfile(ifcfile, p):
     import DraftGeomUtils
 
     profile = None
-    if len(p.Edges) == 1:
-        pxvc = ifcbin.createIfcDirection((1.0, 0.0))
-        povc = ifcbin.createIfcCartesianPoint((0.0, 0.0))
-        pt = ifcbin.createIfcAxis2Placement2D(povc, pxvc)
-        if isinstance(p.Edges[0].Curve, Part.Circle):
+    if len(p.Edges) == 1 and isinstance(p.Edges[0].Curve, (Part.Circle, Part.Ellipse)):
+        curve = p.Edges[0].Curve
+        # a face of several has another center than (0,0)
+        # (rounded, + 0.0 turns -0.0 into 0.0: equal profiles are used again)
+        povc = ifcbin.createIfcCartesianPoint(
+            tuple(round(c, 9) + 0.0 for c in tuple(curve.Center)[:2])
+        )
+        if isinstance(curve, Part.Circle):
             # extruded circle
-            profile = ifcbin.createIfcCircleProfileDef("AREA", None, pt, p.Edges[0].Curve.Radius)
-        elif isinstance(p.Edges[0].Curve, Part.Ellipse):
+            pxvc = ifcbin.createIfcDirection((1.0, 0.0))
+            pt = ifcbin.createIfcAxis2Placement2D(povc, pxvc)
+            profile = ifcbin.createIfcCircleProfileDef("AREA", None, pt, curve.Radius)
+        else:
             # extruded ellipse
+            pxvc = ifcbin.createIfcDirection(tuple(curve.XAxis)[:2])
+            pt = ifcbin.createIfcAxis2Placement2D(povc, pxvc)
             profile = ifcbin.createIfcEllipseProfileDef(
-                "AREA", None, pt, p.Edges[0].Curve.MajorRadius, p.Edges[0].Curve.MinorRadius
+                "AREA", None, pt, curve.MajorRadius, curve.MinorRadius
             )
     elif checkRectangle(p.Edges):
         # arbitrarily use the first edge as the rectangle orientation
@@ -2050,7 +2126,7 @@ def getProfile(ifcfile, p):
         # face with holes
         f = p.Faces[0]
         if DraftGeomUtils.hasCurves(f.OuterWire):
-            outerwire = createCurve(ifcfile, f.OuterWire)
+            outerwire = createCurve(ifcfile, f.OuterWire, is2d=True)
         else:
             w = Part.Wire(Part.__sortEdges__(f.OuterWire.Edges))
             pts = [
@@ -2062,7 +2138,7 @@ def getProfile(ifcfile, p):
         for w in f.Wires:
             if w.hashCode() != f.OuterWire.hashCode():
                 if DraftGeomUtils.hasCurves(w):
-                    innerwires.append(createCurve(ifcfile, w))
+                    innerwires.append(createCurve(ifcfile, w, is2d=True))
                 else:
                     w = Part.Wire(Part.__sortEdges__(w.Edges))
                     pts = [
@@ -2074,7 +2150,7 @@ def getProfile(ifcfile, p):
     else:
         if DraftGeomUtils.hasCurves(p):
             # extruded composite curve
-            pol = createCurve(ifcfile, p)
+            pol = createCurve(ifcfile, p, is2d=True)
         else:
             # extruded polyline
             w = Part.Wire(Part.__sortEdges__(p.Wires[0].Edges))
@@ -2182,7 +2258,13 @@ def getRepresentation(
                         w.Placement = w.Placement.multiply(obj.getGlobalPlacement())
                         w.scale(preferences["SCALE_FACTOR"])
                         cur = createCurve(ifcfile, w)
-                        shape = ifcfile.createIfcSweptDiskSolid(cur, r)
+                        if ifcfile.schema == "IFC2X3":
+                            # the start and end parameters are not optional in this schema
+                            shape = ifcfile.createIfcSweptDiskSolid(
+                                cur, r, None, 0.0, getCurveLength(cur)
+                            )
+                        else:
+                            shape = ifcfile.createIfcSweptDiskSolid(cur, r)
                         shapes.append(shape)
                         solidType = "SweptSolid"
                         shapetype = "extrusion"
@@ -2218,35 +2300,34 @@ def getRepresentation(
                             else:
                                 pli = pl[-1].copy()
                             pli.Base = pli.Base.multiply(preferences["SCALE_FACTOR"])
-                            pstr = str([v.Point for v in p[i].Vertexes])
+                            pstr = getProfileKey(pi)
                             if pstr in profiledefs:
-                                profile = profiledefs[pstr]
-                                profiles = [profile]
+                                profiles = profiledefs[pstr]
                                 shapetype = "reusing profile"
                             else:
                                 # Fix bug in Forum Discussion
                                 # https://forum.freecad.org/viewtopic.php?p=771954#p771954
+                                profiles = []
                                 if not isinstance(pi, Part.Compound):
                                     profile = getProfile(ifcfile, pi)
                                     if profile:
-                                        profiledefs[pstr] = profile
                                         profiles = [profile]
                                 else:  # i.e. Part.Compound
-                                    profiles = []
                                     for pif in pi.Faces:
                                         profile = getProfile(ifcfile, pif)
                                         if profile:
-                                            profiledefs[pstr] = profile
                                             profiles.append(profile)
+                                if profiles:
+                                    profiledefs[pstr] = profiles
                             if profiles and not (DraftVecUtils.isNull(evi)):
+                                if not tostore:
+                                    # add the object placement to the profile placement. Otherwise it'll be done later at map insert
+                                    pl2 = obj.getGlobalPlacement()
+                                    pl2.Base = pl2.Base.multiply(preferences["SCALE_FACTOR"])
+                                    pli = pl2.multiply(pli)
                                 for profile in profiles:
                                     # ev = pl.Rotation.inverted().multVec(evi)
                                     # print("evi:",evi)
-                                    if not tostore:
-                                        # add the object placement to the profile placement. Otherwise it'll be done later at map insert
-                                        pl2 = obj.getGlobalPlacement()
-                                        pl2.Base = pl2.Base.multiply(preferences["SCALE_FACTOR"])
-                                        pli = pl2.multiply(pli)
                                     xvc = ifcbin.createIfcDirection(
                                         tuple(pli.Rotation.multVec(FreeCAD.Vector(1, 0, 0)))
                                     )
@@ -2273,7 +2354,7 @@ def getRepresentation(
             extrusion_prism = None
         if extrusion_prism is not None:
             extrusion_vector, extrusion_offset = extrusion_prism
-            pstr = str([v.Point for v in obj.Base.Shape.Vertexes])
+            pstr = getProfileKey(obj.Base.Shape)
             profile, pl = ArchComponent.Component.rebase(obj, obj.Base.Shape)
             # an extrusion to both sides starts behind its base
             pl.move(extrusion_offset)
@@ -2281,7 +2362,7 @@ def getRepresentation(
             pl.Base = pl.Base.multiply(preferences["SCALE_FACTOR"])
             profile = getProfile(ifcfile, profile)
             if profile:
-                profiledefs[pstr] = profile
+                profiledefs[pstr] = [profile]
             ev = FreeCAD.Vector(extrusion_vector)
             ev.multiply(preferences["SCALE_FACTOR"])
             ev = pl.Rotation.inverted().multVec(ev)

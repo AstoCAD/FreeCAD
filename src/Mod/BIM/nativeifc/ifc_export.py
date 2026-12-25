@@ -295,7 +295,7 @@ def get_dimension(annotation):
             for rep in annotation.Representation.Representations:
                 shape = importIFCHelper.get2DShape(rep, s, notext=True)
                 pl = get_placement(annotation.ObjectPlacement, scale=s)
-                if pl:
+                if pl and shape:
                     shape[0].Placement = pl
                 if shape and len(shape) == 1:
                     if len(shape[0].Vertexes) >= 2:

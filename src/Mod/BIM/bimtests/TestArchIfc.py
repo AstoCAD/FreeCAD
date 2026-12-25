@@ -804,6 +804,216 @@ class TestArchIfc(TestArchBase.TestArchBase):
         )
         self.assertEqual(len(ifcfile.by_type("IfcRelAssociatesClassification")), 1)
 
+    def test_export_polylines_ifc2x3(self):
+        """Profiles and lines are written as polylines in IFC2X3, it has no indexed curves."""
+        import Arch
+        import Draft
+        from importers import exportIFC
+
+        points = [FreeCAD.Vector(p) for p in ((0, 0, 0), (3000, 0, 0), (3000, 2000, 0))]
+        wire = Draft.make_wire(points, closed=True, face=True)
+        self.document.recompute()
+        slab = Arch.makeStructure(wire, height=200)
+        line = Draft.make_line(FreeCAD.Vector(0, 5000, 0), FreeCAD.Vector(3000, 5000, 0))
+        self.document.recompute()
+
+        preferences = exportIFC.getPreferences()
+        preferences["SCHEMA"] = "IFC2X3"
+        path = os.path.join(tempfile.mkdtemp(), "polylines_ifc2x3.ifc")
+        exportIFC.export([slab, line], path, preferences=preferences)
+        ifcfile = ifcopenshell.open(path)
+        self.assertEqual(ifcfile.schema, "IFC2X3")
+        profiles = ifcfile.by_type("IfcArbitraryClosedProfileDef")
+        self.assertEqual(len(profiles), 1)
+        outline = [p.Coordinates for p in profiles[0].OuterCurve.Points]
+        self.assertEqual(len(outline), 4)
+        self.assertEqual(outline[0], outline[-1])
+        self.assertEqual(len(ifcfile.by_type("IfcAnnotation")), 1)
+
+    def test_export_profiles_with_curves(self):
+        """Extrusions keep the form of ellipses and splines in their profile, and the points of
+        a profile are 2D."""
+        import math
+
+        import Arch
+        import Part
+        from importers import exportIFC, importIFC, importIFCHelper
+
+        vector = FreeCAD.Vector
+        ellipse = Part.Ellipse(vector(0, 0, 0), 900, 400)
+        spline = Part.BSplineCurve()
+        spline.interpolate([vector(0, 0, 0), vector(900, 0, 0), vector(700, 800, 0)], True)
+        base_line = Part.makeLine(vector(-900, 0, 0), vector(900, 0, 0))
+        outlines = {
+            "HalfEllipse": [ellipse.toShape(0, math.pi), base_line],
+            "HalfCircle": [Part.makeCircle(900, vector(), vector(0, 0, 1), 0, 180), base_line],
+            "Arc": [Part.Arc(vector(900, 0, 0), vector(0, 300, 0), vector(-900, 0, 0)), base_line],
+            "Below": [
+                Part.Arc(vector(900, 0, 0), vector(0, -300, 0), vector(-900, 0, 0)),
+                base_line,
+            ],
+            # no rectangle
+            "Slot": [
+                Part.makeLine(vector(-600, -200, 0), vector(600, -200, 0)),
+                Part.makeCircle(200, vector(600, 0, 0), vector(0, 0, 1), -90, 90),
+                Part.makeLine(vector(600, 200, 0), vector(-600, 200, 0)),
+                Part.makeCircle(200, vector(-600, 0, 0), vector(0, 0, 1), 90, 270),
+            ],
+            "Spline": [spline.toShape()],
+            # an IfcEllipseProfileDef
+            "TurnedEllipse": [ellipse.toShape()],
+        }
+        outlines["TurnedEllipse"][0].rotate(vector(), vector(0, 0, 1), 30)
+        # two profiles with the same vertices and the same center
+        for name, height in (("Flat", 400), ("High", 900)):
+            sides = [Part.BSplineCurve(), Part.BSplineCurve()]
+            for side, sign in zip(sides, (1, -1)):
+                side.buildFromPoles(
+                    [
+                        vector(900 * sign, 300 * sign, 0),
+                        vector(0, height * sign, 0),
+                        vector(-900 * sign, 300 * sign, 0),
+                    ]
+                )
+            ends = [
+                Part.makeLine(vector(-900, 300, 0), vector(-900, -300, 0)),
+                Part.makeLine(vector(900, -300, 0), vector(900, 300, 0)),
+            ]
+            outlines[name] = [sides[0].toShape(), ends[0], sides[1].toShape(), ends[1]]
+        # a rectangle after a scaling: its lines are splines
+        points = [vector(p) for p in ((0, 0, 0), (800, 0, 0), (800, 300, 0), (0, 300, 0))]
+        matrix = FreeCAD.Matrix()
+        matrix.scale(1, 2, 1)
+        rectangle = Part.makePolygon([*points, points[0]]).transformGeometry(matrix)
+        self.assertIsInstance(rectangle.Edges[0].Curve, Part.BSplineCurve)
+        outlines["Rectangle"] = rectangle.Edges
+        solids = []
+        for name, edges in outlines.items():
+            edges = [edge if hasattr(edge, "Vertexes") else edge.toShape() for edge in edges]
+            base = self.document.addObject("Part::Feature", name + "Base")
+            base.Shape = Part.Face(Part.Wire(edges))
+            solids.append(Arch.makeStructure(base, height=200, name=name))
+        # the outline and the hole
+        base = self.document.addObject("Part::Feature", "HoleBase")
+        hole = Part.Wire([Part.Ellipse(vector(0, 0, 0), 300, 100).toShape()])
+        base.Shape = Part.Face(Part.Wire([ellipse.toShape()])).cut(Part.Face(hole)).Faces[0]
+        solids.append(Arch.makeStructure(base, height=200, name="Hole"))
+        self.document.recompute()
+
+        import_preferences = importIFCHelper.getPreferences()
+        import_preferences["MULTICORE"] = 0
+        for schema in ("IFC4", "IFC2X3"):
+            preferences = exportIFC.getPreferences()
+            preferences["SCHEMA"] = schema
+            path = os.path.join(tempfile.mkdtemp(), "curves_%s.ifc" % schema)
+            exportIFC.export(solids, path, preferences=preferences)
+            ifcfile = ifcopenshell.open(path)
+            self.assertEqual(len(ifcfile.by_type("IfcArbitraryClosedProfileDef")), 9)
+            self.assertEqual(len(ifcfile.by_type("IfcEllipseProfileDef")), 1)
+            self.assertEqual(len(ifcfile.by_type("IfcRectangleProfileDef")), 1)
+            for profile in ifcfile.by_type("IfcArbitraryClosedProfileDef"):
+                for entity in ifcfile.traverse(profile):
+                    self.assertFalse(entity.is_a("IfcCartesianPointList3D"))
+                    if entity.is_a("IfcCartesianPoint"):
+                        self.assertEqual(len(entity.Coordinates), 2)
+            target = FreeCAD.newDocument("IfcCurves")
+            try:
+                importIFC.insert(path, target.Name, preferences=import_preferences)
+                for solid in solids:
+                    with self.subTest(schema=schema, solid=solid.Label):
+                        obj = target.getObjectsByLabel(solid.Label)[0]
+                        self.assertAlmostEqual(
+                            obj.Shape.Volume / solid.Shape.Volume, 1.0, delta=0.002
+                        )
+                        box = obj.Shape.optimalBoundingBox()
+                        expected = solid.Shape.optimalBoundingBox()
+                        self.assertLess(box.Center.distanceToPoint(expected.Center), 2)
+                        self.assertAlmostEqual(box.XLength / expected.XLength, 1, delta=0.01)
+                        self.assertAlmostEqual(box.YLength / expected.YLength, 1, delta=0.01)
+            finally:
+                FreeCAD.closeDocument(target.Name)
+                FreeCAD.setActiveDocument(self.document.Name)
+
+    def test_export_several_outlines(self):
+        """Walls and structures on a base with several faces keep all their solids in place."""
+        import Arch
+        import Part
+        from importers import exportIFC, importIFC, importIFCHelper
+
+        vector = FreeCAD.Vector
+        faces = [
+            Part.makePlane(800, 300, vector(0, 0, 0)),
+            Part.Face(Part.Wire([Part.makeCircle(200, vector(2000, 0, 0))])),
+            Part.Face(Part.Wire([Part.makeCircle(100, vector(3000, 0, 0))])),
+        ]
+        base = self.document.addObject("Part::Feature", "Outlines")
+        base.Shape = Part.makeCompound(faces)
+        sources = [
+            Arch.makeWall(base, height=200, name="LowWall"),
+            Arch.makeWall(base, height=500, name="HighWall"),
+            Arch.makeStructure(base, height=200, name="LowStructure"),
+            Arch.makeStructure(base, height=500, name="HighStructure"),
+        ]
+        for index, source in enumerate(sources):
+            source.Placement.Base = vector(100 * index, 5000 * index, 0)
+        self.document.recompute()
+        self.assertEqual([len(source.Shape.Solids) for source in sources], [3] * 4)
+
+        path = os.path.join(tempfile.mkdtemp(), "outlines.ifc")
+        exportIFC.export(sources, path)
+        self.assertEqual(len(ifcopenshell.open(path).by_type("IfcExtrudedAreaSolid")), 12)
+        preferences = importIFCHelper.getPreferences()
+        preferences["MULTICORE"] = 0
+        target = FreeCAD.newDocument("IfcOutlines")
+        try:
+            importIFC.insert(path, target.Name, preferences=preferences)
+            for source in sources:
+                with self.subTest(source=source.Label):
+                    copy = target.getObjectsByLabel(source.Label)[0]
+                    solids, expected = (
+                        sorted(obj.Shape.Solids, key=lambda solid: solid.CenterOfMass.x)
+                        for obj in (copy, source)
+                    )
+                    self.assertEqual(len(solids), 3)
+                    for solid, other in zip(solids, expected):
+                        self.assertAlmostEqual(solid.Volume / other.Volume, 1.0, delta=0.01)
+                        distance = solid.CenterOfMass.distanceToPoint(other.CenterOfMass)
+                        self.assertLess(distance, 1)
+        finally:
+            FreeCAD.closeDocument(target.Name)
+            FreeCAD.setActiveDocument(self.document.Name)
+
+    def test_export_rebar_ifc2x3(self):
+        """IFC2X3 requires the parameters of the start and the end of a rebar."""
+        import Arch
+        import Part
+        from importers import exportIFC
+
+        vector = FreeCAD.Vector
+        bent = self.document.addObject("Part::Feature", "BentBase")
+        arc = Part.makeCircle(100, vector(500, 100, 0), vector(0, 0, 1), 270, 360)
+        bent.Shape = Part.Wire(
+            [
+                Part.makeLine(vector(0, 0, 0), vector(500, 0, 0)),
+                arc,
+                Part.makeLine(vector(600, 100, 0), vector(600, 400, 0)),
+            ]
+        )
+        straight = self.document.addObject("Part::Feature", "StraightBase")
+        straight.Shape = Part.makePolygon([vector(0, 900, 0), vector(500, 900, 0)])
+        rebars = [Arch.makeRebar(sketch=base, diameter=20) for base in (bent, straight)]
+        self.document.recompute()
+
+        preferences = exportIFC.getPreferences()
+        preferences["SCHEMA"] = "IFC2X3"
+        path = os.path.join(tempfile.mkdtemp(), "rebar_ifc2x3.ifc")
+        exportIFC.export(rebars, path, preferences=preferences)
+        solids = ifcopenshell.open(path).by_type("IfcSweptDiskSolid")
+        self.assertEqual([solid.StartParam for solid in solids], [0.0, 0.0])
+        # a polyline has the length 1 for each segment, an arc its angle in degrees
+        self.assertAlmostEqual(solids[0].EndParam, 92.0, places=6)
+        self.assertAlmostEqual(solids[1].EndParam, 1.0, places=6)
+
     def test_export_site_geolocation_keeps_fractions_of_seconds(self):
         """The site latitude and longitude keep the millionths of seconds of
         IfcCompoundPlaneAngleMeasure; whole seconds put the site up to 30 m off."""

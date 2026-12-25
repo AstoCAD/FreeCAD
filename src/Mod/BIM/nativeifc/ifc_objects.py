@@ -249,6 +249,17 @@ class ifc_object:
                                 else:
                                     value[-1] = ifc_export.get_scaled_point(obj.End, ifcfile, is2d)
                                 ifc_tools.set_attribute(ifcfile, points, "CoordList", value)
+                            elif sub.is_a("IfcPolyline"):
+                                # IFC2X3 has no IfcIndexedPolyCurve
+                                points = list(sub.Points)
+                                index = 0 if attribute == "Start" else -1
+                                is2d = len(points[index].Coordinates) == 2
+                                point = ifc_export.get_scaled_point(
+                                    getattr(obj, attribute), ifcfile, is2d
+                                )
+                                # the old point can also belong to other elements
+                                points[index] = ifcfile.createIfcCartesianPoint(point)
+                                ifc_tools.set_attribute(ifcfile, sub, "Points", points)
                             else:
                                 print("DEBUG: unknown dimension curve type:", sub)
             elif attribute in ["DisplayLength", "DisplayHeight", "Depth"]:

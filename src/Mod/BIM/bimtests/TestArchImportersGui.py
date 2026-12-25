@@ -81,6 +81,57 @@ class TestArchImportersGui(TestArchBaseGui):
             shutil.rmtree(tmpdir, ignore_errors=True)
         self.assertEqual(names, ["o " + visible.Label])
 
+    def assertSameColor(self, target, source):
+        """Compares the colors of an object with those of its copy in the target document."""
+        copies = target.getObjectsByLabel(source.Label)
+        self.assertEqual(len(copies), 1)
+        view = copies[0].ViewObject
+        expected = source.ViewObject
+        self.assertEqual(view.Transparency, expected.Transparency)
+        self.assertAlmostEqual(view.DiffuseColor[0][3], expected.DiffuseColor[0][3], places=2)
+        for value, expected_value in zip(view.ShapeColor[:3], expected.ShapeColor[:3]):
+            self.assertAlmostEqual(value, expected_value, places=2)
+        material = getattr(source, "Material", None)
+        if material:
+            self.assertEqual(copies[0].Material.Transparency, material.Transparency)
+
+    def test_native_ifc2x3_dimension(self):
+        """Moving a point of a dimension changes the IFC file, also in an IFC2X3 project."""
+        try:
+            import ifcopenshell
+        except ImportError:
+            self.skipTest("IfcOpenShell is not installed")
+        import Draft
+        from nativeifc import ifc_tools
+
+        for schema in ("IFC4", "IFC2X3"):
+            with self.subTest(schema=schema):
+                document = App.newDocument("IfcDimension")
+                try:
+                    project = ifc_tools.create_document_object(document, silent=True)
+                    if schema != "IFC4":
+                        project.Proxy.silent = True
+                        project.Schema = schema
+                    dimension = Draft.make_dimension(
+                        App.Vector(0, 0, 0), App.Vector(2000, 0, 0), App.Vector(1000, 500, 0)
+                    )
+                    document.recompute()
+                    dimension = ifc_tools.aggregate(dimension, project)
+                    document.recompute()
+                    for name, x in (("Start", -1000), ("End", 3000)):
+                        point = App.Vector(getattr(dimension, name))
+                        point.x = x
+                        setattr(dimension, name, point)
+                    ifcfile = ifc_tools.get_ifcfile(project)
+                    self.assertEqual(ifcfile.schema, schema)
+                    element = ifc_tools.get_ifc_element(dimension)
+                    from nativeifc import ifc_export
+
+                    _, start, end = ifc_export.get_dimension(element)[:3]
+                    self.assertAlmostEqual(start.x, -1000, places=3)
+                    self.assertAlmostEqual(end.x, 3000, places=3)
+                finally:
+                    App.closeDocument(document.Name)
 
 SH3D_HOME = """<?xml version='1.0'?>
 <home version='7200' name='0-JoinWall.sh3d' camera='topCamera' wallHeight='250.0'>
