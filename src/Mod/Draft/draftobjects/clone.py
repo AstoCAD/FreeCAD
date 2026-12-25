@@ -36,6 +36,7 @@ import FreeCAD as App
 import DraftVecUtils
 from draftobjects.base import DraftObject
 from draftutils import gui_utils
+from draftutils import utils
 from draftutils.messages import _log
 
 
@@ -158,11 +159,47 @@ class Clone(DraftObject):
         if obj.Objects:
             if hasattr(obj.Objects[0], "Proxy"):
                 if hasattr(obj.Objects[0].Proxy, "getSubVolume"):
+                    if utils.get_type(obj.Objects[0]) == "Roof":
+                        return self.get_roof_subvolume(obj, placement)
                     if not placement:
                         # clones must displace the original subvolume too
                         placement = obj.Placement
                     return obj.Objects[0].Proxy.getSubVolume(obj.Objects[0], placement, host=host)
         return None
+
+    def get_roof_subvolume(self, obj, placement=None):
+        """Return the volume that a clone of a roof, or of a roof and other objects, subtracts.
+
+        It is moved and scaled as the shape is in execute.
+        """
+        import Part
+
+        shapes = []
+        volumes = []
+        for o in obj.Objects:
+            shape = Part.getShape(o)
+            if shape.isNull():
+                continue
+            shapes.append(shape)
+            volume = None
+            if hasattr(getattr(o, "Proxy", None), "getSubVolume"):
+                volume = o.Proxy.getSubVolume(o)
+            volumes.append((volume or shape).copy())
+        if not volumes:
+            return None
+
+        # The scale is applied, and the placement set, in the coordinates of the joined shape.
+        origin = self.join(obj, shapes).Placement.inverse()
+        scale = getattr(obj, "Scale", App.Vector(1, 1, 1))
+        for volume in volumes:
+            volume.Placement = origin.multiply(volume.Placement)
+            if not DraftVecUtils.equals(scale, App.Vector(1, 1, 1)):
+                matrix = App.Matrix()
+                matrix.scale(scale)
+                volume.transformShape(matrix, False, True)
+        result = volumes[0] if len(volumes) == 1 else volumes[0].multiFuse(volumes[1:])
+        result.Placement = (placement or obj.Placement).multiply(result.Placement)
+        return result
 
 
 # Alias for compatibility with v0.18 and earlier

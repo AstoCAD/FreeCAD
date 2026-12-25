@@ -198,8 +198,75 @@ class TestArchRoof(TestArchBase.TestArchBase):
         self.assertLess(wall.Shape.Volume, full_volume * 0.9)
         self.assertAlmostEqual(far_wall.Shape.Volume / wall.Shape.Volume, 1.0, places=6)
 
+        # So is a Draft clone of the roof, as Draft Scale makes one.
+        draft_clone = Draft.make_clone(roof, delta=offset, forcedraft=True)
+        draft_clone.Placement.Base = roof.Placement.Base + offset
+        far_wall.Subtractions = [draft_clone]
+        App.ActiveDocument.recompute()
+        self.assertTrue(far_wall.isValid())
+        self.assertAlmostEqual(far_wall.Shape.Volume / wall.Shape.Volume, 1.0, places=6)
+        far_wall.Subtractions = [clone]
+        App.ActiveDocument.removeObject(draft_clone.Name)
+        App.ActiveDocument.recompute()
+
         # The clone keeps its shape without the original roof, and the wall can still be built.
         App.ActiveDocument.removeObject(roof.Name)
         clone.touch()
         App.ActiveDocument.recompute()
         self.assertTrue(far_wall.isValid())
+
+    def test_roof_draft_clone_sub_volume(self):
+        """The volume subtracted for a Draft clone of a roof is moved and scaled as the clone."""
+        operation = "Arch Roof sub volume of moved and scaled Draft clones"
+        self.printTestMessage(operation)
+
+        wire = Draft.make_rectangle(4000, 3000)
+        wire.recompute()  # required before calling Arch.makeRoof
+        roof = Arch.makeRoof(wire, angles=[45.0, 45.0, 45.0, 45.0])
+        roof.Placement = App.Placement(
+            App.Vector(1000, 2000, 300), App.Rotation(App.Vector(0, 0, 1), 30)
+        )
+        box = App.ActiveDocument.addObject("Part::Box", "Box")
+        box.Placement.Base = App.Vector(-9000, 0, 0)
+        App.ActiveDocument.recompute()
+
+        # Two solids that move with the roof: a part of its volume, and the space around it.
+        volume = roof.Proxy.getSubVolume(roof).copy()
+        volume.Placement = roof.Placement.inverse().multiply(volume.Placement)
+        space = Part.makeBox(6000, 5000, 4000, App.Vector(-1000, -1000, -1000))
+        inside = App.ActiveDocument.addObject("Part::Feature", "Inside")
+        inside.Shape = space.common(volume)
+        outside = App.ActiveDocument.addObject("Part::Feature", "Outside")
+        outside.Shape = space.cut(volume)
+        inside.Placement = outside.Placement = roof.Placement
+        self.assertGreater(inside.Shape.Volume, 1e9)
+        self.assertGreater(outside.Shape.Volume, 1e9)
+
+        placement = App.Placement(
+            App.Vector(20000, 5000, 500), App.Rotation(App.Vector(0, 0, 1), -20)
+        )
+        # Draft Scale makes a compound for a scale that is not uniform.
+        for others, scale, compound in (
+            ([], (1, 1, 1), False),
+            ([], (2, 2, 2), False),
+            ([], (1, 2, 0.5), False),
+            ([], (1, 1, 1), True),
+            ([], (1, 2, 0.5), True),
+            ([box], (1, 2, 0.5), False),
+        ):
+            with self.subTest(others=len(others), scale=scale, compound=compound):
+                shapes = []
+                for source in (roof, inside, outside):
+                    clone = Draft.make_clone([source, *others], forcedraft=True)
+                    clone.ForceCompound = compound
+                    clone.Scale = App.Vector(scale)
+                    clone.Placement = placement
+                    App.ActiveDocument.recompute()
+                    shapes.append(clone)
+                sub_volume = shapes[0].Proxy.getSubVolume(shapes[0])
+                expected = shapes[1].Shape
+                common = sub_volume.common(expected).Volume
+                self.assertAlmostEqual(common / expected.Volume, 1.0, places=4)
+                around = shapes[2].Shape.Solids[0]
+                common = sub_volume.common(around).Volume
+                self.assertAlmostEqual(common / around.Volume, 0.0, places=4)
