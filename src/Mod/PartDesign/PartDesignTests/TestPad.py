@@ -131,6 +131,38 @@ class TestPad(unittest.TestCase):
         self.assertAlmostEqual(pad.Shape.Volume, 2 * 3 * 4)
         self.assertAlmostEqual(target_body.Shape.Volume, 2 * 3 * 4)
 
+    def testSketchOnFaceOfOwnBodyWithoutBaseFeature(self):
+        # A script can set Body.Group directly, which leaves BaseFeature empty. The feature
+        # of the same Body that carries the sketch is then still the base.
+        first_sketch = self.Doc.addObject("Sketcher::SketchObject", "FirstSketch")
+        TestSketcherApp.CreateRectangleSketch(first_sketch, (0, 0), (30, 30))
+        first_pad = self.Doc.addObject("PartDesign::Pad", "FirstPad")
+        first_pad.Profile = first_sketch
+        first_pad.Length = 10
+        self.Doc.recompute()
+        top = [
+            "Face{}".format(i + 1)
+            for i, face in enumerate(first_pad.Shape.Faces)
+            if abs(face.CenterOfMass.z - 10) < 1e-7
+        ][0]
+
+        second_sketch = self.Doc.addObject("Sketcher::SketchObject", "SecondSketch")
+        second_sketch.AttachmentSupport = (first_pad, [top])
+        second_sketch.MapMode = "FlatFace"
+        TestSketcherApp.CreateRectangleSketch(second_sketch, (1, 1), (5, 5))
+        second_pad = self.Doc.addObject("PartDesign::Pad", "SecondPad")
+        second_pad.Profile = second_sketch
+        second_pad.Length = 10
+
+        body = self.Doc.addObject("PartDesign::Body", "Body")
+        body.Group = [first_sketch, first_pad, second_sketch, second_pad]
+        body.Tip = second_pad
+        self.Doc.recompute()
+
+        self.assertIsNone(second_pad.BaseFeature)
+        self.assertAlmostEqual(second_pad.Shape.Volume, 30 * 30 * 10 + 5 * 5 * 10)
+        self.assertAlmostEqual(body.Shape.Volume, 30 * 30 * 10 + 5 * 5 * 10)
+
     def testStartOffsetAndReference(self):
         self.PadSketch = self.Doc.addObject("Sketcher::SketchObject", "SketchPad")
         TestSketcherApp.CreateRectangleSketch(self.PadSketch, (0, 0), (1, 1))

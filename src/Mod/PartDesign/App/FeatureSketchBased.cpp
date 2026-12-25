@@ -736,10 +736,13 @@ Part::Feature* ProfileBased::getBaseObject(bool silent) const
     App::DocumentObject* spt = sketch->AttachmentSupport.getValue();
     if (spt) {
         // Attaching to a Body positions the profile but must not import its complete tip shape.
-        // Inside a Body, the Body sets BaseFeature, so a support without it is a foreign
+        // Inside a Body, only a solid feature of the same Body can be the implicit base (the
+        // Group was set directly, so BaseFeature is missing). Any other support is a foreign
         // object (e.g. a face of another Body) that must not be imported either.
         // Feature supports remain implicit bases for compatibility with legacy files.
-        if (spt->isDerivedFrom<PartDesign::Body>() || Body::findBodyOf(this)) {
+        const Body* body = Body::findBodyOf(this);
+        const bool ownFeature = body && Body::isSolidFeature(spt) && body->hasObject(spt);
+        if (spt->isDerivedFrom<PartDesign::Body>() || (body && !ownFeature)) {
             return Feature::getBaseObject(silent);
         }
         if (spt->isDerivedFrom<Part::Feature>()) {
