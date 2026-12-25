@@ -31,6 +31,7 @@
 #include <App/ExpressionParser.h>
 #include <App/ObjectIdentifier.h>
 #include <Base/Console.h>
+#include <Base/Exception.h>
 #include <Base/Tools.h>
 #include <Base/Vector3D.h>
 
@@ -1771,6 +1772,13 @@ bool SketchObject::deriveConstraintsForPieces(
                 return false;
             }
 
+            // Between two lines the constraint is about their directions (and, if tangent, the
+            // infinite line), so it holds for every piece, whether or not the lines meet. A piece
+            // that meets the other line is still preferred below.
+            const bool bothLines = geo->is<Part::GeomLineSegment>()
+                && conGeo->is<Part::GeomLineSegment>();
+            transferToAll = bothLines;
+
             // no use going forward if newGeos aren't ready
             if (newGeosLikelyNotCreated) {
                 break;
@@ -1797,9 +1805,18 @@ bool SketchObject::deriveConstraintsForPieces(
                 bool intersects = false;
                 if (!coincidentConstrFound) {
                     std::vector<std::pair<Base::Vector3d, Base::Vector3d>> intersections;
-                    intersects
-                        = static_cast<const Part::GeomCurve*>(newGeos[i])
-                              ->intersect(static_cast<const Part::GeomCurve*>(conGeo), intersections);
+                    try {
+                        intersects = static_cast<const Part::GeomCurve*>(newGeos[i])->intersect(
+                            static_cast<const Part::GeomCurve*>(conGeo),
+                            intersections
+                        );
+                    }
+                    catch (const Base::CADKernelError&) {
+                        // Not defined for overlapping lines
+                        if (!bothLines) {
+                            throw;
+                        }
+                    }
                 }
 
                 if (coincidentConstrFound || intersects) {

@@ -92,6 +92,61 @@ class TestSketchSplitTrimConstraints(unittest.TestCase):
         self.assertEqual(self._edgeDistances(), [(0, 1, 3.0)])
         self._assertSolveKeepsGeometry()
 
+    def _splitLineConstrainedToLine(self, constraint, otherLine):
+        """Split a horizontal line (geometry 0) that has the constraint with another line."""
+        for first, second in ((0, 1), (1, 0)):
+            with self.subTest(first=first, second=second):
+                self.sketch.deleteAllGeometry()
+                self.sketch.addGeometry(Part.LineSegment(V(0, 0, 0), V(10, 0, 0)))  # 0
+                self.sketch.addGeometry(otherLine)  # 1
+                self.sketch.addConstraint(Sketcher.Constraint(constraint, first, second))
+                self.doc.recompute()
+
+                self.sketch.split(0, V(3, 0, 0))
+
+                self.assertEqual(len(self.sketch.Geometry), 3)
+                # once is enough: the two pieces are tangent to each other
+                self.assertEqual(
+                    [
+                        c.Type
+                        for c in self.sketch.Constraints
+                        if 1 in (c.First, c.Second) and c.FirstPos == 0 and c.SecondPos == 0
+                    ],
+                    [constraint],
+                )
+                self._assertSolveKeepsGeometry()
+                self.assertEqual(self.sketch.RedundantConstraints, [])
+
+    def testSplitLineKeepsPerpendicularLineThatDoesNotCross(self):
+        self._splitLineConstrainedToLine(
+            "Perpendicular", Part.LineSegment(V(20, 5, 0), V(20, 15, 0))
+        )
+
+    def testSplitLineKeepsCollinearLineThatDoesNotTouch(self):
+        self._splitLineConstrainedToLine("Tangent", Part.LineSegment(V(15, 0, 0), V(25, 0, 0)))
+
+    def testSplitLineKeepsPerpendicularOnThePieceThatMeetsTheLine(self):
+        for start in (8, 10):  # crossing the right piece, or at its end like a corner
+            with self.subTest(start=start):
+                self.sketch.deleteAllGeometry()
+                self.sketch.addGeometry(Part.LineSegment(V(0, 0, 0), V(10, 0, 0)))  # 0
+                self.sketch.addGeometry(Part.LineSegment(V(start, 0, 0), V(start, 5, 0)))  # 1
+                self.sketch.addConstraint(Sketcher.Constraint("Perpendicular", 0, 1))
+                self.doc.recompute()
+
+                self.sketch.split(0, V(3, 0, 0))
+
+                left = next(
+                    i
+                    for i, line in enumerate(self.sketch.Geometry)
+                    if (line.StartPoint - V(0, 0, 0)).Length < 1e-6
+                )
+                self.sketch.delGeometry(left)
+                self.assertIn("Perpendicular", [c.Type for c in self.sketch.Constraints])
+
+    def testSplitLineKeepsOverlappingCollinearLine(self):
+        self._splitLineConstrainedToLine("Tangent", Part.LineSegment(V(5, 0, 0), V(25, 0, 0)))
+
     def testTrimArcInTwoKeepsArcToLineDistance(self):
         arc = Part.ArcOfCircle(Part.Circle(V(0, 0, 0), V(0, 0, 1), 6), 0.3, 2.8)
         self.sketch.addGeometry(arc)  # 0
