@@ -8,14 +8,32 @@ above the other, in millimetres, on these layers: ``STOCK`` its outline,
 that depth from the upper face, ``BACK_POCKET_<depth>`` those to clear
 from the underside with the part turned over, drawn as seen from above,
 ``LABEL`` the parts' names. A part laid on its other face to save stock is
-drawn as it lies, its name followed by ``FLIPPED_MARK``.
+drawn as it lies, its name followed by ``FLIPPED_MARK``. A letter the
+drawing's code page lacks is written by its number, as ``\\U+0159``.
 """
+
+import FreeCAD
+
+translate = FreeCAD.Qt.translate
+QT_TRANSLATE_NOOP = FreeCAD.Qt.QT_TRANSLATE_NOOP
 
 # Gap between two stocks drawn one above the other.
 STOCK_GAP = 100.0
 LABEL_HEIGHT = 20.0
+# The code page of a DXF R12 drawing's texts.
+DXF_ENCODING = "cp1252"
 # After the name of a part laid with its upper face down.
-FLIPPED_MARK = " (flipped)"
+FLIPPED_MARK = QT_TRANSLATE_NOOP("BIM", " (flipped)")
+
+
+def placed_label(placed):
+    """Return the name of a part as it lies on its stock, in the user's
+    language, telling whether it is turned over."""
+
+    label = getattr(placed.part, "label", "")
+    if getattr(placed, "flipped", False):
+        label += translate("BIM", FLIPPED_MARK)
+    return label
 
 
 def _pocket_layer(depth, prefix="POCKET_"):
@@ -33,8 +51,25 @@ def _polyline(layer, points):
     return text + _pairs((0, "SEQEND"), (8, layer))
 
 
+def _encodable(value):
+    """Return ``value`` with the letters the drawing's code page lacks
+    written by their number, as DXF readers take them."""
+
+    def written(letter):
+        try:
+            letter.encode(DXF_ENCODING)
+        except UnicodeEncodeError:
+            code = letter.encode("utf-16-be")
+            return "".join(
+                f"\\U+{code[index : index + 2].hex().upper()}" for index in range(0, len(code), 2)
+            )
+        return letter
+
+    return "".join(written(letter) for letter in value)
+
+
 def _text(x, y, value):
-    value = value.replace("\n", " ")
+    value = _encodable(value.replace("\n", " "))
     return _pairs(
         (0, "TEXT"),
         (8, "LABEL"),
@@ -82,8 +117,7 @@ def stock_dxf(stocks):
             entities += _text(
                 (min(xs) + max(xs)) / 2.0,
                 (min(ys) + max(ys)) / 2.0 + base,
-                getattr(placed.part, "label", "")
-                + (FLIPPED_MARK if getattr(placed, "flipped", False) else ""),
+                placed_label(placed),
             )
         base += stock.width + STOCK_GAP
 

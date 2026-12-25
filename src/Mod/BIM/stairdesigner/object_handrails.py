@@ -903,6 +903,7 @@ class StairHandrailMixin:
             )
             if path is None:
                 continue
+            path["last_run"] = run_index == run_count - 1
             if endpoint:
                 fit_handrail_to_nosings(path, path_sections, side)
             if post_tops is not None:
@@ -1243,7 +1244,15 @@ class StairHandrailMixin:
             for post_index, fraction in enumerate((0.0, 1.0)):
                 sample = sample_handrail_path(path, fraction)
                 attachment_sample = sample
-                corner_point = corner_post_points.get((side, flight_index, post_index))
+                # The first of a flight side's rails starts, and the last one
+                # ends, at the corner shared with the next flight; the others
+                # meet at the corner of a turned entry or exit.
+                at_flights_corner = path["last_run"] if post_index else run_index == 0
+                corner_point = (
+                    corner_post_points.get((side, flight_index, post_index))
+                    if at_flights_corner
+                    else None
+                )
                 if corner_point is not None:
                     sample = dict(sample)
                     sample["point"] = corner_point

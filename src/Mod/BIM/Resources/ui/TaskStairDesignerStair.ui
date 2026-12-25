@@ -59,7 +59,7 @@
       <item row="0" column="1">
        <widget class="QLabel" name="treadWidthLabel">
         <property name="text">
-         <string>Tread width</string>
+         <string>Going</string>
         </property>
        </widget>
       </item>

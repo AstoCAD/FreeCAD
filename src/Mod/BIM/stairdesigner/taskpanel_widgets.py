@@ -2,11 +2,16 @@
 
 """Shared Stair Designer task-panel widgets and editors."""
 
+import time
+
 import FreeCAD
 import FreeCADGui
 from PySide import QtCore, QtGui
 
 translate = FreeCAD.Qt.translate
+
+# The wheel goes on scrolling a panel until it rests this long, in seconds.
+_SCROLL_REST = 0.5
 
 
 class _TaskForm(QtGui.QWidget):
@@ -18,7 +23,23 @@ class _TaskForm(QtGui.QWidget):
     and close the panel, rebuilding the changes Auto update left waiting.
     Enter stops here. With Ctrl, or another modifier, it goes on: the
     keyboard still reaches OK.
+
+    A wheel event no widget took reaches the form on its way to the area
+    that scrolls it, which tells when the panel is being scrolled.
     """
+
+    _last_scroll = None
+
+    @classmethod
+    def scrolling(cls):
+        """Tell whether the wheel is scrolling the panel."""
+
+        last = _TaskForm._last_scroll
+        return last is not None and time.monotonic() - last < _SCROLL_REST
+
+    def wheelEvent(self, event):
+        _TaskForm._last_scroll = time.monotonic()
+        event.ignore()
 
     def keyPressEvent(self, event):
         modifiers = event.modifiers() & ~QtCore.Qt.KeypadModifier
@@ -46,10 +67,31 @@ def _load_task_form(resource, owner, widget_names):
     layout.addWidget(content)
     form.setWindowTitle(content.windowTitle())
     form.ui = content
+    for spin in content.findChildren(QtGui.QAbstractSpinBox):
+        _ScrollGuard(spin)
     owner.__dict__.setdefault("_ui_forms", []).append((form, content))
     for name in widget_names:
         setattr(owner, name, getattr(content, name))
     return form
+
+
+class _ScrollGuard(QtCore.QObject):
+    """Keep a number having the focus from changing as the panel scrolls.
+
+    As in the rest of the program, the wheel turned over a number changes
+    it only when it has the focus. One scrolled under the pointer is
+    passed over all the same, until the wheel rests.
+    """
+
+    def __init__(self, spin):
+        super().__init__(spin)
+        spin.installEventFilter(self)
+
+    def eventFilter(self, watched, event):
+        if event.type() == QtCore.QEvent.Wheel and _TaskForm.scrolling():
+            event.ignore()
+            return True
+        return False
 
 
 def _value(quantity):
@@ -62,6 +104,7 @@ def _length_spin(value=0.0, minimum=0.0, maximum=1000000.0):
     spin.setRange(minimum, maximum)
     spin.setSuffix(" mm")
     spin.setValue(value)
+    _ScrollGuard(spin)
     return spin
 
 
@@ -85,7 +128,8 @@ class _ItemEditorGuard(QtCore.QObject):
     """Keep a view's embedded editors from reacting to passing input.
 
     The wheel over an unfocused editor scrolls what holds it, the view or
-    the panel, instead of changing its value. Typed keys that an editor
+    the panel, instead of changing its value; so it does over a focused one
+    while it is scrolling the panel. Typed keys that an editor
     leaves unused reach the view, whose type-to-search would move its
     current row.
     """
@@ -108,7 +152,9 @@ class _ItemEditorGuard(QtCore.QObject):
             ):
                 return True
             return False
-        if event.type() == QtCore.QEvent.Wheel and not watched.hasFocus():
+        if event.type() == QtCore.QEvent.Wheel and (
+            not watched.hasFocus() or _TaskForm.scrolling()
+        ):
             # Ignored, the event goes on to the editor's parents. Sent on
             # to the view instead, it would stop there: Qt passes on only
             # the events the system sent.

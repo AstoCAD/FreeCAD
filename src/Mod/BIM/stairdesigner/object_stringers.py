@@ -764,6 +764,36 @@ def _newel_at_corner(flights, flight_index, side, at_end, short_flights=()):
     )
 
 
+def _bear_fans_without_newels(boards, side, at_start, at_end, between):
+    """Leave the treads converging on a corner of a turned entry or exit to
+    the boards where no newel stands on it.
+
+    ``boundary_stringer_runs`` gives the nosings sharing a corner to a newel.
+    Without one there, at the boards' start (``at_start`` tells of a newel),
+    at their end (``at_end``) or where two of them meet (``between``), the
+    boards carry those treads themselves: following the other nosings alone,
+    they would pass above or below them.
+    """
+
+    ends = [getattr(boards[0][0], side.lower()), getattr(boards[-1][-1], side.lower())]
+
+    def newel_at(point):
+        for end, newel in zip(ends, (at_start, at_end)):
+            if math.dist(point, end) < 1e-6:
+                return newel
+        return between
+
+    return [
+        [
+            replace(section, profile_at_newel=False)
+            if section.profile_at_newel and not newel_at(getattr(section, side.lower()))
+            else section
+            for section in board
+        ]
+        for board in boards
+    ]
+
+
 def _carry_inner_corner_fans(boards, side, at_start, at_end, reach):
     """Hand the fan treads at an inner corner to the newel standing there.
 
@@ -1220,6 +1250,14 @@ class StairStringerMixin:
                     else 0.0
                 )
                 flight = flights[flight_index]
+                # A newel stands at a corner of this side where a handrail
+                # runs on it.
+                newel_at_start = _newel_at_corner(
+                    flights, flight_index, side, False, short_flights
+                )
+                newel_at_end = _newel_at_corner(
+                    flights, flight_index, side, True, short_flights
+                )
                 boards = [sections]
                 if (
                     balanced_footprint is not None
@@ -1245,14 +1283,14 @@ class StairStringerMixin:
                         side,
                         balanced_footprint,
                     )
-                # A newel stands at a corner of this side where a handrail
-                # runs on it.
-                newel_at_start = _newel_at_corner(
-                    flights, flight_index, side, False, short_flights
-                )
-                newel_at_end = _newel_at_corner(
-                    flights, flight_index, side, True, short_flights
-                )
+                    if boards:
+                        boards = _bear_fans_without_newels(
+                            boards,
+                            side,
+                            newel_at_start,
+                            newel_at_end,
+                            bool(getattr(flight, f"{side}HandrailEnabled", False)),
+                        )
                 boards = _carry_inner_corner_fans(
                     boards,
                     side,

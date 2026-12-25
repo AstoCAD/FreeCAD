@@ -37,6 +37,8 @@ _EVEN_OPENING = 0.02
 # Narrowest plank treads are glued up from; narrower ones would cut a
 # tread into an absurd number of strips.
 MINIMUM_PLANK_WIDTH = 50.0
+# Narrowest strip a tread is glued up with, where its width allows.
+MINIMUM_STRIP_WIDTH = 40.0
 
 
 def _planar_faces(shape):
@@ -788,27 +790,43 @@ def _pockets_within(pockets, face, x0, y0):
     return found
 
 
+def _strip_lines(total, plank_width):
+    """Return where a tread ``total`` wide is cut into strips, from its
+    nosing: full planks, the last strip completing the tread.
+
+    A last strip under ``MINIMUM_STRIP_WIDTH`` is made up to it from the
+    strip before, that one from the one before it, and so on.
+    """
+
+    # Within half a millimetre the last strip is left out.
+    count = max(1, math.ceil((total - 0.5) / plank_width))
+    lines = [min(index * plank_width, total) for index in range(count + 1)]
+    if lines[-1] - lines[-2] < MINIMUM_STRIP_WIDTH:
+        least = min(MINIMUM_STRIP_WIDTH, total / count)
+        for index in range(1, count):
+            lines[index] = min(lines[index], total - (count - index) * least)
+    return lines
+
+
 def tread_strips(piece, plank_width):
-    """Cut a tread into plank-wide strips laid from its nosing.
+    """Cut a tread into strips laid from its nosing, at most as wide as
+    its planks.
 
     Returns the strips as ``FlatPiece`` of kind ``Tread strip``, the last
     one completing the tread; the tread itself when it fits one plank. Its
     housings, as a baluster's mortise, are cut with it.
     """
 
-    # Within half a millimetre the last strip is dropped below, so only a
-    # tread no wider than the plank is laid whole.
+    # Only a tread no wider than the plank is laid whole: within half a
+    # millimetre over it, it is one strip.
     if piece.width <= plank_width + 1e-6:
         return [piece]
     shape = _polygon_face(piece.outline)
     total = piece.width
     strips = []
-    offset = 0.0
-    while offset < total - 0.5:
-        if piece.nosing_low:
-            low, high = offset, min(offset + plank_width, total)
-        else:
-            low, high = max(total - offset - plank_width, 0.0), total - offset
+    lines = _strip_lines(total, plank_width)
+    for near, far in zip(lines, lines[1:]):
+        low, high = (near, far) if piece.nosing_low else (total - far, total - near)
         band = _polygon_face(
             [(-1.0, low), (piece.length + 1.0, low), (piece.length + 1.0, high), (-1.0, high)]
         )
@@ -834,7 +852,6 @@ def tread_strips(piece, plank_width):
                     source=piece.source,
                 )
             )
-        offset += plank_width
     for index, strip in enumerate(strips, start=1):
         strip.label = f"{piece.label} ({index}/{len(strips)})"
     return strips

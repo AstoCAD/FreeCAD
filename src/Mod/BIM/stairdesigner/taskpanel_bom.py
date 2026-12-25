@@ -29,8 +29,14 @@ from .stair_bom import (
     stock_csv,
     stock_totals,
 )
-from .stair_drawing import DRAWN_KINDS, PAPER_SIZES, DrawingSettings, make_stair_drawings
-from .stair_dxf import stock_dxf
+from .stair_drawing import (
+    DRAWN_KINDS,
+    PAPER_SIZES,
+    DrawingSettings,
+    curved_parts,
+    make_stair_drawings,
+)
+from .stair_dxf import DXF_ENCODING, placed_label, stock_dxf
 from .stair_sketch import make_stock_sketch, stock_sketch
 from .taskpanel_position import _PARAMETERS, _selection_path
 from .taskpanel_widgets import _CheckableComboBox
@@ -244,11 +250,7 @@ class _StockView(QtGui.QGraphicsView):
                     [QtCore.QPointF(x, y) for x, y in placed.map(outline)]
                 )
                 scene.addPolygon(pocket, back_pen)
-            label = scene.addSimpleText(
-                translate("BIM", "{} (flipped)").format(placed.part.label)
-                if placed.flipped
-                else placed.part.label
-            )
+            label = scene.addSimpleText(placed_label(placed))
             label.setFlag(QtGui.QGraphicsItem.ItemIgnoresTransformations)
             text = label.boundingRect()
             label.setTransform(
@@ -861,10 +863,18 @@ class BomPanelMixin:
         if failure:
             QtGui.QMessageBox.warning(self.form, title, failure)
             return
-        if not pages:
+        curved = curved_parts(self.bom_pieces, settings.kinds)
+        if curved:
+            QtGui.QMessageBox.information(
+                self.form,
+                title,
+                translate("BIM", "Curved parts are not drawn: {}").format(", ".join(curved)),
+            )
+        elif not pages:
             QtGui.QMessageBox.information(
                 self.form, title, translate("BIM", "The stair has none of the selected parts")
             )
+        if not pages:
             return
         # The pages stay in the document, whether saved to a file or not.
         path, _filter = QtGui.QFileDialog.getSaveFileName(
@@ -919,7 +929,7 @@ class BomPanelMixin:
         if not path:
             return
         # DXF R12 text is in the drawing's code page, not UTF-8.
-        self._write_bom_file(path, stock_dxf(stocks), "cp1252")
+        self._write_bom_file(path, stock_dxf(stocks), DXF_ENCODING)
 
     def _bom_sketch(self):
         """Return the sketch of the stock layout to edit, made anew or the

@@ -5,8 +5,9 @@
 One page per distinct part: a view of the part itself, seen square to its
 face and scaled to the page, with its overall length and width, the
 length of each straight edge, the radius of each arc and the angle of
-each corner that is not square. Parts of the same shape share a page,
-which gives their number.
+each corner that is not square. Risers and stringers are drawn with their
+top edge up, treads with their nosing at the bottom. Parts of the same
+shape share a page, which gives their number and the side it shows.
 
 The pages are ordinary TechDraw pages, kept in a group of the stair's
 document: they can be adjusted there, and are replaced the next time the
@@ -17,11 +18,11 @@ import math
 import os
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import FreeCAD
 
-from .stair_bom import kind_label, stair_materials
+from .stair_bom import _members, _tread_going, kind_label, stair_materials
 from .stair_nesting import point_in_outline
 
 translate = FreeCAD.Qt.translate
@@ -37,15 +38,17 @@ PAGE_MARGIN = 10.0
 TITLE_BLOCK_HEAD = 20.0
 # Room kept around the part for its dimensions, and above it for its notes.
 DIMENSION_ROOM = 24.0
-NOTES_ROOM = 14.0
+NOTES_ROOM = 18.0
 NOTES_TEXT_SIZE = 3.5
-# Distance of the dimension lines: the overall ones from the part's
-# extent, those of its edges from the edges.
+# Distance of the overall dimension lines from the part's extent.
 OVERALL_OFFSET = 17.0
-EDGE_OFFSET = 9.0
-# Where the text of an angle or of a radius stands, from its corner or arc.
-ANGLE_OFFSET = 11.0
-RADIUS_OFFSET = 9.0
+# Where the text of an edge's length stands, from the edge: further out
+# where there is no room at the first place.
+EDGE_OFFSETS = (9.0, 16.0)
+# Where the text of an angle or of a radius stands, from its corner or arc:
+# a radius on the arc's other side where there is no room within it.
+ANGLE_OFFSETS = (11.0, 15.0, 20.0)
+RADIUS_OFFSETS = (13.0, 18.0, -13.0, -18.0)
 # Room a dimension text takes, along and across its line.
 TEXT_LENGTH = 16.0
 TEXT_HEIGHT = 5.0
@@ -98,11 +101,91 @@ def _shape_key(piece):
     )
 
 
+def _right_way_up(piece):
+    """Return ``piece`` as it is drawn: turned half round in its plane when
+    its top edge, or a tread's nosing, is at the wrong end."""
+
+    origin, along, across = piece.frame
+    if piece.nosing_low if piece.kind == "Tread" else across.z > -0.01:
+        return piece
+    # Measured from the opposite corner.
+    x, y = (max(point[axis] for point in piece.outline) for axis in (0, 1))
+
+    def turned(pockets):
+        return [(depth, [(x - px, y - py) for px, py in points]) for depth, points in pockets]
+
+    return replace(
+        piece,
+        outline=[(x - px, y - py) for px, py in piece.outline],
+        pockets=turned(piece.pockets),
+        back_pockets=turned(piece.back_pockets),
+        nosing_low=True,
+        frame=(origin + along * x + across * y, -along, -across),
+    )
+
+
+def _shown_side(piece, treads):
+    """Return the side of the ``piece`` its drawing shows, ``None`` when it
+    cannot be told. ``treads`` are the stair's."""
+
+    _origin, along, across = piece.frame
+    out = along.cross(across)
+    if piece.kind == "Tread":
+        if abs(out.z) < 0.5:
+            return None
+        return (
+            translate("BIM", "Seen from above, nosing at the bottom")
+            if out.z > 0.0
+            else translate("BIM", "Seen from below, nosing at the bottom")
+        )
+    if not treads:
+        return None
+    middle = piece.source.Shape.BoundBox.Center
+
+    def away(tread):
+        return tread.Shape.BoundBox.Center - middle
+
+    if piece.kind == "Riser":
+        # It stands in front of the tread of its number; the one ending the
+        # stair, behind the last tread.
+        own = next((tread for tread in treads if tread.Index == piece.source.Index), None)
+        tread = own or max(treads, key=lambda tread: tread.Index)
+        going = _tread_going(tread)
+        if going is None:
+            front = away(tread).dot(out) < 0.0 if own else away(tread).dot(out) > 0.0
+        else:
+            # Not from the centres: a winder's can lie on the line of its riser.
+            front = going.dot(out) < 0.0
+        side = (
+            translate("BIM", "Seen from the front")
+            if front
+            else translate("BIM", "Seen from the back")
+        )
+    else:
+        towards = away(min(treads, key=lambda tread: away(tread).Length)).dot(out)
+        side = (
+            translate("BIM", "Seen from the side of the steps")
+            if towards > 0.0
+            else translate("BIM", "Seen from the side away from the steps")
+        )
+    if across.z < 0.3:
+        # A board taller than it is long is drawn lying down.
+        return side
+    return translate("BIM", "{}, top edge up").format(side)
+
+
+def curved_parts(pieces, kinds=DRAWN_KINDS):
+    """Return the labels of the ``pieces`` of ``kinds`` that have no
+    drawing: bent boards, which no view of the part shows unrolled."""
+
+    return [piece.label for piece in pieces if piece.kind in kinds and piece.bent]
+
+
 def distinct_parts(pieces, kinds=DRAWN_KINDS):
     """Return ``(piece, labels)`` for each distinct shape among the
-    ``pieces`` of ``kinds``: the first piece of that shape and the labels
-    of all of them. Treads come first, then risers, then stringers. Bent
-    boards are left out: no view of the part shows them unrolled.
+    ``pieces`` of ``kinds``: the first piece of that shape, the right way
+    up, and the labels of all of them. Treads come first, then risers, then
+    stringers. The ``curved_parts`` are left out.
     """
 
     found = {}
@@ -114,6 +197,7 @@ def distinct_parts(pieces, kinds=DRAWN_KINDS):
             and piece.frame is not None
             and len(piece.outline) >= 3
         ):
+            piece = _right_way_up(piece)
             found.setdefault(_shape_key(piece), (piece, []))[1].append(piece.label)
     return sorted(found.values(), key=lambda part: DRAWN_KINDS.index(part[0].kind))
 
@@ -196,6 +280,22 @@ def _part_frame(piece):
         outer.Rotation.multVec(along),
         outer.Rotation.multVec(across),
     )
+
+
+def _view_centre(piece):
+    """Return the centre of the view of ``piece``, in the frame of its outline.
+
+    Not view.getGeometricCenter(): once the part has been displayed, that one
+    comes from the mesh on screen, which is up to some millimetres off on curves.
+    """
+
+    origin, along, across = piece.frame
+    frame = FreeCAD.Placement(
+        origin, FreeCAD.Rotation(along, across, along.cross(across), "XYZ")
+    )
+    shape = piece.source.Shape.copy()
+    shape.Placement = frame.inverse().multiply(shape.Placement)
+    return shape.optimalBoundingBox(False, False).Center
 
 
 def part_silhouette(piece):
@@ -337,27 +437,82 @@ def _distance_to_outline(point, outline):
     return best
 
 
-class _Texts:
-    """The room the dimension texts placed so far take on the page."""
+def _text_box(place, along):
+    """Return the corners of the room of a text standing at ``place``,
+    running ``along`` a direction."""
 
-    def __init__(self):
-        self.boxes = []
-
-    def place(self, x, y, upright=False):
-        """Take the room of a text at ``(x, y)`` and tell whether it had it."""
-
-        half = (TEXT_HEIGHT / 2.0, TEXT_LENGTH / 2.0) if upright else (
-            TEXT_LENGTH / 2.0,
-            TEXT_HEIGHT / 2.0,
+    (x, y), (c, s) = place, along
+    return [
+        (x + a * c - b * s, y + a * s + b * c)
+        for a, b in (
+            (-TEXT_LENGTH / 2.0, -TEXT_HEIGHT / 2.0),
+            (TEXT_LENGTH / 2.0, -TEXT_HEIGHT / 2.0),
+            (TEXT_LENGTH / 2.0, TEXT_HEIGHT / 2.0),
+            (-TEXT_LENGTH / 2.0, TEXT_HEIGHT / 2.0),
         )
-        box = (x - half[0], y - half[1], x + half[0], y + half[1])
-        if any(
-            box[0] < other[2] and other[0] < box[2] and box[1] < other[3] and other[1] < box[3]
-            for other in self.boxes
-        ):
-            return False
+    ]
+
+
+def _meet(first, second):
+    """Tell whether two convex outlines, or a line and one, overlap: no
+    line along a side of either has them on its two sides."""
+
+    for outline in (first, second):
+        for (x1, y1), (x2, y2) in zip(outline, outline[1:] + outline[:1]):
+            spans = [
+                [(x2 - x1) * (y - y1) - (y2 - y1) * (x - x1) for x, y in points]
+                for points in (first, second)
+            ]
+            if max(spans[0]) <= min(spans[1]) or max(spans[1]) <= min(spans[0]):
+                return False
+    return True
+
+
+class _Texts:
+    """The room the dimension texts take on the page, clear of each other
+    and of ``lines``, those of the part and of the dimensions. They keep
+    clear of the thin ``leaders`` of the dimensions where they can."""
+
+    def __init__(self, lines=()):
+        self.boxes = []
+        self.lines = list(lines)
+        self.leaders = []
+
+    def place(self, places, along=(1.0, 0.0), span=0.0, always=False):
+        """Take the room of a text running ``along`` a direction at the first
+        of the ``places`` that has it, and return that place; ``None`` when
+        none has, or the first one with ``always``. The dimension line of a
+        distance is ``span`` long, under its text."""
+
+        found = [(place, _text_box(place, along)) for place in places]
+        free = [
+            (place, box)
+            for place, box in found
+            if not any(_meet(box, other) for other in self.boxes + self.lines)
+        ]
+        clear = [
+            (place, box)
+            for place, box in free
+            if not any(_meet(box, other) for other in self.leaders)
+        ]
+        choice = clear or free or (found if always else [])
+        if not choice:
+            return None
+        place, box = choice[0]
         self.boxes.append(box)
-        return True
+        if span > 0.0:
+            (x, y), (c, s) = place, along
+            # Texts read from the left, or from below: their line is under them.
+            if c < -1e-9 or (abs(c) <= 1e-9 and s < 0.0):
+                c, s = -c, -s
+            x, y = x + s * TEXT_HEIGHT / 2.0, y - c * TEXT_HEIGHT / 2.0
+            self.lines.append(
+                [
+                    (x - c * span / 2.0, y - s * span / 2.0),
+                    (x + c * span / 2.0, y + s * span / 2.0),
+                ]
+            )
+        return place
 
 
 def _add_dimension(page, view, kind, references, x, y):
@@ -382,9 +537,8 @@ def dimension_view(page, view, piece, silhouette=None):
     import TechDraw
 
     scale = float(view.Scale)
-    origin, _along, _across = _part_frame(piece)
-    shift = view.projectPoint(origin - view.getGeometricCenter())
-    outline = [(x + shift.x, y + shift.y) for x, y in piece.outline]
+    centre = _view_centre(piece)
+    outline = [(x - centre.x, y - centre.y) for x, y in piece.outline]
     edges = _numbered(view.getEdgeByIndex)
     vertices = [vertex.Point for vertex in _numbered(view.getVertexByIndex)]
 
@@ -404,10 +558,15 @@ def dimension_view(page, view, piece, silhouette=None):
         probe = (point[0] + normal[0], point[1] + normal[1])
         return normal if not point_in_outline(probe, outline) else (-normal[0], -normal[1])
 
-    texts = _Texts()
+    drawn = [
+        [(point.x * scale, point.y * scale) for point in edge.discretize(Deflection=0.01)]
+        for edge in edges
+        if edge.Length > 1e-6
+    ]
+    texts = _Texts([list(line) for points in drawn for line in zip(points, points[1:])])
     dimensions = []
     every = [
-        (x + shift.x, y + shift.y)
+        (x - centre.x, y - centre.y)
         for x, y in (silhouette if silhouette is not None else part_silhouette(piece))
     ]
     low = (min(x for x, _y in every), min(y for _x, y in every))
@@ -446,7 +605,15 @@ def dimension_view(page, view, piece, silhouette=None):
             )
             dimension.X = x
             dimension.Y = y
-        texts.place(x, y, upright=axis == 1)
+        texts.place(
+            [(x, y)],
+            (1.0 - axis, float(axis)),
+            (high[axis] - low[axis]) * scale,
+            always=True,
+        )
+        for point in (first_point, second_point):
+            start = (point[0] * scale, point[1] * scale)
+            texts.leaders.append([start, (start[0], y) if axis == 0 else (x, start[1])])
         dimensions.append(dimension)
 
     # Each straight edge's length, along it on the outside, the longest
@@ -469,10 +636,16 @@ def dimension_view(page, view, piece, silhouette=None):
             continue
         middle = ((start[0] + end[0]) / 2.0, (start[1] + end[1]) / 2.0)
         normal = outward(middle, (-direction[1], direction[0]))
-        x = middle[0] * scale + normal[0] * EDGE_OFFSET
-        y = middle[1] * scale + normal[1] * EDGE_OFFSET
-        if texts.place(x, y, upright=abs(direction[1]) > abs(direction[0])):
-            dimensions.append(_add_dimension(page, view, "Distance", [f"Edge{index}"], x, y))
+        place = texts.place(
+            [
+                (middle[0] * scale + normal[0] * offset, middle[1] * scale + normal[1] * offset)
+                for offset in EDGE_OFFSETS
+            ],
+            direction,
+            length * scale,
+        )
+        if place is not None:
+            dimensions.append(_add_dimension(page, view, "Distance", [f"Edge{index}"], *place))
 
     # Each arc's radius, once per radius.
     radii = set()
@@ -486,11 +659,17 @@ def dimension_view(page, view, piece, silhouette=None):
         if reach < 1e-6:
             continue
         inward = ((centre[0] - middle[0]) / reach, (centre[1] - middle[1]) / reach)
-        x = middle[0] * scale + inward[0] * RADIUS_OFFSET
-        y = middle[1] * scale + inward[1] * RADIUS_OFFSET
-        if texts.place(x, y):
+        # The text of a radius runs along it.
+        place = texts.place(
+            [
+                (middle[0] * scale + inward[0] * offset, middle[1] * scale + inward[1] * offset)
+                for offset in RADIUS_OFFSETS
+            ],
+            inward,
+        )
+        if place is not None:
             radii.add(round(curve.Radius, 1))
-            dimensions.append(_add_dimension(page, view, "Radius", [f"Edge{index}"], x, y))
+            dimensions.append(_add_dimension(page, view, "Radius", [f"Edge{index}"], *place))
 
     # The angle of each corner between two straight edges that is not square.
     for position, first in enumerate(lines):
@@ -519,18 +698,27 @@ def dimension_view(page, view, piece, silhouette=None):
                 continue
             bisector = (arms[0][0] + arms[1][0], arms[0][1] + arms[1][1])
             reach = math.hypot(*bisector)
-            x = apex[0] * scale + bisector[0] / reach * ANGLE_OFFSET
-            y = apex[1] * scale + bisector[1] / reach * ANGLE_OFFSET
-            if texts.place(x, y):
+            bisector = (bisector[0] / reach, bisector[1] / reach)
+            # The text of an angle runs along its arc, square to the bisector.
+            place = texts.place(
+                [
+                    (apex[0] * scale + bisector[0] * offset, apex[1] * scale + bisector[1] * offset)
+                    for offset in ANGLE_OFFSETS
+                ],
+                (-bisector[1], bisector[0]),
+            )
+            if place is not None:
                 dimensions.append(
-                    _add_dimension(page, view, "Angle", [f"Edge{first}", f"Edge{second}"], x, y)
+                    _add_dimension(
+                        page, view, "Angle", [f"Edge{first}", f"Edge{second}"], *place
+                    )
                 )
     return dimensions
 
 
-def _notes(piece, size, labels):
+def _notes(piece, size, labels, side=None):
     """Return the lines told above a part of ``size``, its length and
-    width: how many, and cut from what."""
+    width: how many, cut from what, and the ``side`` its view shows."""
 
     # The stock is rounded up to the millimetre, as in the bill of materials.
     sizes = [math.ceil(value - 0.05) for value in (piece.thickness, *size)]
@@ -539,6 +727,7 @@ def _notes(piece, size, labels):
         translate("BIM", "Smallest plank: {} × {} × {} mm (thickness × length × width)").format(
             *sizes
         ),
+        *([side] if side else []),
     ]
 
 
@@ -557,6 +746,14 @@ def make_stair_drawings(stair, pieces, settings):
     document = stair.Document
     group = _drawings_group(stair, create=True)
     materials = stair_materials(stair)[1]
+    treads = [part for kind, part in _members(stair) if kind == "Tread"]
+    # Parts of one shape may show different sides, as a left and a right one:
+    # their page then tells none.
+    sides = {}
+    for piece in pieces:
+        if piece.kind in settings.kinds and piece.frame is not None:
+            piece = _right_way_up(piece)
+            sides.setdefault(_shape_key(piece), set()).add(_shown_side(piece, treads))
     drawn = []
     for number, (piece, labels) in enumerate(parts, start=1):
         silhouette = part_silhouette(piece)
@@ -602,7 +799,9 @@ def make_stair_drawings(stair, pieces, settings):
 
         notes = document.addObject("TechDraw::DrawViewAnnotation", f"{stair.Name}_Notes")
         page.addView(notes)
-        notes.Text = _notes(piece, size, labels)
+        shown = sides[_shape_key(piece)]
+        side = next(iter(shown)) if len(shown) == 1 else None
+        notes.Text = _notes(piece, size, labels, side)
         notes.TextSize = NOTES_TEXT_SIZE
         notes.X = space[0] + space[2] / 2.0
         notes.Y = space[1] + space[3] - NOTES_ROOM / 2.0

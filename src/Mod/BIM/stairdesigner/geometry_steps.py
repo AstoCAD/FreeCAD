@@ -348,8 +348,43 @@ def _continued_section_endpoint(
     return min(candidates, key=lambda candidate: candidate[0])[1]
 
 
+def _ends_within_outline_edge(section, footprint):
+    """Return the ends of ``section`` past which an edge of the ``footprint``
+    runs on in line with it, each with the direction to the other end.
+
+    The first or last section of a stair entered or left from the side lies
+    on the flight's side, and the side runs on past the opening.
+    """
+
+    length = math.dist(section.left, section.right)
+    if length < 1e-9:
+        return []
+    tolerance = max(footprint.BoundBox.DiagonalLength * 1e-7, 1e-6)
+    ends = []
+    for end, other in ((section.left, section.right), (section.right, section.left)):
+        inward = tuple((other[axis] - end[axis]) / length for axis in (0, 1))
+        for edge in footprint.Edges:
+            middle = (edge.FirstParameter + edge.LastParameter) / 2.0
+            if abs(edge.curvatureAt(middle)) > 1e-9 or len(edge.Vertexes) < 2:
+                continue
+            offsets = [
+                (vertex.Point.x - end[0], vertex.Point.y - end[1]) for vertex in edge.Vertexes
+            ]
+            if any(abs(x * inward[1] - y * inward[0]) > tolerance for x, y in offsets):
+                continue
+            stations = [x * inward[0] + y * inward[1] for x, y in offsets]
+            if min(stations) < -tolerance and max(stations) > tolerance:
+                ends.append((end, inward))
+                break
+    return ends
+
+
 def _section_band_faces(section, footprint, distance):
-    """Return the footprint band between a section and its parallel offset."""
+    """Return the footprint band between a section and its parallel offset.
+
+    A section lying on the outline has its band beside itself alone, not
+    along the rest of the side it lies on.
+    """
 
     if abs(distance) < 1e-9:
         return []
@@ -371,6 +406,8 @@ def _section_band_faces(section, footprint, distance):
         extent,
     )
     clipped = footprint.common(after_start).common(before_end)
+    for end, inward in _ends_within_outline_edge(section, footprint):
+        clipped = clipped.common(_half_plane_face(end, inward, extent))
     candidates = clipped.Faces
     if not candidates:
         return []

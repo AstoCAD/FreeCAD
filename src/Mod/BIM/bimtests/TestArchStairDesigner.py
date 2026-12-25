@@ -3620,14 +3620,23 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
             if piece.kind in ("Stringer", "Tread")
         }
         self.assertEqual(len(sources), 15)
-        stocks, unplaced = lay_out(list(sources.items()), 3000.0, 700.0, 5.0)
+        # Laid 4 mm apart: 5 mm, the inner board carrying the last steps of
+        # the exit takes a fourth panel.
+        stocks, unplaced = lay_out(list(sources.items()), 3000.0, 700.0, 4.0)
         self.assertEqual(unplaced, [])
         self.assertEqual(len(stocks), 3)
         self.assertEqual(
             sorted(item.part for stock in stocks for item in stock.placed), sorted(sources)
         )
         for stock in stocks:
-            self._check_stock(stock, sources, 5.0)
+            self._check_stock(stock, sources, 4.0)
+        boxes = {}
+        for part, outline in sources.items():
+            length = max(x for x, _y in outline) - min(x for x, _y in outline)
+            height = max(y for _x, y in outline) - min(y for _x, y in outline)
+            boxes[part] = [(0.0, 0.0), (length, 0.0), (length, height), (0.0, height)]
+        stocks, _unplaced = lay_out(list(boxes.items()), 3000.0, 700.0, 4.0)
+        self.assertEqual(len(stocks), 4)
         # Their rectangles cover most of the three panels, their wood
         # some two thirds.
         rectangles = sum(
@@ -5543,6 +5552,7 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
             panel._select_data(owner, "Upper board")
             self.assertTrue(getattr(part, f"Override{name}CornerBlock"))
             self.assertEqual(getattr(part, f"{name}CornerBlock"), "Upper board")
+            panel._regenerate()
             self.assertEqual(self._corner_keeper(stair, side, centre), upper)
             _kind, side, centre, lower, *_rest = corners[1]
             self.assertEqual(self._corner_keeper(stair, side, centre), lower)
@@ -9181,12 +9191,14 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
         self.assertAlmostEqual(circular_shape.BoundBox.ZMin, -100.0)
 
     def _turning_stair(self, *flights, **settings):
-        """A stair of flights 2700 long and 900 wide, each turning left, with
-        the properties given for each of them and for the stair."""
+        """A stair of flights 2700 long, or ``FlightLength``, and 900 wide, each
+        turning left, with the properties given for each of them and for the
+        stair."""
 
+        length = settings.pop("FlightLength", 2700.0)
         stair = make_stair(
             floor_height=2800.0,
-            flight_length=2700.0,
+            flight_length=length,
             width=900.0,
             steps=15,
             stair_type=settings.pop("StairType", "Wood"),
@@ -9197,7 +9209,7 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
                 resize_flights(
                     stair,
                     len(flights),
-                    length=2700.0,
+                    length=length,
                     width=900.0,
                     rotations=["Left"] * (len(flights) - 1),
                 )
@@ -9408,6 +9420,200 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
                     self.assertAlmostEqual(newel.ZMin, top, places=6)
                 else:
                     self.assertLess(newel.ZMin, top - stair.StepThickness.Value)
+
+    def test_pickets_beside_a_turned_exit_stand_on_their_steps(self):
+        # The last riser lies in line with the side left by: the steps along
+        # the rest of that side are lower than the floor it leads to.
+        for side, count in (("Left", 1), ("Right", 1), ("Left", 2)):
+            with self.subTest(side=side, flights=count):
+                flights = [{f"{side}HandrailEnabled": True} for _ in range(count)]
+                flights[-1]["ExitDirection"] = f"To {side.lower()}"
+                stair = self._turning_stair(*flights, StairType="Concrete")
+                concrete = stair.ConcreteGeometry.Shape
+                pickets = [
+                    part.Shape
+                    for part in stair.HandrailsGroup.Group
+                    if part.StairDesignerRole == "HandrailPicket"
+                ]
+                self.assertGreater(len(pickets), 10)
+                for picket in pickets:
+                    foot = picket.BoundBox.Center
+                    # Fixed through its middle, which is on the side's edge.
+                    tops = [
+                        self._top_at(concrete, foot.x + x, foot.y + y)
+                        for x, y in ((0.0, -1.0), (0.0, 1.0), (-1.0, 0.0), (1.0, 0.0))
+                    ]
+                    top = max(top for top in tops if top is not None)
+                    self.assertAlmostEqual(picket.BoundBox.ZMin, top, places=3)
+                    self.assertGreater(picket.BoundBox.ZLength, 500.0)
+
+    def test_last_riser_of_a_turned_exit_is_as_long_as_the_opening(self):
+        # Dressing a cast stair, it ran along the whole side, through the rail.
+        for side in ("Left", "Right"):
+            for width in (0.0, 700.0):
+                with self.subTest(side=side, width=width):
+                    stair = self._turning_stair(
+                        {
+                            "ExitDirection": f"To {side.lower()}",
+                            "ExitWidth": width,
+                            f"{side}HandrailEnabled": True,
+                        },
+                        StairType="Concrete",
+                        StepsEnabled=True,
+                    )
+                    last = max(self._steps_by_index(stair, "Riser").items())[1]
+                    self.assertAlmostEqual(last.BoundBox.XMax, 2700.0, places=3)
+                    self.assertAlmostEqual(last.BoundBox.XLength, width or 900.0, places=3)
+                    for part in stair.HandrailsGroup.Group:
+                        self.assertLess(part.Shape.common(last).Volume, 1.0)
+
+    def test_concrete_lengthened_at_a_turned_exit_stays_beside_the_opening(self):
+        # Where it joins the last step it does not rise along the whole side,
+        # as a sheet a hundredth of a millimetre thick.
+        for side, edge, inside in (("Left", 899.995, 890.0), ("Right", 0.005, 10.0)):
+            with self.subTest(side=side):
+                stair = self._turning_stair(
+                    {"ExitDirection": f"To {side.lower()}"},
+                    StairType="Concrete",
+                    TopCutDistance=100.0,
+                )
+                concrete = stair.ConcreteGeometry.Shape
+                self.assertTrue(concrete.isValid())
+                self.assertAlmostEqual(
+                    self._top_at(concrete, 500.0, edge),
+                    self._top_at(concrete, 500.0, inside),
+                    places=3,
+                )
+
+    def test_a_turned_entry_before_another_flight_keeps_its_outer_newel(self):
+        # The rail along the entry and the one along the flight meet in it.
+        for entry, side, corner in (("left", "Right", 0.0), ("right", "Left", 900.0)):
+            for stringers in ("Housed stringer", "Notched stringer"):
+                with self.subTest(entry=entry, stringers=stringers):
+                    flight = {
+                        "LeftStringerType": stringers,
+                        "RightStringerType": stringers,
+                        f"{side}HandrailEnabled": True,
+                    }
+                    stair = self._turning_stair(
+                        {**flight, "EntryDirection": f"From {entry}"}, flight
+                    )
+                    posts = [post.Shape for post in self._handrail_posts(stair)]
+                    self.assertEqual(len(posts), 4)
+                    newel = [
+                        post
+                        for post in posts
+                        if abs(post.BoundBox.Center.x) < 60.0
+                        and abs(post.BoundBox.Center.y - corner) < 60.0
+                    ]
+                    self.assertEqual(len(newel), 1)
+                    rails = [
+                        part.Shape
+                        for part in stair.HandrailsGroup.Group
+                        if part.StairDesignerRole == "HandrailTopRail" and part.FlightIndex == 1
+                    ]
+                    self.assertEqual(len(rails), 2)
+                    for rail in rails:
+                        self.assertLess(rail.distToShape(newel[0])[0], 1e-6)
+                    # The newel between the flights hangs on the boards there.
+                    self.assertEqual(sum(post.BoundBox.ZMin < 500.0 for post in posts), 2)
+
+    def test_boards_carry_the_first_steps_of_a_turned_entry_without_a_newel(self):
+        # The steps fan out from the entry's inner corner. Without a handrail
+        # on that side no newel stands there: the board's end takes them.
+        for entry, side, other in (("left", "Left", "Right"), ("right", "Right", "Left")):
+            for flights in (1, 2):
+                for outer_rail in (False, True):
+                    with self.subTest(entry=entry, flights=flights, outer_rail=outer_rail):
+                        flight = {
+                            "LeftStringerType": "Housed stringer",
+                            "RightStringerType": "Housed stringer",
+                            f"{other}HandrailEnabled": outer_rail,
+                        }
+                        stair = self._turning_stair(
+                            {**flight, "EntryDirection": f"From {entry}"},
+                            *[flight] * (flights - 1),
+                        )
+                        boards = [
+                            part.Shape for part in stair.StringersGroup.Group if part.Side == side
+                        ]
+                        for role in ("Tread", "Riser"):
+                            steps = self._steps_by_index(stair, role)
+                            for index in (1, 2, 3):
+                                gap = min(
+                                    steps[index].distToShape(board)[0] for board in boards
+                                )
+                                self.assertLess(gap, 1e-3)
+
+    def test_boards_reach_up_to_the_last_steps_of_a_turned_exit_without_a_newel(self):
+        # As at the entry. The board ends with the lowest nosing at the exit's
+        # inner corner: it houses the steps up to there, and its end stays up
+        # to 50 mm under the last tread and 90 mm under the riser on that. In
+        # a shorter flight three nosings share the corner, not two, and these
+        # stay a rise further above it.
+        for exit_side, side, other in (("left", "Left", "Right"), ("right", "Right", "Left")):
+            for flights, length in ((1, 3500.0), (2, 1930.0)):
+                for outer_rail in (False, True):
+                    with self.subTest(exit=exit_side, flights=flights, outer_rail=outer_rail):
+                        flight = {
+                            "LeftStringerType": "Housed stringer",
+                            "RightStringerType": "Housed stringer",
+                            f"{other}HandrailEnabled": outer_rail,
+                        }
+                        stair = self._turning_stair(
+                            *[flight] * (flights - 1),
+                            {**flight, "ExitDirection": f"To {exit_side}"},
+                            FlightLength=length,
+                        )
+                        boards = [
+                            part.Shape for part in stair.StringersGroup.Group if part.Side == side
+                        ]
+                        for role, last, gap in (("Tread", 14, 50.0), ("Riser", 15, 90.0)):
+                            steps = self._steps_by_index(stair, role)
+                            for index in range(last - 2, last + 1):
+                                distance = min(
+                                    steps[index].distToShape(board)[0] for board in boards
+                                )
+                                self.assertLess(
+                                    distance,
+                                    gap if index == last else 1e-3,
+                                    f"{role} {index}",
+                                )
+
+    def test_the_newel_before_a_flight_with_a_turned_exit_ends_above_its_rails(self):
+        # It took the height of the rail along the exit, a flight higher.
+        for stringers in ("Housed stringer", "Notched stringer"):
+            with self.subTest(stringers=stringers):
+                flight = {
+                    "LeftStringerType": stringers,
+                    "RightStringerType": stringers,
+                    "RightHandrailEnabled": True,
+                }
+                stair = self._turning_stair(flight, {**flight, "ExitDirection": "To left"})
+                posts = [post.Shape for post in self._handrail_posts(stair)]
+                self.assertEqual(len(posts), 4)
+                newel = min(
+                    posts, key=lambda post: abs(post.BoundBox.YMin) - post.BoundBox.XMax
+                )
+                rails = [
+                    part.Shape
+                    for part in stair.HandrailsGroup.Group
+                    if part.StairDesignerRole == "HandrailTopRail"
+                    and part.Shape.distToShape(newel)[0] < 1e-6
+                ]
+                self.assertEqual(len(rails), 2)
+                box = newel.BoundBox
+                box.enlarge(1.0)
+                near = max(
+                    rail.common(
+                        Part.makeBox(
+                            box.XLength, box.YLength, 10000.0, FreeCAD.Vector(box.XMin, box.YMin, 0.0)
+                        )
+                    ).BoundBox.ZMax
+                    for rail in rails
+                )
+                self.assertGreater(newel.BoundBox.ZMax, near)
+                self.assertLess(newel.BoundBox.ZMax, near + 150.0)
 
     def test_top_post_of_a_cast_stair_stands_on_the_upper_floor(self):
         rail = {"RightHandrailEnabled": True}

@@ -505,10 +505,8 @@ class StepPanelMixin:
         self.blondel_value.setValue(_value(self.stair.BlondelValue))
         compliant = bool(self.stair.BlondelCompliant)
         warning = translate(
-            "BIM",
-            "Blondel law is outside "
-            f"{BLONDEL_MINIMUM:.0f}-{BLONDEL_MAXIMUM:.0f} mm.",
-        )
+            "BIM", "Two risers and one going should add up to {} to {} mm"
+        ).format(f"{BLONDEL_MINIMUM:.0f}", f"{BLONDEL_MAXIMUM:.0f}")
         if compliant:
             self.blondel_label.setText(translate("BIM", "Stair rule"))
             self.blondel_label.setStyleSheet("")
