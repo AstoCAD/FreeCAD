@@ -80,3 +80,13 @@ class TestRmlLegacyPost(PathTestUtils.PathTestBase):
             postprocessor.export([self.obj], filename, "")
             with open(filename) as f:
                 self.assertEqual(f.read(), EXPECTED)
+
+    def test030_annotated_drill_command(self):
+        """The annotations of a drill cycle are not read as a part of its coordinates."""
+        drill = Path.Command("G81", {"X": 10.0, "Y": 10.0, "Z": -1.0, "R": 2.0, "F": 100.0})
+        self.obj.Path = Path.Path([drill])
+        plain = postprocessor.export([self.obj], "-", "")
+        self.assertIn("Z400,400,-40;", plain)
+        drill.Annotations = {"RetractMode": "G98"}
+        self.obj.Path = Path.Path([drill])
+        self.assertEqual(postprocessor.export([self.obj], "-", ""), plain)

@@ -251,6 +251,8 @@ def parse(inputstring):
     # treat the input line by line
     lines = inputstring.split("\n")
     for line in lines:
+        # annotations of a command follow it as "; key:value"
+        line = line.partition(";")[0].strip()
         if not line:
             continue
         parsed = PostUtils.stringsplit(line)
