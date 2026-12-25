@@ -393,6 +393,18 @@ class TestFreehandBSplineGui(unittest.TestCase):
         self.Core.QCoreApplication.sendPostedEvents(None, self.Core.QEvent.DeferredDelete)
         self.assertIsNone(self.gl.findChild(self.Widgets.QAbstractSpinBox, "pointCoordinateEditor"))
 
+    def test_decimal_comma_in_the_point_table(self):
+        """A coordinate can be typed the way the language of the user writes it."""
+        locale = self.Core.QLocale
+        old = locale()
+        locale.setDefault(locale(locale.German))
+        try:
+            for text, value in (("2,5", 2.5), ("1.5", 1.5), ("no number", 1.5), ("1.234,5", 1.5)):
+                self.table.item(0, 2).setText(text)
+                self.assertAlmostEqual(self.curve.Points[0].x, value)
+        finally:
+            locale.setDefault(old)
+
     def test_edit_after_deleting_body_reference(self):
         import Part
 

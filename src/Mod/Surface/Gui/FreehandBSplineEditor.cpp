@@ -11,6 +11,7 @@
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
+#include <QLocale>
 #include <QMouseEvent>
 #include <QPushButton>
 #include <QSignalBlocker>
@@ -323,7 +324,13 @@ FreehandBSplineEditor::FreehandBSplineEditor(ViewProviderFreehandBSpline* provid
             return;
         }
         bool valid = false;
-        double value = table->item(row, column)->text().toDouble(&valid);
+        const QString text = table->item(row, column)->text();
+        double value = text.toDouble(&valid);
+        if (!valid) {
+            QLocale locale;  // such as a decimal comma
+            locale.setNumberOptions(QLocale::RejectGroupSeparator);
+            value = locale.toDouble(text, &valid);
+        }
         if (!valid || !std::isfinite(value)) {
             refresh();
             return;
