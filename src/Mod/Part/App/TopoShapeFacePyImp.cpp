@@ -236,7 +236,9 @@ bool holesOrientedInsideOuter(const TopoDS_Face& face)
 
 // BRepBuilderAPI_MakeFace::Add() takes the hole wires as they are. A hole wire oriented
 // like the outer wire gives an invalid face that bounds the wrong side of the hole:
-// re-orient the wires. A valid face is returned unchanged.
+// re-orient the wires. A valid face is returned unchanged, and so is a face with an edge that has
+// no pcurve on it, e.g. a wire projected onto a cylinder: FixOrientation() throws without the
+// pcurves. TopoShapeFacePy::validate() adds them and then orients the wires.
 TopoDS_Face fixHoleOrientation(const TopoDS_Face& face)
 {
     // the common case, correctly oriented holes: FixOrientation() would not change the face,
@@ -246,6 +248,13 @@ TopoDS_Face fixHoleOrientation(const TopoDS_Face& face)
     }
     BRepCheck_Analyzer aChecker(face);
     if (!aChecker.IsValid()) {
+        for (TopExp_Explorer it(face, TopAbs_EDGE); it.More(); it.Next()) {
+            double first {};
+            double last {};
+            if (BRep_Tool::CurveOnSurface(TopoDS::Edge(it.Current()), face, first, last).IsNull()) {
+                return face;
+            }
+        }
         ShapeFix_Face fix(face);
         if (fix.FixOrientation()) {
             return fix.Face();

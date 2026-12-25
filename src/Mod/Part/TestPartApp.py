@@ -143,6 +143,29 @@ class PartTestCases(unittest.TestCase):
         # a single wire is unchanged
         self.assertAlmostEqual(Part.Face([Part.makePolygon(outer + [outer[0]])]).Area, 600.0)
 
+    def testCurvedFaceHoleWithoutPcurves(self):
+        # A wire projected onto a curved face has no pcurves on it. cutHoles() and
+        # Part.Face(face, wire) raised "Bnd_Box is void" instead of returning the face
+        # that validate() completes.
+        def curvedFace():
+            solid = Part.makeCylinder(5, 20, App.Vector(), App.Vector(0, 0, 1), 180)
+            return next(f for f in solid.Faces if isinstance(f.Surface, Part.Cylinder))
+
+        circle = Part.Wire(Part.makeCircle(2, App.Vector(0, 20, 10), App.Vector(0, 1, 0)))
+        projection = curvedFace().makeParallelProjection(circle, App.Vector(0, 1, 0))
+        wire = Part.Wire(Part.sortEdges(projection.Edges)[0])
+        area = curvedFace().Area
+        for name, hole in (("forward", wire), ("reversed", wire.reversed())):
+            cut = curvedFace()
+            cut.cutHoles([hole.copy()])
+            for kind, face in (("cutHoles", cut), ("Face", Part.Face(curvedFace(), hole.copy()))):
+                with self.subTest(wire=name, kind=kind):
+                    self.assertEqual(len(face.Wires), 2)
+                    face.validate()
+                    self.assertTrue(face.isValid())
+                    self.assertEqual(len(face.Wires), 2)
+                    self.assertLess(face.Area, area - 12.0)
+
     def testFaceFromWiresHoleOrientationCases(self):
         # Correctly oriented holes are kept as given (no re-oriented copies), also with many
         # holes, and wire layouts that are not an outer wire with holes inside are left as
