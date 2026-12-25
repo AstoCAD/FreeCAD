@@ -519,7 +519,11 @@ class TestMacroFilenameExactPreferenceGui(unittest.TestCase):
                 if entries:
                     self.assertEqual(entries[0][:2], (tag, self.command_name))
                     remover(self.command_name)
-        self.assertEqual(self._tree(self.base, "Macro"), self.macro_before)
+        expected_macro = self.macro_before
+        if self.persisted_macros_before is None:
+            # Adding a macro action creates the persisted macro group, left empty on removal.
+            expected_macro = self._with_empty_path(expected_macro, ("Macros",))
+        self.assertEqual(self._tree(self.base, "Macro"), expected_macro)
         self.assertEqual(self._tree(self.preferences, "Macro"), self.macro_preferences_before)
         self.assertEqual(self._tree(self.preferences, "Shortcut"), self.shortcut_before)
         expected_workbench = self.workbench_before
