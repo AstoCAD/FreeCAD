@@ -630,7 +630,7 @@ class _ViewProviderPanel(ArchComponent.ViewProviderComponent):
                                         c[0],
                                         c[1],
                                         c[2],
-                                        1.0 - float(mat.Material["Transparency"]),
+                                        1.0 - float(mat.Material["Transparency"]) / 100.0,
                                     )
                                 cols.extend([c for j in range(len(obj.Shape.Solids[i].Faces))])
                             if obj.ViewObject.DiffuseColor != cols:

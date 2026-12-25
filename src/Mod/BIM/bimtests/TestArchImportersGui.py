@@ -265,6 +265,24 @@ class TestArchImportersGui(TestArchBaseGui):
                 finally:
                     App.closeDocument(document.Name)
 
+    def test_multi_material_transparency(self):
+        """The transparency of the layers of a wall is a percentage."""
+        import Arch
+
+        glass = Arch.makeMaterial("Glass", color=(0.0, 0.0, 1.0), transparency=40)
+        brick = Arch.makeMaterial("Brick", color=(1.0, 0.0, 0.0))
+        layers = Arch.makeMultiMaterial()
+        layers.Materials = [glass, brick]
+        layers.Thicknesses = [100.0, 100.0]
+        layers.Names = ["Glass", "Brick"]
+        wall = Arch.makeWall(length=1000, width=200, height=1000)
+        wall.Material = layers
+        self.document.recompute()
+        self.assertEqual(len(wall.Shape.Solids), 2)
+        alphas = sorted({round(color[3], 2) for color in wall.ViewObject.DiffuseColor})
+        self.assertEqual(alphas, [0.6, 1.0])
+
+
 SH3D_HOME = """<?xml version='1.0'?>
 <home version='7200' name='0-JoinWall.sh3d' camera='topCamera' wallHeight='250.0'>
   <property name='com.eteks.sweethome3d.SweetHome3D.CatalogPaneDividerLocation' value='327'/>
