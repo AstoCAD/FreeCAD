@@ -17,6 +17,9 @@ mv ${conda_env}/bin ${conda_env}/bin_tmp
 mkdir ${conda_env}/bin
 cp ${conda_env}/bin_tmp/AstoCAD ${conda_env}/bin/
 cp ${conda_env}/bin_tmp/AstoCADcmd ${conda_env}/bin/
+# The names in FreeCAD, for scripts and addons: "AstoCAD.AppImage freecadcmd script.py"
+ln -s AstoCAD ${conda_env}/bin/freecad
+ln -s AstoCADcmd ${conda_env}/bin/freecadcmd
 cp ${conda_env}/bin_tmp/branding.xml ${conda_env}/bin/
 cp ${conda_env}/bin_tmp/ccx ${conda_env}/bin/
 cp ${conda_env}/bin_tmp/python ${conda_env}/bin/

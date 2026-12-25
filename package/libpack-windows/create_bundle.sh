@@ -60,6 +60,15 @@ find "${copy_dir}" -name \*.lib -delete
 find "${copy_dir}" -name \*.exp -delete
 rm -rf "${copy_dir}/include"
 
+# Name and brand the program as package/bundle/build.sh does for the other bundles. Without
+# branding.xml it would run as FreeCAD and use the settings folder of an installed FreeCAD.
+branding_dir="${repo_root}/package/bundle/branding"
+cp "${copy_dir}/bin/FreeCAD.exe" "${copy_dir}/bin/AstoCAD.exe"
+cp "${copy_dir}/bin/FreeCADCmd.exe" "${copy_dir}/bin/AstoCADcmd.exe"
+cp "${branding_dir}/branding.xml" "${copy_dir}/bin/"
+mkdir -p "${copy_dir}/share/Gui/AstoCAD"
+cp -r "${branding_dir}/"* "${copy_dir}/share/Gui/AstoCAD/"
+
 # Qt needs to find its plugins relative to the executable directory.
 if [ ! -f "${copy_dir}/bin/qt.conf" ]; then
     printf '[Paths]\nPrefix = ..\n' > "${copy_dir}/bin/qt.conf"

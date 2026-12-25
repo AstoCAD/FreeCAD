@@ -24,7 +24,7 @@ AstoCAD wouldn't be possible without the FreeCAD community.
       </CopyrightInfo>
     <LicenseInfo>AstoCAD is based on the FreeCAD project and released under the terms of the LGPL2.1+ License.\n</LicenseInfo>
     <CreditsInfo>AstoCAD wouldn't be possible without the FreeCAD community.\n</CreditsInfo>
-    <DesktopFileName>com.astocad.desktop</DesktopFileName>
+    <DesktopFileName>com.astocad</DesktopFileName>
     <WindowIcon>share/Gui/AstoCAD/AstoCAD.svg</WindowIcon>
     <ProgramIcons>share/Gui/AstoCAD</ProgramIcons>
     <SplashScreen>AstoCAD-splash</SplashScreen>
