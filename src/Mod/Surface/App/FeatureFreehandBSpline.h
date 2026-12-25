@@ -24,6 +24,8 @@ public:
     void setPointSupport(int index, App::DocumentObject* object, const std::string& subname);
     App::PropertyLinkSubList TangentSupport;
     App::PropertyIntegerList TangentPointIndices;
+    /// Placements of the groups of the references at the last calculation, see haveGroupsMoved()
+    App::PropertyPlacementList InputGroupPlacements;
     std::vector<std::string> tangentChoices(int index) const;
     void setPointTangent(int index, const std::string& subname);
     void remapSupports(const std::vector<int>& retained);

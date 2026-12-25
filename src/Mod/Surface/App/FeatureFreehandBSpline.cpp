@@ -100,6 +100,14 @@ FreehandBSpline::FreehandBSpline()
         App::Prop_None,
         "Interpolate marked spans as straight lines"
     );
+    ADD_PROPERTY_TYPE(
+        InputGroupPlacements,
+        (Base::Placement()),
+        "Attachment",
+        App::PropertyType(App::Prop_Output | App::Prop_Hidden | App::Prop_ReadOnly),
+        "Placements of the groups of the references at the last calculation"
+    );
+    InputGroupPlacements.setValues(std::vector<Base::Placement>());
 }
 
 short FreehandBSpline::mustExecute() const
@@ -107,6 +115,9 @@ short FreehandBSpline::mustExecute() const
     return TangentSupport.isTouched() || TangentPointIndices.isTouched() || Support.isTouched()
             || SupportPointIndices.isTouched() || SupportParameters.isTouched() || Points.isTouched()
             || Periodic.isTouched() || Parameterization.isTouched() || LinearSegments.isTouched()
+            || haveGroupsMoved(this, Support.getValues(), InputGroupPlacements.getValues())
+            // A locked point stays where its reference is when the curve is moved
+            || (Placement.isTouched() && Support.getSize() > 0)
         ? 1
         : Part::Spline::mustExecute();
 }
@@ -694,6 +705,7 @@ App::DocumentObjectExecReturn* FreehandBSpline::execute()
 {
     try {
         updateSupportedPoints(false);
+        InputGroupPlacements.setValues(groupPlacements(this, Support.getValues()));
         Part::TopoShape result(BRepBuilderAPI_MakeEdge(interpolate()).Edge());
         result.setTransform(Placement.getValue().toMatrix());
         Shape.setValue(result);

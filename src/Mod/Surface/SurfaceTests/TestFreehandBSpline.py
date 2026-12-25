@@ -128,6 +128,31 @@ class TestFreehandBSpline(unittest.TestCase):
         part.addObject(inside)
         check(inside, part.Placement, outer, App.Placement())
 
+    def test_point_support_follows_a_moved_part(self):
+        """Moving the Part of a reference, or of the curve, takes the locked point along."""
+        support = self.doc.addObject("Part::Feature", "Support")
+        support.Shape = Part.makeLine(App.Vector(0, 2, 0), App.Vector(20, 2, 0))
+        part = self.doc.addObject("App::Part", "Part")
+        part.addObject(support)
+        container = self.doc.addObject("App::Part", "Container")
+        curve = self.curve([(0, 0, 0), (5, 8, 0), (15, 0, 0)])
+        container.addObject(curve)
+        curve.Support = [(support, ("Vertex1",))]
+        curve.SupportPointIndices = [0]
+        curve.SupportParameters = [App.Vector()]
+        self.doc.recompute()
+        self.assertEqual(curve.Points[0], App.Vector(0, 2, 0))
+        part.Placement.Base = App.Vector(100, 0, 0)
+        self.doc.recompute()
+        self.assertEqual(curve.Points[0], App.Vector(100, 2, 0))
+        container.Placement.Base = App.Vector(0, 50, 0)
+        self.doc.recompute()
+        self.assertEqual(curve.Points[0], App.Vector(100, -48, 0))
+        curve.Placement.Base = App.Vector(0, 0, 30)
+        self.doc.recompute()
+        self.assertEqual(curve.Points[0], App.Vector(100, -48, -30))
+        self.assertFalse(curve.MustExecute)
+
     def test_reference_tangents(self):
         curve = self.curve([(0, 0, 0), (5, 8, 3), (15, 0, 0)])
         support = self.doc.addObject("Part::Feature", "TangentEdge")
