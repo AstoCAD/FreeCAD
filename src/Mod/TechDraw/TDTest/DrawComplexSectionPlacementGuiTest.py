@@ -72,7 +72,7 @@ class TestComplexSectionPlacementGui(unittest.TestCase):
         while time.monotonic() < deadline:
             self._pump()
             latest = self._geometry(view)
-            finished = "Up-to-date" in view.State
+            finished = view.isProjectionReady() and "Up-to-date" in view.State
             if latest == previous and finished:
                 stable += 1
             else:
