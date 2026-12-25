@@ -1229,6 +1229,9 @@ class ReviewTest(unittest.TestCase):
         self.assertEqual(list(pipe.SegmentDiameters), overrides)
 
         samples.setValue(6)
+        session._drop_tool_indices = Mock()
+        session._clear_editor_selection = Mock()
+        session._refresh_symmetry = Mock()
         session._pipe_samples_changed(key, samples)
         self.assertIn('"samples": 6', pipe.SegmentSamples[0])
 
@@ -2059,6 +2062,165 @@ class ReviewTest(unittest.TestCase):
                 self.assertEqual(obj.Symmetric, symmetric)
                 self.assertEqual(session.symmetric.isChecked(), symmetric)
                 session.accept()
+
+    def _edit_form(self, create, **properties):
+        """Return an editable Form and its edit session, with undo switched on."""
+        import FreeCADGui as Gui
+        from PySide import QtWidgets
+        from Forms.edit import active_form_session
+
+        self.doc.UndoMode = 1
+        self.doc.openTransaction("Create form")
+        obj = create(self.doc)
+        for name, value in {"CageMode": "Editable", **properties}.items():
+            setattr(obj, name, value)
+        self.doc.recompute()
+        self.doc.commitTransaction()
+        Gui.getDocument(self.doc.Name).setEdit(obj, 0)
+        QtWidgets.QApplication.processEvents()
+        return obj, active_form_session(obj)
+
+    @unittest.skipUnless(App.GuiUp, "Edit sessions require FreeCADGui")
+    def test_gui_renumbered_controls_close_the_tools_that_captured_them(self):
+        from PySide import QtWidgets
+        from Forms.operations import insert_edge_loop
+
+        for change in ("undo", "segments"):
+            for tool in ("flatten", "straighten"):
+                with self.subTest(change=change, tool=tool):
+                    obj, session = self._edit_form(
+                        Forms.create_box, XSegments=2, YSegments=2, ZSegments=2
+                    )
+                    if change == "undo":
+                        self.doc.openTransaction("Insert edge loop")
+                        edges = ControlCage.from_object(obj).edge_counts()
+                        insert_edge_loop(obj, sorted(edges)[0])
+                        self.doc.recompute()
+                        self.doc.commitTransaction()
+                        session.topology_changed()
+                    count = len(obj.ControlPoints)
+                    captured = list(range(count - 4, count))
+                    self.assertTrue(getattr(session, f"start_{tool}_tool")(captured))
+                    if change == "undo":
+                        self.doc.undo()
+                        QtWidgets.QApplication.processEvents()
+                    else:
+                        session.parameter_widgets["XSegments"].setValue(4)
+                        session._apply_pending_parameter_changes()
+                        self.assertEqual(obj.XSegments, 4)
+                    self.assertNotEqual(len(obj.ControlPoints), count)
+                    self.assertIsNone(session.active_tool)
+                    self.assertTrue(obj.ViewObject.Visibility)
+                    before = self._controls(obj)
+                    self.assertFalse(getattr(session, f"apply_{tool}_tool")())
+                    self.assertSameControls(obj, before)
+                    if change == "segments":
+                        self.doc.undo()
+                        QtWidgets.QApplication.processEvents()
+                        self.assertEqual(len(obj.ControlPoints), count)
+                        self.assertTrue(obj.ViewObject.Visibility)
+                    session.accept()
+                    self.doc.openTransaction("Remove form")
+                    self.doc.removeObject(obj.Name)
+                    self.doc.commitTransaction()
+
+    @unittest.skipUnless(App.GuiUp, "Edit sessions require FreeCADGui")
+    def test_gui_new_segment_count_drops_the_insert_point_chain(self):
+        obj, session = self._edit_form(Forms.create_box, XSegments=2)
+        self.assertTrue(session.start_insert_point_tool())
+        face = ControlCage.from_object(obj).faces[0]
+        session.insert_point_chain = [
+            (tuple(sorted(face[:2])), 0.5, App.Vector()),
+            (tuple(sorted(face[2:])), 0.5, App.Vector()),
+        ]
+        session.parameter_widgets["XSegments"].setValue(4)
+        session._apply_pending_parameter_changes()
+        self.assertEqual(session.insert_point_chain, [])
+        session.accept()
+
+    @unittest.skipUnless(App.GuiUp, "Edit sessions require FreeCADGui")
+    def test_gui_undo_closes_thicken_with_its_preview(self):
+        from PySide import QtWidgets
+
+        obj, session = self._edit_form(Forms.create_face)
+        before = self._controls(obj)
+        session.start_thicken_tool()
+        self.assertNotEqual(len(obj.ControlPoints), len(before))
+        # Undo ends the transaction of the preview: a later Apply could not
+        # be undone any more.
+        self.doc.undo()
+        QtWidgets.QApplication.processEvents()
+        self.assertIsNone(session.active_tool)
+        self.assertSameControls(obj, before)
+        undo_count = self.doc.UndoCount
+        session.start_thicken_tool()
+        self.assertTrue(session.stop_thicken_tool(apply=True))
+        self.assertEqual(self.doc.UndoCount, undo_count + 1)
+        self.doc.undo()
+        QtWidgets.QApplication.processEvents()
+        self.assertSameControls(obj, before)
+        session.accept()
+
+    @unittest.skipUnless(App.GuiUp, "Edit sessions require FreeCADGui")
+    def test_gui_new_pipe_segment_samples_drop_the_selection(self):
+        from PySide import QtWidgets
+
+        path = self.doc.addObject("Part::Feature", "Path")
+        path.Shape = Part.makePolygon(
+            [App.Vector(0, 0, 0), App.Vector(30, 0, 0), App.Vector(30, 30, 0)]
+        )
+        self.doc.recompute()
+        obj, session = self._edit_form(
+            lambda document: Forms.create_pipe(document, path), CageMode="Parametric"
+        )
+        count = len(obj.ControlPoints)
+        session._restore_control_selection({count - 1}, set())
+        self.assertEqual(set(session.selected), {count - 1})
+        self.assertTrue(session.start_flatten_tool(list(range(count - 4, count))))
+        samples = session.pipe_segment_table.cellWidget(0, 2)
+        samples.setValue(7)
+        samples.editingFinished.emit()
+        self.assertNotEqual(len(obj.ControlPoints), count)
+        self.assertFalse(session.selected)
+        self.assertIsNone(session.active_tool)
+        self.doc.undo()
+        QtWidgets.QApplication.processEvents()
+        self.assertEqual(len(obj.ControlPoints), count)
+        self.assertTrue(obj.ViewObject.Visibility)
+        session.accept()
+
+    @unittest.skipUnless(App.GuiUp, "Edit sessions require FreeCADGui")
+    def test_gui_new_pipe_segment_samples_renew_the_mirrored_pairs(self):
+        path = self.doc.addObject("Part::Feature", "Path")
+        path.Shape = Part.makeLine(App.Vector(0, 0, 0), App.Vector(0, 0, 40))
+        self.doc.recompute()
+        obj, session = self._edit_form(
+            lambda document: Forms.create_pipe(document, path), CageMode="Parametric"
+        )
+        session.symmetric.setChecked(True)
+        self.assertTrue(session.symmetry_pairs)
+        samples = session.pipe_segment_table.cellWidget(0, 2)
+        samples.setValue(4)
+        samples.editingFinished.emit()
+        points = obj.ControlPoints
+        self.assertTrue(session.symmetry_pairs)
+        for first, second in session.symmetry_pairs:
+            mirrored = App.Vector(-points[second].x, points[second].y, points[second].z)
+            self.assertLess(points[first].distanceToPoint(mirrored), 1.0e-6)
+        session.accept()
+
+    @unittest.skipUnless(App.GuiUp, "Edit sessions require FreeCADGui")
+    def test_gui_undo_forgets_a_queued_sharpness(self):
+        obj, session = self._edit_form(Forms.create_box)
+        session.pending_sharpness = (1.0, [], [])
+        session.sharpness_update_timer.start()
+        self.doc.openTransaction("Label")
+        obj.Label = "Other"
+        self.doc.commitTransaction()
+        self.doc.undo()
+        self.assertIsNone(session.pending_sharpness)
+        self.assertFalse(session.sharpness_update_timer.isActive())
+        session.accept()
 
 
 def suite():

@@ -256,6 +256,11 @@ class BRepConversionTest(unittest.TestCase):
         document.recompute()
         self.assertIs(cut.BaseFeature, form)
 
+    @staticmethod
+    def _exact_bounds(shape):
+        """The bounds without the display mesh, which a shown shape has and which cuts corners."""
+        return shape.copy().BoundBox
+
     def test_moving_a_profile_face_into_a_body_keeps_its_exact_profile(self):
         from Forms import move_form_to_body
 
@@ -266,7 +271,7 @@ class BRepConversionTest(unittest.TestCase):
         body = document.addObject("PartDesign::Body", "Body")
         body.Placement = App.Placement(App.Vector(0, 10, 0), App.Rotation(App.Vector(0, 0, 1), 90))
         document.recompute()
-        global_center = source.Shape.BoundBox.Center
+        global_center = self._exact_bounds(source.Shape).Center
         self.assertAlmostEqual(source.Shape.Area, profile.Area, places=7)
 
         result = move_form_to_body(source, body)
@@ -274,7 +279,7 @@ class BRepConversionTest(unittest.TestCase):
 
         self.assertEqual(result.ConversionStatus, "Valid profile surface")
         self.assertAlmostEqual(result.FormShape.Area, profile.Area, places=7)
-        center = body.Placement.multVec(result.FormShape.BoundBox.Center)
+        center = body.Placement.multVec(self._exact_bounds(result.FormShape).Center)
         self.assertTrue(center.isEqual(global_center, 1.0e-6), (center, global_center))
         for point in result.ControlPoints:
             self.assertLess(result.FormShape.distToShape(Part.Vertex(point))[0], 1.0e-6)
@@ -1091,9 +1096,9 @@ class BRepConversionTest(unittest.TestCase):
         document.recompute()
 
         self.assertTrue(obj.ConversionStatus.startswith("Valid"))
-        self.assertTrue(obj.Shape.BoundBox.isInside(profile.BoundBox.Center))
-        self.assertAlmostEqual(obj.Shape.BoundBox.ZMin, profile.BoundBox.ZMin, places=6)
-        self.assertAlmostEqual(obj.Shape.BoundBox.ZMax, profile.BoundBox.ZMax, places=6)
+        self.assertTrue(self._exact_bounds(obj.Shape).isInside(profile.BoundBox.Center))
+        self.assertAlmostEqual(self._exact_bounds(obj.Shape).ZMin, profile.BoundBox.ZMin, places=6)
+        self.assertAlmostEqual(self._exact_bounds(obj.Shape).ZMax, profile.BoundBox.ZMax, places=6)
         for point in obj.ControlPoints:
             self.assertLess(profile.distToShape(Part.Vertex(point))[0], 1.0e-6)
         self.assertAlmostEqual(obj.Shape.Area, profile.Area, places=6)
@@ -1103,9 +1108,9 @@ class BRepConversionTest(unittest.TestCase):
         obj.touch()
         document.recompute()
         self.assertAlmostEqual(
-            obj.Shape.BoundBox.Center.x, profile.BoundBox.Center.x + 10, places=6
+            self._exact_bounds(obj.Shape).Center.x, profile.BoundBox.Center.x + 10, places=6
         )
-        self.assertAlmostEqual(obj.Shape.BoundBox.ZMin, profile.BoundBox.ZMin, places=6)
+        self.assertAlmostEqual(self._exact_bounds(obj.Shape).ZMin, profile.BoundBox.ZMin, places=6)
 
     def test_malformed_local_topology_data_fails_conversion_clearly(self):
         document = App.newDocument("FormsTestMalformedTopologyData")

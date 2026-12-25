@@ -362,9 +362,13 @@ class FormEditSession(FormEditToolsMixin):
         from .pipe_parameters import decode_segment_sample_overrides, set_segment_samples
         if spin.value() == decode_segment_sample_overrides(self.obj.SegmentSamples).get(key, 0):
             return
+        # Another sample count renumbers the controls. The tools show the Form
+        # again: that does not belong to the undo step.
+        self._drop_tool_indices()
         transaction = self._begin_action(
             App.Qt.translate("Forms_Pipe", "Change segment samples")
         )
+        self._clear_editor_selection()
         try:
             set_segment_samples(self.obj, key, spin.value())
             self.obj.Document.recompute()
@@ -376,6 +380,7 @@ class FormEditSession(FormEditToolsMixin):
             self._finish_action(transaction, commit=False)
             raise
         self._finish_action(transaction)
+        self._refresh_symmetry()
 
     def _has_structured_topology(self):
         """Return whether primitive segment controls still describe this cage."""
@@ -609,6 +614,13 @@ class FormEditSession(FormEditToolsMixin):
             return
         changes = self.pending_parameter_changes
         self.pending_parameter_changes = {}
+        if any(
+            self.parameter_kinds[name] == "integer" and int(value) != getattr(self.obj, name)
+            for name, value in changes.items()
+        ):
+            # Another segment count renumbers the controls. The tools show the
+            # Form again: that does not belong to the undo step.
+            self._drop_tool_indices()
         transaction = self._begin_action(App.Qt.translate("Forms_Edit", "Change form parameters"))
         try:
             for property_name, value in changes.items():
@@ -988,17 +1000,53 @@ class FormEditSession(FormEditToolsMixin):
         self.profile_edit_shape_owned = True
 
     def slotUndoDocument(self, document):
-        if not self.cleaned and document == self.obj.Document:
-            self._later(0, self._refresh_after_history_change)
+        self._history_changed(document)
 
     def slotRedoDocument(self, document):
-        if not self.cleaned and document == self.obj.Document:
-            self._later(0, self._refresh_after_history_change)
+        self._history_changed(document)
+
+    def _history_changed(self, document):
+        if self.cleaned or document != self.obj.Document:
+            return
+        # A queued sharpness belongs to an edge of the cage before.
+        self.sharpness_update_timer.stop()
+        self.pending_sharpness = None
+        self._later(0, self._refresh_after_history_change)
+
+    def _drop_tool_indices(self):
+        """Let go of the control indices that an open tool has captured.
+
+        Undo, redo and a new segment count renumber the controls: a tool must
+        not apply the indices it captured before to the new ones.
+        """
+        if self.pivot_tool_active:
+            self.pivot_selection_snapshot = []
+        self.stop_set_pivot_tool()
+        self.stop_straighten_tool()
+        self.stop_flatten_tool()
+        self.stop_match_tool()
+        self.stop_weld_tool()
+        self._reset_surface_tool_cache()
+        if self.surface_tool_active:
+            # The hovered face, the Unweld segment and the Insert Point chain
+            # index the topology before the change.
+            self.insert_point_chain = []
+            self.insert_point_hover = None
+            self.unweld_segment_edges = None
+            self.unweld_hover_edge = None
+            self._clear_surface_preview()
 
     def _refresh_after_history_change(self):
         """Resynchronize the editor after an undo or redo made in edit mode."""
         if self.cleaned:
             return
+        if self.thicken_tool_active:
+            # Undo has closed the transaction of the preview and restored the
+            # cage. Without one, Apply could no longer be undone.
+            self.thicken_transaction_open = False
+            self.thicken_original_cage = None
+            self.stop_thicken_tool(apply=False)
+        self._drop_tool_indices()
         self._clear_editor_selection()
         for name, widget in self.parameter_widgets.items():
             value = getattr(self.obj, name)
@@ -1019,16 +1067,6 @@ class FormEditSession(FormEditToolsMixin):
             blocker = QtCore.QSignalBlocker(self.surface_tangent)
             self.surface_tangent.setChecked(str(self.obj.Continuity) == "Tangent")
             del blocker
-        self._reset_surface_tool_cache()
-        if self.surface_tool_active:
-            # The hovered face, the Unweld segment and the Insert Point chain
-            # index the topology before the undo or redo: a click must not
-            # apply them to the restored one.
-            self.insert_point_chain = []
-            self.insert_point_hover = None
-            self.unweld_segment_edges = None
-            self.unweld_hover_edge = None
-            self._clear_surface_preview()
         self._set_parametric_state(self.obj.CageMode == "Parametric")
         self._populate_pipe_segment_table()
         self._sync_dimension_properties()
