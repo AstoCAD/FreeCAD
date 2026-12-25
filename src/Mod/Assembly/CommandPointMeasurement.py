@@ -337,10 +337,13 @@ class TaskPointMeasurement:
             if not filename.lower().endswith(".csv"):
                 filename += ".csv"
             values, _ = self.series()
-            with open(filename, "w", newline="", encoding="utf-8") as stream:
-                writer = csv.writer(stream)
-                writer.writerow([self.table.horizontalHeaderItem(i).text() for i in range(2)])
-                writer.writerows(zip(self.data["Times"], values))
+            try:
+                with open(filename, "w", newline="", encoding="utf-8") as stream:
+                    writer = csv.writer(stream)
+                    writer.writerow([self.table.horizontalHeaderItem(i).text() for i in range(2)])
+                    writer.writerows(zip(self.data["Times"], values))
+            except OSError as error:  # for example a file that is open in a spreadsheet program
+                QtWidgets.QMessageBox.warning(self.form, translate("Assembly", "Export failed"), str(error))
 
     def accept(self):
         if not self.samples:

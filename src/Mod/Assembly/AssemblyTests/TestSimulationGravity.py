@@ -145,6 +145,27 @@ class TestSimulationGravity(unittest.TestCase):
             self.assertEqual(len(lines), panel.form.ResultTable.rowCount() + 1)
             self.assertIn("Time (s)", lines[0])
 
+    def test_export_reports_a_file_that_cannot_be_written(self):
+        from types import SimpleNamespace
+        from CommandPointMeasurement import TaskPointMeasurement
+
+        measurement = SimpleNamespace(
+            form=self.panel.form, series=lambda: ([1.0], "mm"), data={"Times": [0.0]}
+        )
+        with tempfile.TemporaryDirectory() as folder:
+            # A folder cannot be opened for writing, like a file that is open elsewhere.
+            path = os.path.join(folder, "taken.csv")
+            os.mkdir(path)
+            with patch.object(
+                self.panel, "resultTableData", return_value=(["Time (s)"], [[0.0]])
+            ), patch.object(
+                QtWidgets.QFileDialog, "getSaveFileName", return_value=(path, "")
+            ), patch.object(QtWidgets.QMessageBox, "warning") as warning:
+                self.panel.exportResult()
+                warning.assert_called_once()
+                TaskPointMeasurement.export(measurement)
+                self.assertEqual(warning.call_count, 2)
+
     def test_zero_vector_reports_error_without_preview(self):
         panel = self.panel
         panel.form.groupBox_gravity.setChecked(True)

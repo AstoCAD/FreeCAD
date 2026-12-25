@@ -1431,10 +1431,15 @@ class TaskAssemblyCreateSimulation(QtCore.QObject):
             return
         if not filename.lower().endswith(".csv"):
             filename += ".csv"
-        with open(filename, "w", newline="", encoding="utf-8") as output:
-            writer = csv.writer(output)
-            writer.writerow(headers)
-            writer.writerows(rows)
+        try:
+            with open(filename, "w", newline="", encoding="utf-8") as output:
+                writer = csv.writer(output)
+                writer.writerow(headers)
+                writer.writerows(rows)
+        except OSError as error:  # for example a file that is open in a spreadsheet program
+            QtWidgets.QMessageBox.warning(
+                self.form, translate("Assembly", "Export failed"), str(error)
+            )
 
     def runKinematics(self):
         self.animationTimer.stop()
