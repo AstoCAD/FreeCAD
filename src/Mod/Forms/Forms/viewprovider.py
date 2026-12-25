@@ -316,15 +316,20 @@ class ViewProviderForm:
             raise
 
     def unsetEdit(self, view_object, mode):
+        panel_document = view_object.Object.Document.Name
         if mode == 0 and getattr(self, "_edit_session", None) is not None:
+            panel_document = getattr(self._edit_session, "panel_document", panel_document)
             self._edit_session.cleanup()
             self._edit_session = None
         if mode == 0 and App.GuiUp:
             import FreeCADGui as Gui
 
-            if Gui.Control.activeDialog():
-                Gui.Control.closeDialog()
             gui_document = Gui.getDocument(view_object.Object.Document.Name)
+            # Task dialogs belong to a document, and another one can be active now.
+            if panel_document in App.listDocuments():
+                panel_document = Gui.getDocument(panel_document)
+                if Gui.Control.activeDialog(panel_document):
+                    Gui.Control.closeDialog(panel_document)
             active_view = gui_document.ActiveView
             if active_view.getActiveObject(ACTIVE_FORM_KEY) == view_object.Object:
                 active_view.setActiveObject(

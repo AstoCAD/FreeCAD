@@ -92,8 +92,10 @@ from .controlcage import ControlCage
 from .model import object_tmesh as _object_tmesh
 
 
-def update_object_shape(obj):
-    """Regenerate a solid or surface according to the cage boundary topology."""
+def update_object_shape(obj, shape_property="Shape"):
+    """Regenerate a solid or surface according to the cage boundary topology.
+
+    It is stored in *shape_property* of the object."""
     curvature_match = bool(getattr(obj, "MatchBoundary", ())) and str(
         getattr(obj, "MatchContinuity", "")
     ) == "Curvature"
@@ -194,7 +196,7 @@ def update_object_shape(obj):
         if curvature_match:
             from .curvature import validate_curvature_shape
             validate_curvature_shape(obj, shape)
-        obj.Shape = map_form_shape(obj, shape)
+        setattr(obj, shape_property, map_form_shape(obj, shape))
         obj.MaximumDeviation = deviation
         obj.ConversionLevel = level
         kind = "solid" if shape.ShapeType == "Solid" else "surface"
@@ -209,7 +211,7 @@ def update_object_shape(obj):
     except (ConversionError, Part.OCCError, ValueError, RuntimeError) as error:
         if curvature_match:
             obj.MatchStatus = str(error)
-        obj.Shape = Part.Shape()
+        setattr(obj, shape_property, Part.Shape())
         obj.MaximumDeviation = 0.0
         obj.ConversionLevel = 0
         obj.ConversionStatus = App.Qt.translate("Forms_Conversion", "Failed: %1").replace(

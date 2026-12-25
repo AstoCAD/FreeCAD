@@ -646,16 +646,34 @@ class FormEditSession(FormEditToolsMixin):
             return
         setattr(self.obj, property_name, value)
         self.obj.Document.recompute()
+        if release_lost_symmetry(self.obj):
+            self.obj.Document.recompute()
         self._clear_editor_selection()
-        self._configure_symmetry(apply=False)
+        self._refresh_symmetry()
         self._update_dimension_gizmos()
 
+    def _dimension_frame(self):
+        """Return the placement of the primitive's own axes among the controls.
+
+        The cage of a Part Design Form is in Body coordinates, also once it is
+        editable and no longer follows FormPlacement."""
+        placement = getattr(self.obj, "FormPlacement", None)
+        return App.Placement() if placement is None else App.Placement(placement)
+
+    def _dimension_bounds(self, to_frame, shape=None):
+        shape = local_form_shape(self.obj.Shape if shape is None else shape)
+        if not shape.isNull():
+            shape.Placement = to_frame
+        return shape.BoundBox
+
     def _dimension_value(self, property_name):
-        # Dimensions are measured along the cage's own axes.
-        bounds = local_form_shape(self.obj.Shape).BoundBox
+        # Dimensions are measured along the primitive's own axes.
+        to_frame = self._dimension_frame().inverse()
+        bounds = self._dimension_bounds(to_frame)
         form_type = str(self.obj.FormType)
         radial = [
-            (point.x * point.x + point.y * point.y) ** 0.5 for point in self.obj.ControlPoints
+            (point.x * point.x + point.y * point.y) ** 0.5
+            for point in map(to_frame.multVec, self.obj.ControlPoints)
         ]
         if property_name == "Length":
             return bounds.XLength
@@ -695,10 +713,15 @@ class FormEditSession(FormEditToolsMixin):
         if current <= 1.0e-9 or requested <= 1.0e-9:
             return [App.Vector(point) for point in points]
         factor = requested / current
-        center = App.Vector(local_form_shape(self.obj.Shape).BoundBox.Center)
+        frame = self._dimension_frame()
+        to_frame = frame.inverse()
+        points = [to_frame.multVec(point) for point in points]
+        center = App.Vector(self._dimension_bounds(to_frame).Center)
         if self.symmetry_pairs:
             # The bounding box follows the display mesh, which is not exactly symmetric
+            center = frame.multVec(center)
             center[self._symmetry_axis()] = self.symmetry_center
+            center = to_frame.multVec(center)
         form_type = str(self.obj.FormType)
         # Measure radii from *points* (the drag baseline), not from the live
         # ControlPoints that earlier drag events have already overwritten.
@@ -732,7 +755,7 @@ class FormEditSession(FormEditToolsMixin):
                     point.x = direction.x * target_radial
                     point.y = direction.y * target_radial
                     point.z = center.z + section_z * section_factor
-            return result
+            return [frame.multVec(point) for point in result]
         if form_type == "Forms::Tube" and property_name in (
             "OuterRadius",
             "InnerRadius",
@@ -750,20 +773,23 @@ class FormEditSession(FormEditToolsMixin):
                 group_factor = requested / max(group_current, 1.0e-12)
                 point.x *= group_factor
                 point.y *= group_factor
-            return result
+            return [frame.multVec(point) for point in result]
         axes = self._dimension_axes(property_name)
         result = [App.Vector(point) for point in points]
         for point in result:
             for axis in axes:
                 point[axis] = center[axis] + (point[axis] - center[axis]) * factor
-        return result
+        return [frame.multVec(point) for point in result]
 
     def _scale_dimension(self, property_name, requested):
         points = self._all_control_points()
         points = self._scaled_dimension_points(points, property_name, requested)
         self._clear_editor_selection()
-        self._set_control_points(points, recompute=True)
-        self._configure_symmetry(apply=False)
+        self._set_control_points(points)
+        # The axes of a turned Form can be oblique to the symmetry plane.
+        release_lost_symmetry(self.obj)
+        self.obj.recompute()
+        self._refresh_symmetry()
         self._sync_dimension_properties()
         self._update_dimension_gizmos()
 
@@ -982,6 +1008,9 @@ class FormEditSession(FormEditToolsMixin):
         self.set_selection([])
         self._sync_dimension_properties()
         self._update_dimension_gizmos()
+        # The panel belongs to the active document, which is not always the one of the
+        # Form: a script or a link can start the edit from another document.
+        self.panel_document = Gui.ActiveDocument.Document.Name
         Gui.Control.showDialog(self)
         set_forms_toolbar_mode(True)
         self._later(0, self._hide_tool_handler)
@@ -1140,13 +1169,9 @@ class FormEditSession(FormEditToolsMixin):
         form_shape = getattr(self.obj, "FormShape", None)
         shape = form_shape if form_shape is not None and not form_shape.isNull() else self.obj.Shape
         # The gizmos are drawn under the object's transform, as the cage is.
-        bounds = local_form_shape(shape).BoundBox
-        center = App.Vector(bounds.Center)
-        rotation = (
-            self.obj.FormPlacement.Rotation
-            if self.obj.CageMode == "Parametric" and "FormPlacement" in self.obj.PropertiesList
-            else App.Rotation()
-        )
+        frame = self._dimension_frame()
+        center = frame.multVec(self._dimension_bounds(frame.inverse(), shape).Center)
+        rotation = frame.Rotation
         if name == "Length":
             direction = App.Vector(1, 0, 0)
         elif name == "Width":
@@ -1280,8 +1305,12 @@ class FormEditSession(FormEditToolsMixin):
                 setattr(self.obj, name, requested)
             else:
                 self._dimension_drag_moved(name, dragger)
+                release_lost_symmetry(self.obj)
             self.obj.Document.recompute()
-            self._configure_symmetry(apply=False)
+            if release_lost_symmetry(self.obj):
+                # The cage of a parametric Form changes with the recompute.
+                self.obj.Document.recompute()
+            self._refresh_symmetry()
             self._sync_dimension_properties()
             self._update_dimension_gizmos()
         except MODELING_ERRORS as error:
@@ -2632,13 +2661,14 @@ class FormEditSession(FormEditToolsMixin):
             # FormPlacement/ControlPoints do: apply the delta inside Placement.
             self.obj.Placement = self.base_object_placement.multiply(preview_delta)
             self.whole_form_motion_preview = True
-            if self.obj.CageMode == "Parametric" and "FormPlacement" in self.obj.PropertiesList:
+            if "FormPlacement" in self.obj.PropertiesList:
+                # An editable cage does not follow it, but its dimensions do.
                 placement = self.base_form_placement
                 base = translation.add(rotation.multVec(placement.Base.sub(self.base_center)))
                 self.pending_form_placement = App.Placement(
                     base, rotation.multiply(placement.Rotation)
                 )
-            else:
+            if self.obj.CageMode != "Parametric" or self.pending_form_placement is None:
                 points = [App.Vector(point) for point in self.base_points]
                 for index in self.selected:
                     relative = self.base_points[index].sub(self.base_center)
@@ -2683,8 +2713,8 @@ class FormEditSession(FormEditToolsMixin):
                 self.obj.Placement = self.base_object_placement
                 if self.pending_form_placement is not None:
                     self.obj.FormPlacement = self.pending_form_placement
-                    placed = True
-                elif self.pending_control_points is not None:
+                    placed = self.pending_control_points is None
+                if self.pending_control_points is not None:
                     self._set_control_points(self.pending_control_points)
                     # The symmetry plane stays where it is, at the cage's origin.
                     release_lost_symmetry(self.obj)

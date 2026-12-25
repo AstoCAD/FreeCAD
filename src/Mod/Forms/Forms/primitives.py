@@ -563,12 +563,13 @@ def _segmented_profile_shape(profile, control_points, encoded_faces):
     return shell
 
 
-def update_profile_face_shape(proxy, obj):
+def update_profile_face_shape(proxy, obj, shape_property="Shape"):
     """Give a Form Face made from a profile the exact profile as its shape.
 
     This holds while the cage is still the initial profile cage. Returns False
     when it is not, and the shape is then the subdivision surface of the cage.
-    *proxy* is the object's proxy, a standalone or a Part Design Form."""
+    *proxy* is the object's proxy, a standalone or a Part Design Form.
+    The shape is stored in *shape_property* of the object."""
     profile = obj.ProfileShape
     profile_topology = list(obj.ProfileControlFaces)
     if (
@@ -597,7 +598,7 @@ def update_profile_face_shape(proxy, obj):
             shape = _segmented_profile_shape(profile, obj.ControlPoints, obj.ControlFaces)
     else:
         shape = profile.copy()
-    obj.Shape = map_form_shape(obj, shape, source_shapes=(profile,))
+    setattr(obj, shape_property, map_form_shape(obj, shape, source_shapes=(profile,)))
     obj.MaximumDeviation = 0.0
     obj.ConversionLevel = 0
     obj.ConversionStatus = App.Qt.translate("Forms_Conversion", "Valid profile surface")

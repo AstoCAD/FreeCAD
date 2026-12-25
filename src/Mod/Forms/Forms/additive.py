@@ -271,13 +271,21 @@ class PartDesignFormProxy(FormFeatureProxy):
         if obj.CageMode == "Parametric":
             vertices, faces = self._topology(obj)
             reset_cage(obj, vertices, faces)
+        # A Form that is combined with a base does not pass through Shape: every
+        # change of Shape moves the element references of the later features,
+        # which refer to the combined result.
+        combined = obj.BaseFeature is not None and not obj.BaseFeature.Shape.isNull()
+        target = "FormShape" if combined else "Shape"
         if str(obj.FormType) == "Forms::Pipe":
-            update_pipe_shape(obj)
+            update_pipe_shape(obj, target)
         elif not (
-            str(obj.FormType) == "Forms::Face" and update_profile_face_shape(self, obj)
+            str(obj.FormType) == "Forms::Face"
+            and update_profile_face_shape(self, obj, target)
         ):
-            update_object_shape(obj)
-        form_shape = obj.Shape
+            update_object_shape(obj, target)
+        form_shape = Part.Shape(getattr(obj, target))
+        if not form_shape.isNull():
+            form_shape.Placement = obj.Placement
         obj.FormShape = form_shape
         if "AddSubShape" in obj.PropertiesList:
             obj.AddSubShape = form_shape
@@ -401,8 +409,11 @@ class PartDesignFormProxy(FormFeatureProxy):
         proxy = _primitive_proxy(obj) if "FormType" in obj.PropertiesList else None
         if prop == "CageMode" and proxy is not None:
             read_only = 0 if obj.CageMode == "Parametric" else 1
-            for name in proxy.ParameterNames:
-                obj.setEditorMode(name, read_only)
+            for name in (*proxy.ParameterNames, "FormPlacement"):
+                # An editable cage does not follow FormPlacement: it only holds the
+                # axes of the dimensions.
+                if name in obj.PropertiesList:
+                    obj.setEditorMode(name, read_only)
 
     def onDocumentRestored(self, obj):
         self._show_edit_shape = False
@@ -733,7 +744,7 @@ def move_form_to_body(source, body):
         # Editable cages already contain their final primitive geometry. Bake
         # the standalone object's global placement into Body-local controls.
         result.CageMode = "Editable"
-        result.FormPlacement = App.Placement()
+        result.FormPlacement = relative_placement
         result.ControlPoints = [relative_placement.multVec(point) for point in source_points]
         result.LocalControlPoints = [relative_placement.multVec(point) for point in local_points]
     else:

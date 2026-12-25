@@ -1092,18 +1092,20 @@ def _cage_components(cage, include_maps=False):
     return components
 
 
-def update_pipe_shape(obj):
-    """Evaluate every closed path-segment cage and preserve their patch faces."""
+def update_pipe_shape(obj, shape_property="Shape"):
+    """Evaluate every closed path-segment cage and preserve their patch faces.
+
+    The result is stored in *shape_property* of the object."""
     try:
         if obj.CageMode == "Editable":
             from .cage import local_form_shape, update_object_shape
-            update_object_shape(obj)
-            if not obj.Shape.isNull() and len(obj.Shape.Solids) > 1:
+            update_object_shape(obj, shape_property)
+            shape = getattr(obj, shape_property)
+            if not shape.isNull() and len(shape.Solids) > 1:
                 # Fuse in the cage frame: Shape already carries the Placement,
                 # which is applied again when the result is assigned.
-                obj.Shape = map_form_shape(
-                    obj, fused_pipe_shape(local_form_shape(obj.Shape))
-                )
+                shape = map_form_shape(obj, fused_pipe_shape(local_form_shape(shape)))
+                setattr(obj, shape_property, shape)
             return
         cage = ControlCage.from_object(obj)
         shapes = []
@@ -1160,7 +1162,7 @@ def update_pipe_shape(obj):
             if len(shapes) == 1
             else fused_pipe_shape(Part.makeCompound(shapes), debug)
         )
-        obj.Shape = map_form_shape(obj, shape)
+        setattr(obj, shape_property, map_form_shape(obj, shape))
         obj.MaximumDeviation = maximum_deviation
         obj.ConversionLevel = conversion_level
         if maximum_deviation <= obj.BRepTolerance.Value:
@@ -1170,7 +1172,7 @@ def update_pipe_shape(obj):
                 "Forms_Conversion", "Valid pipe; requested deviation was not reached"
             )
     except (ConversionError, Part.OCCError, ValueError, RuntimeError) as error:
-        obj.Shape = Part.Shape()
+        setattr(obj, shape_property, Part.Shape())
         obj.MaximumDeviation = 0.0
         obj.ConversionLevel = 0
         obj.ConversionStatus = App.Qt.translate("Forms_Conversion", "Failed: %1").replace(

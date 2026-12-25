@@ -2,6 +2,7 @@
 """Regression coverage for operation sequences and evaluator invariants."""
 
 import importlib
+import itertools
 import tempfile
 from pathlib import Path
 import json
@@ -2075,6 +2076,187 @@ class ReviewTest(unittest.TestCase):
                                 self.assertAlmostEqual(moved, b[axis] - before[0][axis], places=5)
                     session.accept()
                     self.doc.removeObject(obj.Name)
+
+    @unittest.skipUnless(App.GuiUp, "Edit sessions require FreeCADGui")
+    def test_gui_editable_form_in_a_body_is_resized_along_its_own_axes(self):
+        import FreeCADGui as Gui
+        from Forms.edit import active_form_session
+
+        placement = App.Placement(App.Vector(50, 20, 5), App.Rotation(App.Vector(1, 2, 3), 40))
+        for create, name in (
+            (Forms.create_box, "Length"),
+            (Forms.create_torus, "MinorRadius"),
+            (Forms.create_tube, "OuterRadius"),
+        ):
+            # The same change of a standalone Form gives the expected cage.
+            expected = create(self.doc)
+            expected.CageMode = "Editable"
+            self.doc.recompute()
+            Gui.getDocument(self.doc.Name).setEdit(expected, 0)
+            session = active_form_session(expected)
+            value = 1.2 * session._dimension_value(name)
+            session._scale_dimension(name, value)
+            session.accept()
+            controls = self._controls(expected)
+            for case in ("edited", "moved to the Body", "dragged"):
+                with self.subTest(name=name, case=case):
+                    body = self.doc.addObject("PartDesign::Body", "Body")
+                    source = create(self.doc)
+                    source.Placement = placement
+                    if case == "moved to the Body":
+                        source.CageMode = "Editable"
+                    self.doc.recompute()
+                    obj = Forms.move_form_to_body(source, body)
+                    obj.CageMode = "Editable"
+                    self.doc.recompute()
+                    target = placement
+                    Gui.getDocument(self.doc.Name).setEdit(obj, 0)
+                    session = active_form_session(obj)
+                    if case == "dragged":
+                        offset = App.Vector(-7, 8, 9)
+                        target = App.Placement(offset, App.Rotation()).multiply(placement)
+                        self.assertTrue(session.select_whole_form())
+                        session.dragger_started(session.dragger)
+                        session.syncing = True
+                        session.dragger.translation.setValue(tuple(session.base_center + offset))
+                        session.syncing = False
+                        session.dragger_moved(session.dragger)
+                        session.dragger_finished(session.dragger)
+                    session._scale_dimension(name, value)
+                    self.assertAlmostEqual(session._dimension_value(name), value, places=2)
+                    for point, other in zip(self._controls(obj), controls, strict=True):
+                        self.assertLess((point - target.multVec(other)).Length, 0.02)
+                    session.accept()
+
+    @unittest.skipUnless(App.GuiUp, "Edit sessions require FreeCADGui")
+    def test_gui_resizing_a_turned_form_releases_a_lost_symmetry(self):
+        import FreeCADGui as Gui
+        from Forms.edit import active_form_session
+
+        for mode, angle in itertools.product(("Editable", "Parametric"), (0, 45)):
+            symmetric = angle == 0
+            with self.subTest(mode=mode, angle=angle):
+                body = self.doc.addObject("PartDesign::Body", "Body")
+                source = Forms.create_box(self.doc)
+                source.Length = source.Width = 20
+                self.doc.recompute()
+                source.Placement.Rotation = App.Rotation(App.Vector(0, 0, 1), angle)
+                obj = Forms.move_form_to_body(source, body)
+                obj.CageMode = mode
+                obj.SymmetryPlane = "YZ"
+                obj.Symmetric = True
+                self.doc.recompute()
+                Gui.getDocument(self.doc.Name).setEdit(obj, 0)
+                session = active_form_session(obj)
+                self.assertTrue(obj.Symmetric)
+                session._apply_primitive_parameter_change("Length", 30)
+                self.assertAlmostEqual(session._dimension_value("Length"), 30, places=2)
+                self.assertEqual(obj.Symmetric, symmetric)
+                self.assertEqual(session.symmetric.isChecked(), symmetric)
+                session.accept()
+
+    @unittest.skipUnless(App.GuiUp, "Edit sessions require FreeCADGui")
+    def test_gui_undo_of_an_edit_keeps_the_edges_of_later_features(self):
+        import FreeCADGui as Gui
+        from Forms.edit import active_form_session
+
+        for create in (Forms.create_quadball, Forms.create_tube):
+            with self.subTest(create=create.__name__):
+                body = self.doc.addObject("PartDesign::Body", "Body")
+                box = self.doc.addObject("PartDesign::AdditiveBox", "Box")
+                body.addObject(box)
+                box.Length = box.Width = box.Height = 12
+                source = create(self.doc)
+                source.Placement.Base = App.Vector(6, 6, 8)
+                self.doc.recompute()
+                obj = Forms.move_form_to_body(source, body)
+                fillet = self.doc.addObject("PartDesign::Fillet", "Fillet")
+                body.addObject(fillet)
+                fillet.Base = (obj, ["Edge1"])
+                fillet.Radius = 0.2
+                self.doc.recompute()
+                self.assertTrue(fillet.isValid())
+                volume = fillet.Shape.Volume
+                self.doc.clearUndos()
+                Gui.getDocument(self.doc.Name).setEdit(obj, 0)
+                session = active_form_session(obj)
+                transaction = session._begin_action("Move a control")
+                points = [App.Vector(point) for point in obj.ControlPoints]
+                points[0].z += 1
+                obj.CageMode = "Editable"
+                session._set_control_points(points, recompute=True)
+                session._finish_action(transaction)
+                session.accept()
+                self.assertTrue(fillet.isValid())
+                edited = fillet.Shape.Volume
+                self.doc.undo()
+                self.assertTrue(fillet.isValid())
+                self.assertEqual(fillet.Base, (obj, ["Edge1"]))
+                self.assertAlmostEqual(fillet.Shape.Volume, volume, places=3)
+                self.doc.redo()
+                self.assertTrue(fillet.isValid())
+                self.assertEqual(fillet.Base, (obj, ["Edge1"]))
+                self.assertAlmostEqual(fillet.Shape.Volume, edited, places=3)
+
+    @unittest.skipUnless(App.GuiUp, "Edit sessions require FreeCADGui")
+    def test_gui_edit_started_from_another_document_closes_its_panel(self):
+        import FreeCADGui as Gui
+        from Forms.edit import active_form_session
+
+        form = Forms.create_box(self.doc)
+        self.doc.recompute()
+        other = App.newDocument("OtherForms")
+        try:
+            App.setActiveDocument(other.Name)
+            Gui.getDocument(self.doc.Name).setEdit(form, 0)
+            self.assertIsNotNone(active_form_session(form))
+            Gui.getDocument(self.doc.Name).resetEdit()
+            for name in (self.doc.Name, other.Name):
+                self.assertFalse(Gui.Control.activeDialog(Gui.getDocument(name)))
+        finally:
+            App.closeDocument(other.Name)
+            App.setActiveDocument(self.doc.Name)
+
+    @unittest.skipUnless(App.GuiUp, "Edit sessions require FreeCADGui")
+    def test_gui_ending_an_edit_closes_the_panel_of_its_own_document(self):
+        import FreeCADGui as Gui
+        from PySide import QtWidgets
+        from Forms.edit import active_form_session
+
+        class OtherPanel:
+            def __init__(self):
+                self.form = QtWidgets.QWidget()
+
+        first = Forms.create_box(self.doc)
+        self.doc.recompute()
+        first_document = Gui.getDocument(self.doc.Name)
+        for panel in (None, OtherPanel()):
+            with self.subTest(panel=panel is not None):
+                first_document.setEdit(first, 0)
+                self.assertIsNotNone(active_form_session(first))
+                other = App.newDocument("OtherForms")
+                other_document = Gui.getDocument(other.Name)
+                try:
+                    if panel is None:
+                        # Editing a Form ends the edit in the other document.
+                        second = Forms.create_box(other)
+                        other.recompute()
+                        other_document.setEdit(second, 0)
+                        self.assertIsNotNone(active_form_session(second))
+                    else:
+                        Gui.Control.showDialog(panel)
+                        first_document.resetEdit()
+                        self.assertIsNone(active_form_session())
+                    self.assertFalse(Gui.Control.activeDialog(first_document))
+                    self.assertTrue(Gui.Control.activeDialog(other_document))
+                finally:
+                    if panel is not None:
+                        Gui.Control.closeDialog(other_document)
+                    other_document.resetEdit()
+                    App.closeDocument(other.Name)
+                    if Gui.Control.activeDialog(first_document):
+                        Gui.Control.closeDialog(first_document)
+                App.setActiveDocument(self.doc.Name)
 
     @unittest.skipUnless(App.GuiUp, "Dragging requires FreeCADGui")
     def test_gui_moving_a_whole_symmetric_form_keeps_its_shape(self):
