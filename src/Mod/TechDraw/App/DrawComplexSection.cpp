@@ -1125,8 +1125,13 @@ TopoDS_Shape DrawComplexSection::getShapeForDetail() const
     if (ProjectionStrategy.getValue() == 0) {//Offset
         return DrawViewSection::getShapeForDetail();
     }
-    //Aligned
-    return m_preparedShape;
+    //Aligned. Not m_preparedShape: the detail applies its own scale.
+    // While the cut runs, m_alignResult belongs to its thread; postSectionCutTasks recomputes the
+    // detail afterwards.
+    if (waitingForCut() || m_alignResult.IsNull()) {
+        return {};
+    }
+    return ShapeUtils::rotateShape(m_alignResult, getProjectionCS(), Rotation.getValue());
 }
 
 TopoDS_Wire DrawComplexSection::makeProfileWire() const

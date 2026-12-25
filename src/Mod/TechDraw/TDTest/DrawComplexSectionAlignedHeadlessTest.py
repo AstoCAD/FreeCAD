@@ -195,6 +195,28 @@ class DrawComplexSectionAlignedHeadlessTest(unittest.TestCase):
                     section = self._frontSection(plate.cut(hole), self.PLATE, strategy)
                     self._assertSpans(section, [(-self.PLATE_HALF, self.PLATE_HALF)])
 
+    def testDetailOfAScaledSectionHasItsOwnScale(self):
+        """The scale of the section is not applied to its detail a second time."""
+        plate = Part.makeBox(120, 60, 20, FreeCAD.Vector(-60, -30, 0))
+        for strategy in ("Aligned", "NoParallel"):
+            with self.subTest(strategy=strategy):
+                section = self._frontSection(plate, self.PLATE, strategy)
+                section.Scale = 0.5
+                detail = self.doc.addObject("TechDraw::DrawViewDetail", "Detail")
+                self.page.addView(detail)
+                detail.BaseView = section
+                detail.Direction = section.Direction
+                detail.XDirection = section.XDirection
+                detail.Radius = 30
+                detail.ScaleType = "Custom"
+                detail.Scale = 1.0
+                self.doc.recompute()
+                heights = [
+                    vertex.Point.y for edge in detail.getVisibleEdges() for vertex in edge.Vertexes
+                ]
+                self.assertTrue(heights)
+                self.assertAlmostEqual(max(heights) - min(heights), 20, places=3)
+
     def testSegmentInGapBetweenSolids(self):
         """A gap between two solids stays empty unless something stands behind it."""
         left = Part.makeBox(40, 60, 20, FreeCAD.Vector(-60, -30, 0))
