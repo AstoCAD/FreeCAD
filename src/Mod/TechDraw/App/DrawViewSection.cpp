@@ -759,6 +759,13 @@ TopoDS_Shape DrawViewSection::getShapeForGeometryBuild() const
     return m_preparedShape;
 }
 
+//! the cut does not depend on the scale, but the shape prepared from it does
+void DrawViewSection::rescaleExec()
+{
+    m_preparedShape = prepareShape(getShapeToPrepare(), m_shapeSize);
+    DrawViewPart::rescaleExec();
+}
+
 void DrawViewSection::assignFaceRepresentations(const std::vector<TechDraw::FacePtr>& faces,
                                                 const std::vector<TopoDS_Face>& occFaces)
 {
@@ -807,14 +814,12 @@ void DrawViewSection::assignFaceRepresentations(const std::vector<TechDraw::Face
 // activities that depend on updated geometry object
 void DrawViewSection::postHlrTasks()
 {
+    const GeometryObjectPtr finishedGeometry = geometryObject;
     DrawViewPart::postHlrTasks();
-
-    // second pass if required
-    if (ScaleType.isValue("Automatic") && !checkFit()) {
-        double newScale = autoScale();
-        Scale.setValue(newScale);
-        sectionExec(m_saveShape);
+    if (isProjectedAgain(finishedGeometry)) {
+        return;
     }
+
     overrideKeepUpdated(false);
 
     // build section face geometry

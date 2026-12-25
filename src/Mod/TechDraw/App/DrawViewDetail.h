@@ -108,9 +108,11 @@ public Q_SLOTS:
 
 protected:
     TopoDS_Shape getShapeForGeometryBuild() const override;
+    void rescaleExec() override;
 
     void getParameters(void);
     void postDetailTasks();
+    void scaleDetailShape();
     double m_fudge;
     bool debugDetail() const;
 
@@ -125,8 +127,6 @@ protected:
     bool m_scaleAdded = false;
     bool m_refAdded = false;
 
-    DrawViewPart* m_saveDvp;
-    DrawViewSection* m_saveDvs;
 
     TopoDS_Shape m_detailShape;
 };

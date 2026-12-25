@@ -947,7 +947,8 @@ double DrawUtil::sensibleScale(double working_scale)
                                           //              1.5:1
     //int i = choices - 1;
     int i = 9;
-    while (valid_scales[(exponent >= 0)][i]
+    while (i > 0
+           && valid_scales[(exponent >= 0)][i]
            > working_scale) {//choose closest value smaller than 'a' from list.
         i -= 1;              //choosing top list if exponent -ve, bottom list for +ve exponent
     }

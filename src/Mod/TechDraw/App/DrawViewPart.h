@@ -333,7 +333,8 @@ protected:
                                                             const gp_Ax2& viewAxis);
     virtual TechDraw::GeometryObjectPtr makeGeometryForShape(const TopoDS_Shape& shape);//const??
     void partExec(TopoDS_Shape& shape);
-    void rescaleExec();
+    virtual void rescaleExec();
+    bool isProjectedAgain(const TechDraw::GeometryObjectPtr& finishedGeometry) const;
     virtual void addPoints(void);
 
     void extractFaces();

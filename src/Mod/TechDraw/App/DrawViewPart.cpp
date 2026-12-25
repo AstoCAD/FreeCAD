@@ -1072,6 +1072,13 @@ void DrawViewPart::partExec(TopoDS_Shape& shape)
     }
 }
 
+//! true if postHlrTasks() started another projection, with another scale. That one does the rest
+//! of the work, or has done it already.
+bool DrawViewPart::isProjectedAgain(const GeometryObjectPtr& finishedGeometry) const
+{
+    return geometryObject != finishedGeometry || waitingForHlr();
+}
+
 //! repeat the projection of the shape prepared by partExec() after a change of the scale
 void DrawViewPart::rescaleExec()
 {
@@ -1220,7 +1227,11 @@ void DrawViewPart::onHlrFinished()
     QObject::disconnect(connectHlrWatcher);
     showProgressMessage(getNameInDocument(), "has finished finding hidden lines");
 
+    const GeometryObjectPtr finishedGeometry = geometryObject;
     postHlrTasks();//application level tasks that depend on HLR/GO being complete
+    if (isProjectedAgain(finishedGeometry)) {
+        return;
+    }
 
     //start face finding in a separate thread.  We don't find faces when using the polygon
     //HLR method.
@@ -1281,8 +1292,11 @@ void DrawViewPart::postHlrTasks()
     // rescale if view doesn't fit on page
     if (ScaleType.isValue("Automatic") && !checkFit()) {
         double newScale = autoScale();
-        Scale.setValue(newScale);
-        rescaleExec();
+        // projecting again with the same scale would give the same result, without end
+        if (!DrawUtil::fpCompare(newScale, getScale())) {
+            Scale.setValue(newScale);
+            rescaleExec();
+        }
     }
 
     overrideKeepUpdated(false);

@@ -108,7 +108,7 @@ bool baseViewChainLoops(const DrawViewDetail* detail)
 
 PROPERTY_SOURCE(TechDraw::DrawViewDetail, TechDraw::DrawViewPart)
 
-DrawViewDetail::DrawViewDetail() : m_waitingForDetail(false), m_saveDvp(nullptr), m_saveDvs(nullptr)
+DrawViewDetail::DrawViewDetail() : m_waitingForDetail(false)
 {
     static const char* dgroup = "Detail";
 
@@ -332,8 +332,6 @@ void DrawViewDetail::makeDetailShape(const TopoDS_Shape& shape3d, DrawViewPart* 
     BRepBuilderAPI_Copy BuilderCopy(shape3d);
     TopoDS_Shape copyShape = BuilderCopy.Shape();
     m_saveShape = copyShape;
-    m_saveDvp = dvp;
-    m_saveDvs = dvs;
 
     gp_Pnt gpCenter = ShapeUtils::findCentroid(copyShape, dirDetail);
     Base::Vector3d shapeCenter = Base::Vector3d(gpCenter.X(), gpCenter.Y(), gpCenter.Z());
@@ -480,36 +478,50 @@ void DrawViewDetail::makeDetailShape(const TopoDS_Shape& shape3d, DrawViewPart* 
     //align shape with detail anchor
     TopoDS_Shape centeredShape = ShapeUtils::moveShape(m_detailShape, anchor * -1.0);
     m_centeredShape = centeredShape;
-    m_scaledShape = ShapeUtils::scaleShape(centeredShape, getScale());
+
+    Base::Vector3d stdOrg(0.0, 0.0, 0.0);
+    m_viewAxis = dvp->getProjectionCS(stdOrg);
+
+    scaleDetailShape();
+
+    showProgressMessage(getNameInDocument(), "has finished making detail shape");
+}
+
+//! make the shape to project from the centred detail shape
+void DrawViewDetail::scaleDetailShape()
+{
+    m_scaledShape = ShapeUtils::scaleShape(m_centeredShape, getScale());
 
     if (debugDetail()) {
         BRepTools::Write(m_scaledShape, "DVDScaled.brep");//debug
     }
 
-    Base::Vector3d stdOrg(0.0, 0.0, 0.0);
-    m_viewAxis = dvp->getProjectionCS(stdOrg);
-
     if (!DrawUtil::fpCompare(Rotation.getValue(), 0.0)) {
         m_scaledShape = ShapeUtils::rotateShape(m_scaledShape, m_viewAxis, Rotation.getValue());
     }
+}
 
-    showProgressMessage(getNameInDocument(), "has finished making detail shape");
+//! the detail shape does not depend on the scale, but the shape to project does
+void DrawViewDetail::rescaleExec()
+{
+    scaleDetailShape();
+    m_tempGeometryObject = buildGeometryObject(getShapeForGeometryBuild(), m_viewAxis);
+    if (CoarseView.getValue() || !DU::isGuiUp()) {
+        onHlrFinished();
+    }
 }
 
 void DrawViewDetail::postHlrTasks(void)
 {
+    const GeometryObjectPtr finishedGeometry = geometryObject;
     DrawViewPart::postHlrTasks();
+    if (isProjectedAgain(finishedGeometry)) {
+        return;
+    }
 
     geometryObject->pruneVertexGeom(Base::Vector3d(0.0, 0.0, 0.0),
                                     Radius.getValue()
                                         * getScale());//remove vertices beyond clipradius
-
-    //second pass if required
-    if (ScaleType.isValue("Automatic") && !checkFit()) {
-        double newScale = autoScale();
-        Scale.setValue(newScale);
-        detailExec(m_saveShape, m_saveDvp, m_saveDvs);
-    }
 
     auto* baseView = freecad_cast<DrawViewPart*>(BaseView.getValue());
     if (!baseView) {
