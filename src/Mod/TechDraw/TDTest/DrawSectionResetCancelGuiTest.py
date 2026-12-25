@@ -310,24 +310,7 @@ class DrawSectionResetCancelGuiTest(unittest.TestCase):
         self.doc.recompute()
         self._pump(1000)
         self._edit(section)
-
-        window = Gui.getMainWindow()
-        window.findChild(QtWidgets.QPushButton, "pbResetSectionLine").click()
-        window.findChild(QtWidgets.QAbstractButton, "tbSectionHorizontal").click()
-        self._pump(300)
-        view = window.findChild(QtWidgets.QGraphicsView, self.page.Name + "View")
-        item = next(
-            item
-            for item in view.scene().items()
-            if item.data(0) == "QGIV" and item.data(1) == self.base.Name
-        )
-        center = item.sceneBoundingRect().center()
-        view.centerOn(center)
-        self._pump()
-        position = view.mapFromScene(center)
-        self._move_and_click(position)
-        self._move_and_click(position + QtCore.QPoint(0, 40))
-        self._pump(300)
+        self._draw_line("tbSectionHorizontal", QtCore.QPoint(0, 40))
         Gui.Control.activeTaskDialog().accept()
         self.assertTrue(
             self._wait(lambda: not Gui.Control.activeDialog()), "The task did not close"
@@ -340,6 +323,38 @@ class DrawSectionResetCancelGuiTest(unittest.TestCase):
         self.assertTrue(
             all(abs(point.y - ends[0].y) < 1e-6 for point in ends), "The new line is horizontal"
         )
+
+    def test_half_section_keeps_label_of_the_user(self):
+        """A half section needs a complex section, which replaces the simple one."""
+        self.section.Label = "Cut through the bore"
+        self._edit(self.section)
+        self._draw_line("tbSectionCenterPoint", QtCore.QPoint(60, 0))
+        Gui.Control.activeTaskDialog().accept()
+        self.assertTrue(
+            self._wait(lambda: not Gui.Control.activeDialog()), "The task did not close"
+        )
+        sections = self.doc.findObjects("TechDraw::DrawComplexSection")
+        self.assertEqual([section.Label for section in sections], ["Cut through the bore"])
+
+    def _draw_line(self, tool, step):
+        """Draw a new section line from the center of the base view."""
+        window = Gui.getMainWindow()
+        window.findChild(QtWidgets.QPushButton, "pbResetSectionLine").click()
+        window.findChild(QtWidgets.QAbstractButton, tool).click()
+        self._pump(300)
+        view = window.findChild(QtWidgets.QGraphicsView, self.page.Name + "View")
+        item = next(
+            item
+            for item in view.scene().items()
+            if item.data(0) == "QGIV" and item.data(1) == self.base.Name
+        )
+        center = item.sceneBoundingRect().center()
+        view.centerOn(center)
+        self._pump()
+        position = view.mapFromScene(center)
+        self._move_and_click(position)
+        self._move_and_click(position + step)
+        self._pump(300)
 
 
 if __name__ == "__main__":

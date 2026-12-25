@@ -395,6 +395,7 @@ private:
     std::string m_profileName;
     // the caption of a section being converted to a complex one, kept even when empty
     std::optional<std::string> m_captionForConversion;
+    std::optional<std::string> m_labelForConversion;
     App::DocumentObject* m_profileObject{nullptr};
     App::DocumentObject* m_profileBeforeSketchMode{nullptr};
     std::string m_profileNameBeforeSketchMode;

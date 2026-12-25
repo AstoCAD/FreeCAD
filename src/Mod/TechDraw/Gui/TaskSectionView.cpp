@@ -3937,7 +3937,8 @@ TechDraw::DrawViewSection* TaskSectionView::createSectionView(void)
             m_page->getNextViewIdentifier();
         }
         std::string temp = Base::Tools::escapeEncodeString(qTemp.toStdString());
-        std::string sectionLabel = Base::Tools::escapeEncodeString(makeSectionLabel());
+        std::string sectionLabel = Base::Tools::escapeEncodeString(
+            m_labelForConversion ? *m_labelForConversion : makeSectionLabel());
         const std::string rawSectionCaption =
             m_captionForConversion
             ? *m_captionForConversion
@@ -3949,14 +3950,17 @@ TechDraw::DrawViewSection* TaskSectionView::createSectionView(void)
         Command::doCommand(Command::Doc,
                            "App.ActiveDocument.%s.Caption = '%s'",
                            m_sectionName.c_str(), sectionCaption.c_str());
+        const bool keepLabel = m_labelForConversion.has_value();
         m_captionForConversion.reset();
+        m_labelForConversion.reset();
 
         Command::doCommand(Command::Doc, "App.ActiveDocument.%s.Label = '%s'",
                            m_sectionName.c_str(),
                            sectionLabel.c_str());
-        Command::doCommand(Command::Doc, "App.activeDocument().%s.translateLabel('DrawViewSection', 'Section', '%s')",
-              m_sectionName.c_str(), sectionLabel.c_str());
-
+        if (!keepLabel) {
+            Command::doCommand(Command::Doc, "App.activeDocument().%s.translateLabel('DrawViewSection', 'Section', '%s')",
+                  m_sectionName.c_str(), sectionLabel.c_str());
+        }
 
         Command::doCommand(Command::Doc, "App.ActiveDocument.%s.addView(App.ActiveDocument.%s)",
                            m_savePageName.c_str(), m_sectionName.c_str());
@@ -4690,6 +4694,10 @@ bool TaskSectionView::restoreModernProfileState()
         0.0);
     if (baseDirection.Sqr() > std::numeric_limits<double>::epsilon()) {
         baseDirection.Normalize();
+        if (!baseDirection.IsEqual(m_viewDirectionWidget->value(), 1.0e-6)) {
+            // The base view was rotated since: the section has to follow.
+            directionChanged(true);
+        }
         m_viewDirectionWidget->setValueNoNotify(baseDirection);
         const QSignalBlocker blockCompass(m_compass);
         m_compass->setDialAngle(
@@ -4712,6 +4720,7 @@ void TaskSectionView::convertSectionToComplex()
 
     setGeneratedSectionVisible(true);
     m_captionForConversion = m_section->Caption.getValue();
+    m_labelForConversion = m_section->Label.getValue();
     const std::string oldSectionName = m_section->getNameInDocument();
     Command::doCommand(
         Command::Doc,

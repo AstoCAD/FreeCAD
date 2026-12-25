@@ -7,6 +7,7 @@ profile it generated, and keeps the path center in the profile state. When such
 a section is edited, the center fields must show that path center.
 """
 
+import math
 from pathlib import Path
 import time
 import unittest
@@ -134,6 +135,23 @@ class DrawComplexSectionCenterFieldsGuiTest(unittest.TestCase):
         # The stored center (50, 50, 5) is the base view centroid: the view center.
         self.assertAlmostEqual(float(center_x.property("rawValue")), 0.0, places=4)
         self.assertAlmostEqual(float(center_y.property("rawValue")), 0.0, places=4)
+
+    def test_section_follows_a_base_view_rotated_since(self):
+        """The section line is stored as shown on the page, so its direction in the model turns."""
+        self.base.Rotation = 30
+        self.doc.recompute()
+        self._wait_base()
+        Gui.ActiveDocument.setEdit(self.section.Name, 0)
+        self.assertTrue(self._wait(Gui.Control.activeDialog), "The edit task did not open")
+        self._pump(300)
+        Gui.Control.activeTaskDialog().accept()
+        self.assertTrue(
+            self._wait(lambda: not Gui.Control.activeDialog()), "The task did not close"
+        )
+        normal = self.section.SectionNormal
+        angle = math.degrees(math.atan2(normal.y, normal.x)) + 90
+        self.assertAlmostEqual(abs(angle), 30, places=3)
+        self.assertAlmostEqual(self.section.Rotation.Value, angle, places=3)
 
 
 if __name__ == "__main__":
