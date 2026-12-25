@@ -1686,7 +1686,7 @@ protected:
         QPainter painter(this);
 
         for (int i = 0; i < static_cast<int>(_items.size()); ++i) {
-            const bool enabled = _items[i].command->isActive();
+            const bool enabled = isEnabledIndex(i);
 
             QStyleOptionToolButton option;
             option.initFrom(this);
@@ -1856,8 +1856,16 @@ private:
 
     bool isEnabledIndex(int index) const
     {
-        return index >= 0 && index < static_cast<int>(_items.size())
-            && _items[index].command->isActive();
+        if (index < 0 || index >= static_cast<int>(_items.size())) {
+            return false;
+        }
+        // Like in a menu: an open task dialog can keep a command from altering the document,
+        // which isActive() does not know.
+        Command* command = _items[index].command;
+        command->initAction();
+        command->testActive();
+        const Action* action = command->getAction();
+        return action && action->isEnabled();
     }
 
     int nextEnabledIndex(int start, int direction) const

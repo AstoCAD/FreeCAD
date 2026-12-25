@@ -2751,6 +2751,8 @@ StdCmdRename::StdCmdRename()
     sStatusTip = sToolTipText;
     sPixmap = "edit-rename";
     sAccel = "F2";
+    // Like the renaming in the tree, also while a task dialog is open
+    eType = eType | ForEdit;
 }
 
 void StdCmdRename::activated(int iMsg)

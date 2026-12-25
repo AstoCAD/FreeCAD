@@ -6863,10 +6863,22 @@ void DocumentObjectItem::setData(int column, int role, const QVariant& value)
 
         // Explicitly open and commit a transaction since this is a single change here
         // For more details: https://forum.freecad.org/viewtopic.php?f=3&t=72351
+        // While an object is edited its transaction is open: a new one would commit it, and
+        // cancelling the task could no longer revert the changes. Without a task, an open
+        // transaction is a left-over, for example of activating a body with a double click.
+        // The task can belong to another document that links to the edited object.
         App::Document* doc = obj->getDocument();
-        doc->openTransaction(str.str().c_str());
+        const bool editing = Gui::Control().activeDialog(doc) || Gui::Control().activeDialog()
+            || Application::Instance->editDocument();
+        const bool ownTransaction = !editing
+            || doc->getBookedTransactionID() == App::NullTransaction;
+        if (ownTransaction) {
+            doc->openTransaction(str.str().c_str());
+        }
         label.setValue(value.toString().toUtf8().constData());
-        doc->commitTransaction();
+        if (ownTransaction) {
+            doc->commitTransaction();
+        }
 
         // We explicitly `return` here to prevent the call to the base class below,
         // which would overwrite our carefully managed display text with the raw label.

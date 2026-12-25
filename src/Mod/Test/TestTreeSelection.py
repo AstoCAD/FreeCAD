@@ -30,6 +30,8 @@ To run tests:
     FreeCAD -t TestTreeSelection.TestSelectAllInstances
 """
 
+import os
+import tempfile
 import unittest
 import FreeCAD
 import FreeCADGui
@@ -38,7 +40,7 @@ from FreeCADGui import Selection
 import Draft
 import Part
 
-from PySide6 import QtWidgets
+from PySide6 import QtCore, QtGui, QtTest, QtWidgets
 from PySide6.QtCore import QModelIndex, QItemSelectionModel
 
 
@@ -329,3 +331,246 @@ class TestSelectAllInstances(unittest.TestCase):
         self.assertTrue(
             any("XY_Plane" in s for s in sub_names), f"XY_Plane was not added. Got: {sub_names}"
         )
+
+
+class _TaskPanel:
+    """A task panel that, like most of them, keeps other commands from altering the document."""
+
+    def __init__(self):
+        self.form = QtWidgets.QWidget()
+
+    def accept(self):
+        return True
+
+    def reject(self):
+        return True
+
+
+class TestTreeContextMenu(unittest.TestCase):
+    """The context menu of the tree acts on what was clicked, and only when it may."""
+
+    # Positions of the commands in the row of icons at the top of the menu
+    PASTE = 2
+    RENAME = 3
+
+    def setUp(self):
+        self.doc = FreeCAD.newDocument("TestTreeContextMenu")
+        self.doc.UndoMode = 1
+        self.box = self.doc.addObject("Part::Box", "MenuBox")
+        self.doc.recompute()
+        FreeCADGui.getMainWindow().activateWindow()
+        self._wait()
+
+    def tearDown(self):
+        FreeCADGui.Control.closeDialog()
+        Selection.clearSelection()
+        for name in list(FreeCAD.listDocuments()):
+            FreeCAD.closeDocument(name)
+
+    @staticmethod
+    def _wait(milliseconds=300):
+        QtTest.QTest.qWait(milliseconds)
+
+    @staticmethod
+    def _find_item(label):
+        flags = QtCore.Qt.MatchExactly | QtCore.Qt.MatchRecursive
+        return next(
+            (tree, items[0])
+            for tree in FreeCADGui.getMainWindow().findChildren(QtWidgets.QTreeWidget)
+            if (items := tree.findItems(label, flags, 0))
+        )
+
+    def _open_menu(self, label, use):
+        """Opens the context menu of a tree item and calls use(menu) while it is open."""
+        tree, item = self._find_item(label)
+        tree.scrollToItem(item)
+        center = tree.visualItemRect(item).center()
+        errors = []
+
+        def use_menu():
+            try:
+                use(QtWidgets.QApplication.activePopupWidget())
+            except Exception as error:  # an exception in a slot does not fail the test
+                errors.append(repr(error))
+            finally:
+                menu = QtWidgets.QApplication.activePopupWidget()
+                if menu:
+                    menu.close()
+
+        QtCore.QTimer.singleShot(200, use_menu)
+        event = QtGui.QContextMenuEvent(
+            QtGui.QContextMenuEvent.Mouse, center, tree.viewport().mapToGlobal(center)
+        )
+        QtWidgets.QApplication.sendEvent(tree.viewport(), event)
+        self._wait()
+        self.assertFalse(errors, errors)
+        return tree
+
+    def _click_in_row(self, index):
+        def click(menu):
+            row = next(a for a in menu.actions() if isinstance(a, QtWidgets.QWidgetAction))
+            widget = row.defaultWidget()
+            step = (widget.width() - 40) / 6  # seven buttons of 32 pixels, margins of 4 pixels
+            center = QtCore.QPoint(round(20 + index * step), widget.height() // 2)
+            QtTest.QTest.mouseClick(
+                widget, QtCore.Qt.LeftButton, QtCore.Qt.NoModifier, center
+            )
+
+        return self._open_menu("MenuBox", click)
+
+    def test_paste_waits_for_the_task_panel(self):
+        """Pasting would commit the changes of the panel, so that Cancel cannot revert them."""
+        Selection.addSelection(self.box)
+        FreeCADGui.runCommand("Std_Copy")
+        self.doc.openTransaction("Edit in the panel")
+        self.box.Length = 25
+        FreeCADGui.Control.showDialog(_TaskPanel())
+        self._wait()
+
+        self._click_in_row(self.PASTE)
+        self.assertEqual([obj.Name for obj in self.doc.Objects], ["MenuBox"])
+        self.doc.abortTransaction()
+        self.assertEqual(self.box.Length.Value, 10)
+
+        FreeCADGui.Control.closeDialog()
+        self._wait()
+        Selection.addSelection(self.box)
+        self._click_in_row(self.PASTE)
+        self.assertEqual(len(self.doc.Objects), 2)
+
+    def _rename_in_row(self, name):
+        self._type_name(self._click_in_row(self.RENAME), name)
+
+    def _rename_in_tree(self, name):
+        tree, item = self._find_item("MenuBox")
+        tree.setCurrentItem(item)
+        tree.editItem(item, 0)
+        self._type_name(tree, name)
+
+    def _type_name(self, tree, name):
+        editor = QtWidgets.QApplication.focusWidget()
+        self.assertIsInstance(editor, QtWidgets.QLineEdit)
+        self.assertTrue(tree.isAncestorOf(editor))
+        editor.setText(name)
+        QtTest.QTest.keyClick(editor, QtCore.Qt.Key_Return)
+        self._wait()
+
+    def test_rename_with_a_task_panel(self):
+        """The new name belongs to the open edit, which can still be cancelled."""
+        Selection.addSelection(self.box)
+        self.doc.openTransaction("Edit in the panel")
+        self.box.Length = 25
+        FreeCADGui.Control.showDialog(_TaskPanel())
+        self._wait()
+        self._rename_in_row("Renamed")
+        self.assertEqual(self.box.Label, "Renamed")
+        self.doc.abortTransaction()
+        self.assertEqual(self.box.Length.Value, 10)
+        self.assertEqual(self.box.Label, "MenuBox")
+
+    def test_rename_while_editing_through_a_link(self):
+        """The edit belongs to the document of the link, its transaction to the linked one."""
+        try:
+            import PartDesignGui  # noqa: F401
+        except ImportError:
+            self.skipTest("Requires Part Design")
+        body = self.doc.addObject("PartDesign::Body", "MenuBody")
+        feature = body.newObject("PartDesign::AdditiveBox", "MenuFeature")
+        self.doc.recompute()
+        with tempfile.TemporaryDirectory() as folder:
+            self.doc.saveAs(os.path.join(folder, "linked.FCStd"))
+            other = FreeCAD.newDocument("TestTreeContextMenuActive")
+            other.saveAs(os.path.join(folder, "linking.FCStd"))
+            link = other.addObject("App::Link", "Link")
+            link.LinkedObject = body
+            other.recompute()
+            self._wait()
+            self.doc.openTransaction("Edit")
+            gui_other = FreeCADGui.getDocument(other.Name)
+            gui_other.setEdit(link, 0, feature.Name + ".")
+            self._wait()
+            self.assertTrue(FreeCADGui.Control.activeDialog())
+            feature.Length = 25
+            self._rename_in_tree("Renamed")
+            self.assertEqual(self.box.Label, "Renamed")
+            self.doc.abortTransaction()
+            self.assertEqual(feature.Length.Value, 10)
+            self.assertEqual(self.box.Label, "MenuBox")
+            gui_other.resetEdit()
+            self._wait()
+            for name in list(FreeCAD.listDocuments()):
+                FreeCAD.closeDocument(name)
+
+    def test_rename_is_one_undo_step(self):
+        Selection.addSelection(self.box)
+        self._rename_in_row("Renamed")
+        self.assertFalse(self.doc.HasPendingTransaction)
+        self.assertEqual(self.box.Label, "Renamed")
+        self.doc.undo()
+        self.assertEqual(self.box.Label, "MenuBox")
+
+    def test_rename_after_a_double_click_that_opens_no_task(self):
+        """Activating a part with a double click prepares a transaction and leaves it so."""
+        part = self.doc.addObject("App::Part", "MenuPart")
+        self.doc.recompute()
+        self._wait()
+        FreeCADGui.ActiveDocument.ActiveView.setActiveObject("part", None)
+        tree, item = self._find_item("MenuPart")
+        tree.scrollToItem(item)
+        center = tree.visualItemRect(item).center()
+        for event_type in (QtCore.QEvent.MouseButtonPress, QtCore.QEvent.MouseButtonDblClick):
+            event = QtGui.QMouseEvent(
+                event_type,
+                QtCore.QPointF(center),
+                QtCore.QPointF(tree.viewport().mapToGlobal(center)),
+                QtCore.Qt.LeftButton,
+                QtCore.Qt.LeftButton,
+                QtCore.Qt.NoModifier,
+            )
+            QtWidgets.QApplication.sendEvent(tree.viewport(), event)
+        self._wait()
+        self.assertEqual(FreeCADGui.ActiveDocument.ActiveView.getActiveObject("part"), part)
+        self.assertFalse(FreeCADGui.Control.activeDialog())
+
+        self._rename_in_tree("Renamed")
+        self.assertFalse(self.doc.HasPendingTransaction)
+        self.assertEqual(self.box.Label, "Renamed")
+        self.doc.undo()
+        self.assertEqual(self.box.Label, "MenuBox")
+
+    def test_group_waits_for_the_task_panel_of_its_document(self):
+        self.doc.openTransaction("Edit in the panel")
+        self.box.Length = 25
+        FreeCADGui.Control.showDialog(_TaskPanel())
+        other = FreeCAD.newDocument("TestTreeContextMenuActive")
+        self._wait()
+        self.assertEqual(FreeCAD.ActiveDocument, other)
+        enabled = []
+
+        def group_action(menu):
+            action = next(a for a in menu.actions() if a.text() == "Create Group")
+            enabled.append(action.isEnabled())
+
+        self._open_menu(self.doc.Label, group_action)
+        self.assertEqual(enabled, [False])
+
+    def test_new_group_goes_into_the_clicked_document(self):
+        other = FreeCAD.newDocument("TestTreeContextMenuActive")
+        self._wait()
+        self.assertEqual(FreeCAD.ActiveDocument, other)
+
+        def new_group(menu):
+            names = ("Std_Group", "Create Group")
+            action = next(
+                a for a in menu.actions() if a.objectName() in names or a.text() in names
+            )
+            menu.close()
+            action.trigger()
+
+        self._open_menu(self.doc.Label, new_group)
+        self.assertEqual(other.Objects, [])
+        self.assertEqual(len(self.doc.findObjects("App::DocumentObjectGroup")), 1)
+
+        self._open_menu(other.Label, new_group)
+        self.assertEqual(len(other.findObjects("App::DocumentObjectGroup")), 1)
+        self.assertEqual(len(self.doc.findObjects("App::DocumentObjectGroup")), 1)
