@@ -14,17 +14,10 @@ if App.GuiUp:
     import TechDrawGui  # noqa: F401
     from PySide import QtCore, QtWidgets
 
-from .TechDrawTestUtilities import createPageWithSVGTemplate
+from .TechDrawTestUtilities import createPageWithSVGTemplate, keepPreferences
+from .TechDrawTestUtilities import PARAM_SUFFIX as _SUFFIX
 
 PARAM_PATH = "User parameter:BaseApp/Preferences/Mod/TechDraw"
-# GetContents() kinds and the matching Get/Set/Rem method suffixes
-_SUFFIX = {
-    "Integer": "Int",
-    "Float": "Float",
-    "Unsigned Long": "Unsigned",
-    "String": "String",
-    "Boolean": "Bool",
-}
 
 
 @unittest.skipIf(not App.GuiUp, "GUI tests require FreeCAD GUI mode")
@@ -65,7 +58,7 @@ class HatchFaceLastUsedGuiTest(unittest.TestCase):
 
     def _restore_params(self):
         for name in [entry[1] for entry in (self.params.GetContents() or [])]:
-            if name.startswith("HatchLastUsed"):
+            if name.startswith("Hatch"):
                 for suffix in _SUFFIX.values():
                     getattr(self.params, "Rem" + suffix)(name)
         for kind, name, value in self.saved:
@@ -120,6 +113,29 @@ class HatchFaceLastUsedGuiTest(unittest.TestCase):
         self.assertAlmostEqual(self._widget(QtWidgets.QDoubleSpinBox, "rotationSpinBox").value(), 30)
         self.assertAlmostEqual(self._widget(QtWidgets.QDoubleSpinBox, "offsetXSpinBox").value(), 1.5)
         Gui.Control.activeTaskDialog().reject()
+
+    def testPreferencesKeepLastUsed(self):
+        """OK in the preferences must not store the place of "Last used" in the list, which is
+        the place of a pattern once the list has grown."""
+        keepPreferences(self)
+        shown = []
+
+        def accept(index=None):
+            dialog = QtWidgets.QApplication.activeModalWidget()
+            box = dialog.findChild(QtWidgets.QComboBox, "patternComboBox")
+            shown.append(box.currentIndex() == box.count() - 1)
+            if index is not None:
+                box.setCurrentIndex(index)
+            dialog.accept()
+
+        QtCore.QTimer.singleShot(500, accept)
+        Gui.showPreferences()
+        self.assertEqual(shown, [True])
+        self.assertNotIn("HatchDefaultPattern", self.params.GetInts())
+
+        QtCore.QTimer.singleShot(500, lambda: accept(1))
+        Gui.showPreferences()
+        self.assertEqual(self.params.GetInt("HatchDefaultPattern", -1), 1)
 
     def testNewHatchAfterPatternFromAnotherPlace(self):
         """A hatch can use a pattern that is not in the list of a new hatch."""

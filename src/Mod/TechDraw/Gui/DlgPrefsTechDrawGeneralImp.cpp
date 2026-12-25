@@ -101,7 +101,24 @@ void DlgPrefsTechDrawGeneralImp::saveSettings()
 
     auto hGrp = App::GetApplication().GetParameterGroupByPath(
         "User parameter:BaseApp/Preferences/Mod/TechDraw");
-    hGrp->SetInt("HatchDefaultPattern", ui->patternComboBox->currentIndex());
+    // "Last used" ends the list, so its index is another pattern once the list has grown.
+    // It is the default: store nothing for it.
+    const int pattern = ui->patternComboBox->currentIndex();
+    if (pattern < 0 || pattern == ui->patternComboBox->count() - 1) {
+        hGrp->RemoveInt("HatchDefaultPattern");
+    }
+    else {
+        hGrp->SetInt("HatchDefaultPattern", pattern);
+    }
+}
+
+void DlgPrefsTechDrawGeneralImp::resetSettingsToDefaults()
+{
+    // not a preference widget
+    App::GetApplication()
+        .GetParameterGroupByPath("User parameter:BaseApp/Preferences/Mod/TechDraw")
+        ->RemoveInt("HatchDefaultPattern");
+    PreferencePage::resetSettingsToDefaults();
 }
 
 void DlgPrefsTechDrawGeneralImp::loadSettings()

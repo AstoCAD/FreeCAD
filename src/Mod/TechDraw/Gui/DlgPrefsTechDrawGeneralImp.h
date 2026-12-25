@@ -42,6 +42,7 @@ class DlgPrefsTechDrawGeneralImp : public Gui::Dialog::PreferencePage
 public:
     explicit DlgPrefsTechDrawGeneralImp( QWidget* parent = nullptr );
     ~DlgPrefsTechDrawGeneralImp() override;
+    void resetSettingsToDefaults() override;
 
 protected:
     void saveSettings() override;
