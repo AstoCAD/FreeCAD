@@ -993,6 +993,56 @@ void InterpreterSingleton::runFile(const char* pxFileName, bool local)
     }
 }
 
+void InterpreterSingleton::runScript(const char* pxFileName)
+{
+    ensureInterpreterInitialized();
+    PyGILStateLocker locker;
+
+    // Puts a module of its own in the place of __main__ and brings the old one back at the end,
+    // also after an exception
+    class ScriptModule
+    {
+    public:
+        ScriptModule()
+            : previous(PyImport_AddModule("__main__"))
+            , script(PyModule_New("__main__"), true)
+        {
+            if (previous.isNull() || script.isNull()) {
+                throw PyException();
+            }
+            PyObject* names = PyModule_GetDict(script.ptr());
+            if (PyDict_Update(names, PyModule_GetDict(previous.ptr())) != 0) {
+                throw PyException();
+            }
+            // The path of a file that ran before in __main__
+            if (PyDict_GetItemString(names, "__file__")) {
+                PyDict_DelItemString(names, "__file__");
+            }
+            if (PyDict_SetItemString(PyImport_GetModuleDict(), "__main__", script.ptr()) != 0) {
+                throw PyException();
+            }
+        }
+        ~ScriptModule()
+        {
+            const PyErrorGuard guard;
+            PyDict_SetItemString(PyImport_GetModuleDict(), "__main__", previous.ptr());
+            // Frees what the script leaves behind, for example closes its files
+            script = Py::Object();
+        }
+        ScriptModule(const ScriptModule&) = delete;
+        ScriptModule(ScriptModule&&) = delete;
+        ScriptModule& operator=(const ScriptModule&) = delete;
+        ScriptModule& operator=(ScriptModule&&) = delete;
+
+    private:
+        Py::Object previous;
+        Py::Object script;
+    };
+
+    const ScriptModule module;
+    runFile(pxFileName, false);
+}
+
 bool InterpreterSingleton::loadModule(const char* psModName)
 {
     ensureInterpreterInitialized();

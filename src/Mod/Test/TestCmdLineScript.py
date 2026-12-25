@@ -31,6 +31,44 @@ if os.path.exists(os.path.join(here, "raise.flag")):
 """
 
 
+SCRIPTED_OBJECT = """\
+import os
+import FreeCAD
+
+
+class Gear:
+    def __init__(self, obj):
+        obj.Proxy = self
+        self.teeth = 12
+
+    def dumps(self):
+        return self.teeth
+
+    def loads(self, state):
+        self.teeth = state
+
+
+here = os.path.dirname(os.path.abspath(__file__))
+path = os.path.join(here, "gear.FCStd")
+doc = FreeCAD.newDocument("Gear")
+gear = doc.addObject("App::FeaturePython", "Gear")
+Gear(gear)
+found = [doc.copyObject(gear).Proxy]
+doc.saveAs(path)
+FreeCAD.closeDocument(doc.Name)
+found.append(FreeCAD.openDocument(path).getObject("Gear").Proxy)
+with open(os.path.join(here, "gears.txt"), "w") as f:
+    f.write(" ".join(str(getattr(proxy, "teeth", None)) for proxy in found))
+"""
+
+
+FILE_SCRIPT = """\
+import os
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "files.txt"), "a") as f:
+    f.write(os.path.basename(__file__) + "\\n")
+"""
+
+
 EXIT_SCRIPT = """\
 import sys
 import FreeCAD
@@ -77,6 +115,50 @@ class TestCmdLineScript(unittest.TestCase):
         """A script raising an exception is not executed a second time."""
         open(os.path.join(self.tmpdir, "raise.flag"), "w").close()
         self.assertEqual(self._run(), ["__main__"])
+
+    def testCopyAndReopenAnObjectOfAClassOfTheScript(self):
+        """The class of a scripted object was not found: its Proxy was None after a copy."""
+        with open(self.script, "w") as f:
+            f.write(SCRIPTED_OBJECT)
+        self._run()
+        with open(os.path.join(self.tmpdir, "gears.txt")) as f:
+            self.assertEqual(f.read(), "12 12")
+
+    def testAScriptLeavesNothingInTheProgram(self):
+        """Its files are closed at the end, also by exit(), and its names are gone."""
+        first = os.path.join(self.tmpdir, "first.py")
+        with open(first, "w") as f:
+            f.write("import datetime\nleft = 1\nApp = None\n")
+        with open(self.script, "w") as f:
+            f.write(
+                "import sys\n"
+                "import FreeCAD\n"
+                "FreeCAD.Logger('Test')\n"
+                "out = open('out.txt', 'w')\n"
+                "out.write(str('left' in globals()) + str(App is FreeCAD))\n"
+                "sys.exit(3)\n"
+            )
+        cmd = [self.exe, "--user-cfg", os.path.join(self.tmpdir, "user.cfg"), first, self.script]
+        done = subprocess.run(cmd, cwd=self.tmpdir, capture_output=True, timeout=300)
+        self.assertEqual(done.returncode, 3)
+        with open(os.path.join(self.tmpdir, "out.txt")) as f:
+            self.assertEqual(f.read(), "FalseTrue")
+
+    def testEachScriptSeesItsOwnFileName(self):
+        """__file__ is the path of the running file, also after another script."""
+        names = ["first.py", "second.py", "third.FCMacro"]
+        paths = [os.path.join(self.tmpdir, name) for name in names]
+        for path in paths:
+            with open(path, "w") as f:
+                f.write(FILE_SCRIPT)
+        subprocess.run(
+            [self.exe, "--user-cfg", os.path.join(self.tmpdir, "user.cfg"), *paths],
+            cwd=self.tmpdir,
+            capture_output=True,
+            timeout=300,
+        )
+        with open(os.path.join(self.tmpdir, "files.txt")) as f:
+            self.assertEqual(f.read().split(), names)
 
     def testExitOfTheWindowProgramSavesThePreferences(self):
         """exit() ends the program with the exit code. The preferences set before were lost."""

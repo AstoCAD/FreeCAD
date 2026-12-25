@@ -293,6 +293,10 @@ public:
     void runInteractiveString(const char* psCmd);
     /// Run file (script) on the python interpreter
     void runFile(const char* pxFileName, bool local);
+    /// Run file (script) as the Python executable does: in a __main__ module of its own, where
+    /// pickle and the restore of documents find its classes. It starts with the names of the
+    /// present __main__ module, which is back afterwards without those of the script.
+    void runScript(const char* pxFileName);
     /// Run a statement with arguments on the python interpreter
     void runStringArg(const char* psCom, ...);
     /// runs a python object method with no return value and no arguments

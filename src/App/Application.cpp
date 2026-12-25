@@ -2900,7 +2900,7 @@ std::list<std::string> Application::processFiles(const std::list<std::string>& f
                 // pick up a same-named module from elsewhere on sys.path, and ran the
                 // script a second time when the import raised an exception.
                 Base::Interpreter().addPythonPath(file.dirPath().c_str());
-                Base::Interpreter().runFile(file.filePath().c_str(), true);
+                Base::Interpreter().runScript(file.filePath().c_str());
                 processed.push_back(it);
             }
             else {
