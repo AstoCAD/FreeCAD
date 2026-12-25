@@ -225,6 +225,7 @@ class SprocketTaskPanel:
 
     def __init__(self, obj, mode):
         self.obj = obj
+        self.showing = False  # True while the fields only show the values of the object
 
         self.form = FreeCADGui.PySideUic.loadUi(
             FreeCAD.getHomePath() + "Mod/PartDesign/SprocketFeature.ui"
@@ -267,26 +268,37 @@ class SprocketTaskPanel:
         """
         Transfer from the dialog to the object
         """
+        # The object already has the lengths: they are set while they are entered, and the text of
+        # their fields is rounded.
         self.obj.NumberOfTeeth = self.form.spinBox_NumberOfTeeth.value()
-        self.obj.Pitch = self.form.Quantity_Pitch.text()
-        self.obj.RollerDiameter = self.form.Quantity_RollerDiameter.text()
         self.obj.SprocketReference = self.form.comboBox_SprocketReference.currentIndex()
-        self.obj.Thickness = self.form.Quantity_Thickness.text()
 
     def transferFrom(self):
         """
         Transfer from the object to the dialog
         """
         self.form.spinBox_NumberOfTeeth.setValue(self.obj.NumberOfTeeth)
-        self.form.Quantity_Pitch.setText(self.obj.Pitch.UserString)
-        self.form.Quantity_RollerDiameter.setText(self.obj.RollerDiameter.UserString)
+        self.showLengths()
         # Showing the stored reference must not apply its table values to the object
         blocked = self.form.comboBox_SprocketReference.blockSignals(True)
         self.form.comboBox_SprocketReference.setCurrentText(self.obj.SprocketReference)
         self.form.comboBox_SprocketReference.blockSignals(blocked)
-        self.form.Quantity_Thickness.setText(self.obj.Thickness.UserString)
+
+    def showLengths(self):
+        """
+        Show the lengths of the object, without setting it to the rounded values
+        """
+        self.showing = True
+        try:
+            self.form.Quantity_Pitch.setText(self.obj.Pitch.UserString)
+            self.form.Quantity_RollerDiameter.setText(self.obj.RollerDiameter.UserString)
+            self.form.Quantity_Thickness.setText(self.obj.Thickness.UserString)
+        finally:
+            self.showing = False
 
     def pitchChanged(self, value):
+        if self.showing:
+            return
         self.obj.Pitch = value
         self.obj.Proxy.execute(self.obj)
         FreeCAD.Gui.ActiveDocument.ActiveView.sendMessage("ViewFit")
@@ -296,13 +308,13 @@ class SprocketTaskPanel:
         self.obj.RollerDiameter = str(Sprocket.SprocketReferenceRollerTable[size][1]) + " in"
         self.obj.Thickness = str(Sprocket.SprocketReferenceRollerTable[size][2]) + " in"
         self.obj.SprocketReference = self.obj.getEnumerationsOfProperty("SprocketReference")[size]
-        self.form.Quantity_Pitch.setText(self.obj.Pitch.UserString)
-        self.form.Quantity_RollerDiameter.setText(self.obj.RollerDiameter.UserString)
-        self.form.Quantity_Thickness.setText(self.obj.Thickness.UserString)
+        self.showLengths()
         self.obj.Proxy.execute(self.obj)
         FreeCAD.Gui.ActiveDocument.ActiveView.sendMessage("ViewFit")
 
     def rollerDiameterChanged(self, value):
+        if self.showing:
+            return
         self.obj.RollerDiameter = value
         self.obj.Proxy.execute(self.obj)
 
@@ -312,6 +324,8 @@ class SprocketTaskPanel:
         FreeCAD.Gui.ActiveDocument.ActiveView.sendMessage("ViewFit")
 
     def thicknessChanged(self, value):
+        if self.showing:
+            return
         self.obj.Thickness = str(value)
         self.obj.Proxy.execute(self.obj)
 

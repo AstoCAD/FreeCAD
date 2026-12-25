@@ -31,6 +31,7 @@ import Sketcher
 import Part
 import PartDesign
 import PartDesignGui
+import InvoluteGearFeature
 import SprocketFeature
 import tempfile
 
@@ -892,6 +893,44 @@ class SprocketPanel(unittest.TestCase):
         combo.setCurrentIndex(6)  # ANSI 80
         self.assertEqual(self.sprocket.SprocketReference, references[6])
         self.assertValues(25.4, 15.875, 14.605)
+
+    def testValuesAreNotRounded(self):
+        """Neither showing the values nor OK sets them to the digits that are displayed."""
+        self.sprocket.SprocketReference = 3
+        self.setValues(9.52512, 5.08123, 2.79412)
+        gear = InvoluteGearFeature.makeInvoluteGear("Gear")
+        gear.Modules = 1.23456
+        gear.PressureAngle = 14.56789
+        gear.AddendumCoefficient = 1.0123456
+        gear.ProfileShiftCoefficient = 0.1234567
+        self.doc.recompute()
+        exact = {
+            self.sprocket: ("Pitch", "RollerDiameter", "Thickness"),
+            gear: ("Modules", "PressureAngle", "AddendumCoefficient", "ProfileShiftCoefficient"),
+        }
+        for obj, names in exact.items():
+            values = [getattr(obj, name) for name in names]
+            self.assertTrue(Gui.getDocument(self.doc.Name).setEdit(obj.Name))
+            Gui.updateGui()
+            self.assertEqual([getattr(obj, name) for name in names], values)
+            Gui.Control.activeTaskDialog().accept()
+            self.assertEqual([getattr(obj, name) for name in names], values)
+
+        # a typed value is stored with all its digits, and a table value too
+        Gui.updateGui()
+        Gui.getDocument(self.doc.Name).setEdit(self.sprocket.Name)
+        Gui.updateGui()
+        form = Gui.getMainWindow().findChild(QtGui.QComboBox, "comboBox_SprocketReference").window()
+        form.findChild(QtGui.QLineEdit, "Quantity_Pitch").setText("8.76543 mm")
+        self.assertAlmostEqual(self.sprocket.Pitch.Value, 8.76543, places=9)
+        form.findChild(QtGui.QComboBox, "comboBox_SprocketReference").setCurrentIndex(0)  # 0.25 in
+        Gui.Control.activeTaskDialog().accept()
+        self.assertEqual(
+            self.sprocket.SprocketReference,
+            self.sprocket.getEnumerationsOfProperty("SprocketReference")[0],
+        )
+        self.assertAlmostEqual(self.sprocket.Pitch.Value, 6.35, places=9)
+        self.assertAlmostEqual(self.sprocket.RollerDiameter.Value, 0.13 * 25.4, places=9)
 
     def testLargeValuesAreKept(self):
         # https://github.com/FreeCAD/FreeCAD/issues/34779

@@ -232,6 +232,7 @@ class _InvoluteGearTaskPanel:
 
     def __init__(self, obj, mode):
         self.obj = obj
+        self.showing = False  # True while the fields only show the values of the object
 
         self.form = FreeCADGui.PySideUic.loadUi(str(pathlib.Path(__file__).with_suffix(".ui")))
         self.form.setWindowIcon(QtGui.QIcon(":/icons/PartDesign_InternalExternalGear.svg"))
@@ -241,6 +242,8 @@ class _InvoluteGearTaskPanel:
             """Returns a function that takes a single value and assigns it to the given property"""
 
             def assigner(value):
+                if self.showing:
+                    return
                 setattr(self.obj, property_name, value)
                 self.obj.Proxy.execute(self.obj)
                 if fitView:
@@ -313,19 +316,15 @@ class _InvoluteGearTaskPanel:
 
     def transferTo(self):
         "Transfer from the dialog to the object"
+        # The object already has the other values: they are set while they are entered, and their
+        # fields hold rounded values.
         self.obj.NumberOfTeeth = self.form.spinBox_NumberOfTeeth.value()
-        self.obj.Modules = self.form.Quantity_Modules.text()
-        self.obj.PressureAngle = self.form.Quantity_PressureAngle.text()
         self.obj.HighPrecision = (
             True if self.form.comboBox_HighPrecision.currentIndex() == 0 else False
         )
         self.obj.ExternalGear = (
             True if self.form.comboBox_ExternalGear.currentIndex() == 0 else False
         )
-        self.obj.AddendumCoefficient = self.form.doubleSpinBox_Addendum.value()
-        self.obj.DedendumCoefficient = self.form.doubleSpinBox_Dedendum.value()
-        self.obj.RootFilletCoefficient = self.form.doubleSpinBox_RootFillet.value()
-        self.obj.ProfileShiftCoefficient = self.form.doubleSpinBox_ProfileShift.value()
 
     def transferFrom(self):
         "Transfer from the object to the dialog"
@@ -350,8 +349,12 @@ class _InvoluteGearTaskPanel:
             self.obj.Proxy.execute(self.obj)
 
     def update(self):
-        "fills the widgets"
-        self.transferFrom()
+        "fills the widgets, without setting the object to their rounded values"
+        self.showing = True
+        try:
+            self.transferFrom()
+        finally:
+            self.showing = False
 
     def accept(self):
         self.transferTo()
