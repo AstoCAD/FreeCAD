@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 """GUI regression test for the preferences search results popup position."""
 
+import os
+import tempfile
 import time
 import unittest
 
@@ -163,6 +165,60 @@ class TestPreferencesThemeGui(unittest.TestCase):
                     self.group.SetString("Theme", former)
                     self.assertEqual(self.shownTheme(), name)
                     self.assertEqual(self.group.GetString("Theme"), name)
+
+    def testResetOfTheGeneralPage(self):
+        """It must not name another theme than the one in use: that one could not be chosen"""
+        errors = []
+        chosen = []
+        # The reset removes the other settings of the page, too
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        saved = os.path.join(directory.name, "preferences.cfg")
+        preferences = App.ParamGet("User parameter:BaseApp/Preferences")
+        preferences.Export(saved)
+        self.addCleanup(preferences.Insert, saved)
+
+        def reset():
+            dialog = QtWidgets.QApplication.activeModalWidget()
+            try:
+                view = dialog.findChild(QtWidgets.QTreeView)
+                model = view.model()
+                view.clicked.emit(model.index(0, 0, model.index(0, 0)))
+
+                chosen.clear()
+
+                def choose():
+                    # Offscreen the menu does not stay open: take it when it appears
+                    menu = QtWidgets.QApplication.activePopupWidget()
+                    if menu and not chosen:
+                        action = menu.actions()[0]
+                        chosen.append(action.text())
+                        menu.close()
+                        action.trigger()
+
+                timer = QtCore.QTimer()
+                timer.timeout.connect(choose)
+                timer.start(0)
+                dialog.findChild(QtWidgets.QPushButton, "buttonReset").click()
+                timer.stop()
+            except Exception as e:
+                errors.append(repr(e))
+            finally:
+                dialog.reject()
+
+        units = App.ParamGet("User parameter:BaseApp/Preferences/Units")
+        # Both, as the theme of the system must not decide
+        for name in ("Dark", "Light"):
+            with self.subTest(theme=name):
+                units.SetInt("Decimals", 5)
+                self.group.SetString("StyleSheet", "FreeCAD " + name + ".qss")
+                self.group.SetString("Theme", name)
+                QtCore.QTimer.singleShot(500, reset)
+                Gui.showPreferences()
+                self.assertEqual(errors, [])
+                self.assertEqual(len(chosen), 1)
+                self.assertEqual(units.GetInt("Decimals", -1), -1)  # the page was reset
+                self.assertEqual(self.group.GetString("Theme"), name)
 
     def testSuggestedThemeIsNotStored(self):
         """A theme that is only suggested was not applied: it can still be chosen"""

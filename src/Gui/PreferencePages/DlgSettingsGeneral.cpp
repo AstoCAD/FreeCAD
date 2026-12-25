@@ -386,12 +386,10 @@ void DlgSettingsGeneral::resetSettingsToDefaults()
         "User parameter:BaseApp/Preferences/MainWindow"
     );
     // reset "Theme" parameter
-    const bool systemDark = Gui::isSystemInDarkMode();
-    const QString systemTheme = systemDark ? QStringLiteral("Dark") : QStringLiteral("Light");
-    if (ui->themesCombobox->findText(systemTheme) >= 0) {
-        hGrp->SetASCII("Theme", systemTheme.toStdString());
-    }
-    else {
+    // Its pack applies a theme (style sheet and colors), not its name. So the name of the theme
+    // in use is kept: saveThemes() would ignore the choice of a theme that is only named here.
+    const QString theme = QString::fromStdString(hGrp->GetASCII("Theme"));
+    if (ui->themesCombobox->findText(theme) < 0) {
         hGrp->RemoveASCII("Theme");
     }
 
