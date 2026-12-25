@@ -844,7 +844,13 @@ class FormEditSession(FormEditToolsMixin):
         # would otherwise point at unrelated controls.
         clear_match_data(self.obj)
         setattr(self.obj, property_name, value)
-        self.parameter_widgets[property_name].setMinimum(value)
+        # Tools raise the count too: the field must follow without queueing the
+        # same change again, which would come back after an undo.
+        widget = self.parameter_widgets[property_name]
+        blocker = QtCore.QSignalBlocker(widget)
+        widget.setMinimum(value)
+        widget.setValue(value)
+        del blocker
         self.obj.ControlPoints = [App.Vector(*point) for point in resized_points]
         self.obj.ControlFaces = [" ".join(str(index) for index in face) for face in resized_faces]
         self.obj.VertexSharpness = resized_vertex_sharpness
@@ -1008,9 +1014,11 @@ class FormEditSession(FormEditToolsMixin):
     def _history_changed(self, document):
         if self.cleaned or document != self.obj.Document:
             return
-        # A queued sharpness belongs to an edge of the cage before.
+        # What is still queued belongs to the cage before.
         self.sharpness_update_timer.stop()
         self.pending_sharpness = None
+        self.parameter_update_timer.stop()
+        self.pending_parameter_changes = {}
         self._later(0, self._refresh_after_history_change)
 
     def _drop_tool_indices(self):

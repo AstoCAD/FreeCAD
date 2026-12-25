@@ -2222,6 +2222,40 @@ class ReviewTest(unittest.TestCase):
         self.assertFalse(session.sharpness_update_timer.isActive())
         session.accept()
 
+    @unittest.skipUnless(App.GuiUp, "Edit sessions require FreeCADGui")
+    def test_gui_undone_segment_change_does_not_come_back(self):
+        from PySide import QtWidgets
+
+        obj, session = self._edit_form(Forms.create_box, XSegments=2)
+        count = len(obj.ControlPoints)
+        # A tool raises the count while the field still shows the old number.
+        self.doc.openTransaction("Raise segments")
+        session._increase_segments("XSegments", 4)
+        self.doc.commitTransaction()
+        self.assertNotEqual(len(obj.ControlPoints), count)
+        self.assertEqual(session.parameter_widgets["XSegments"].value(), 4)
+        self.assertEqual(session.pending_parameter_changes, {})
+        self.doc.undo()
+        QtWidgets.QApplication.processEvents()
+        self.assertEqual(session.parameter_widgets["XSegments"].value(), 2)
+        session.accept()
+        self.assertEqual(len(obj.ControlPoints), count)
+
+    @unittest.skipUnless(App.GuiUp, "Edit sessions require FreeCADGui")
+    def test_gui_undo_forgets_a_queued_segment_count(self):
+        obj, session = self._edit_form(Forms.create_box, XSegments=2)
+        count = len(obj.ControlPoints)
+        self.doc.openTransaction("Label")
+        obj.Label = "Other"
+        self.doc.commitTransaction()
+        session.parameter_widgets["XSegments"].setValue(4)
+        self.assertEqual(session.pending_parameter_changes, {"XSegments": 4})
+        self.doc.undo()
+        self.assertEqual(session.pending_parameter_changes, {})
+        self.assertFalse(session.parameter_update_timer.isActive())
+        session.accept()
+        self.assertEqual(len(obj.ControlPoints), count)
+
 
 def suite():
     return unittest.defaultTestLoader.loadTestsFromTestCase(ReviewTest)
