@@ -4,6 +4,7 @@ and expressions, but still load it."""
 
 import io
 import math
+import os
 import re
 import unittest
 import zipfile
@@ -157,6 +158,7 @@ class TestPropertyFloatNaN(unittest.TestCase):
         restoreValueAsFromFile(self.obj, "P0", float("nan"))
         path = App.getTempPath() + self.doc.Name + ".FCStd"
         self.doc.saveAs(path)
+        self.addCleanup(os.remove, path)  # runs after tearDown() has closed the document
         App.closeDocument(self.doc.Name)
         self.doc = App.openDocument(path)
         self.obj = self.doc.getObject("Obj")
