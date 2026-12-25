@@ -72,6 +72,38 @@ class DrawHatchTest(unittest.TestCase):
 
         self.assertTrue("Up-to-date" in hatch.State)
 
+    def testLineEndingInsideFace(self):
+        """A cosmetic line ending inside a face is not a boundary of it."""
+
+        def wait():
+            if FreeCAD.GuiUp:
+                import time
+                from PySide import QtCore
+
+                deadline = time.monotonic() + 10
+                while not view.isProjectionReady() and time.monotonic() < deadline:
+                    QtCore.QCoreApplication.processEvents()
+                self.assertTrue(view.isProjectionReady())
+
+        view = FreeCAD.ActiveDocument.addObject("TechDraw::DrawViewPart", "Lined")
+        view.Source = [FreeCAD.ActiveDocument.Box]
+        view.Direction = FreeCAD.Vector(0, 0, 1)
+        view.CoarseView = False
+        self.page.addView(view)
+        FreeCAD.ActiveDocument.recompute()
+        wait()
+        self.assertTrue(
+            view.makeCosmeticLine(FreeCAD.Vector(-2, 0, 0), FreeCAD.Vector(2, 0, 0))
+        )
+        view.touch()
+        FreeCAD.ActiveDocument.recompute()
+        wait()
+
+        faces = view.getFaces()
+        self.assertEqual(len(faces), 1)
+        self.assertEqual(len(faces[0].Wires), 1)
+        self.assertAlmostEqual(faces[0].Area, 100 * view.getScale() ** 2, places=3)
+
     def testGeomHatchOptionalPatternArguments(self):
         """Omitted pattern arguments use the same geometry as explicit preferences."""
         import Part

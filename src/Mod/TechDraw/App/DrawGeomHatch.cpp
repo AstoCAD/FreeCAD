@@ -316,6 +316,9 @@ std::vector<LineSet> DrawGeomHatch::getTrimmedLines(DrawViewPart* source,
     }
 
     TopoDS_Face face = f;
+    if (face.IsNull()) {
+        return result;
+    }
 
     Bnd_Box bBox;
     BRepBndLib::AddOptimal(face, bBox);
@@ -506,6 +509,9 @@ std::vector<LineSet> DrawGeomHatch::getFaceOverlay(int iFace)
     }
 
     TopoDS_Face face = extractFace(source, iFace);
+    if (face.IsNull()) {
+        return result;
+    }
 
     Bnd_Box bBox;
     BRepBndLib::AddOptimal(face, bBox);
@@ -540,6 +546,9 @@ std::vector<LineSet> DrawGeomHatch::getFaceOverlay(int iFace)
 TopoDS_Face DrawGeomHatch::extractFace(DrawViewPart* source, int iface )
 {
     std::vector<TopoDS_Wire> faceWires = source->getWireForFace(iface);
+    if (faceWires.empty() || faceWires.front().IsNull()) {
+        return TopoDS_Face();
+    }
 
     //build face(s) from geometry
     gp_Pnt gOrg(0.0, 0.0, 0.0);
@@ -549,7 +558,10 @@ TopoDS_Face DrawGeomHatch::extractFace(DrawViewPart* source, int iface )
     BRepBuilderAPI_MakeFace mkFace(plane, faceWires.front(), true);
     std::vector<TopoDS_Wire>::iterator itWire = ++faceWires.begin();            //starting with second wire
     for (; itWire != faceWires.end(); itWire++) {
-        mkFace.Add(*itWire);
+        // a cosmetic line ending inside the face makes a null wire
+        if (!itWire->IsNull()) {
+            mkFace.Add(*itWire);
+        }
     }
     if (!mkFace.IsDone()) {
          return TopoDS_Face();
