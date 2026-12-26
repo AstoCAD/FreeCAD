@@ -541,6 +541,10 @@ PyStreambuf::int_type PyStreambuf::underflow()
     std::size_t n {};
     Py::Tuple arg(1);
     long len = static_cast<long>(buffer.size() - (start - base));
+    if (type != BytesIO) {
+        // A text stream counts characters, and each one can take four bytes as UTF-8
+        len = std::max(len / 4, 1L);
+    }
     arg.setItem(0, Py::Long(len));
     Py::Callable meth(Py::Object(inp).getAttr("read"));
 

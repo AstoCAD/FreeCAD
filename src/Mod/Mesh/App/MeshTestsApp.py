@@ -1459,6 +1459,14 @@ class MeshReadStream(unittest.TestCase):
     def testAsciiStlFromStringIO(self):
         self.checkRead(io.StringIO(self.fileContent("AST").decode("utf-8"), newline=""), "AST")
 
+    def testStringIOWithAccents(self):
+        """A character of a text stream can take several bytes: more than the buffer had"""
+        text = self.fileContent("OBJ").decode("utf-8")
+        for char in ("\u00e9", "\u4e2d", "\U0001f600"):
+            comment = "".join("# " + char * 100 + "\n" for _ in range(5))
+            for _ in range(30):
+                self.checkRead(io.StringIO(comment + text, newline=""), "OBJ")
+
     def testBinaryStlFromBytesIO(self):
         self.checkRead(io.BytesIO(self.fileContent("STL")), "STL")
 
