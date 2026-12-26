@@ -2438,6 +2438,8 @@ bool CDxfRead::ReadPolyLine()
 
     SetupValueAttribute(eInteger1, flags);
     ProcessAllEntityAttributes();
+    // Each VERTEX has its own flags in the same group code, which must not replace these
+    const int polylineFlags = flags;
 
     // We are now followed by a series of VERTEX entities followed by ENDSEQ.
     // To avoid eating and discarding the rest of the entieies if ENDSEQ is missing,
@@ -2456,7 +2458,7 @@ bool CDxfRead::ReadPolyLine()
         repeat_last_record();
     }
 
-    OnReadPolyline(vertices, flags);
+    OnReadPolyline(vertices, polylineFlags);
     return true;
 }
 

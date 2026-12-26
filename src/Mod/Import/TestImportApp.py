@@ -242,6 +242,19 @@ class DxfImportOcsTest(unittest.TestCase):
         self.assertAlmostEqual(box.ZMin, 0.0, places=6)
         self.assertAlmostEqual(box.ZMax, 1.0, places=6)
 
+    def testClosedPolylineWithVertexFlags(self):
+        """The flags of the vertices must not replace those of the polyline"""
+        for flags, vertexFlags in (("1", "0"), ("9", "32")):
+            with self.subTest(flags=flags):
+                for o in self.doc.Objects:
+                    self.doc.removeObject(o.Name)
+                entity = ["0", "POLYLINE", "8", "0", "66", "1", "70", flags]
+                for x, y in ((0, 0), (10, 0), (10, 10), (0, 10)):
+                    entity += ["0", "VERTEX", "8", "0", "10", str(x), "20", str(y), "30", "0",
+                               "70", vertexFlags]  # fmt: skip
+                self._import(entity + ["0", "SEQEND", "8", "0"])
+                self.assertAlmostEqual(self.doc.Objects[-1].Shape.Length, 40.0, places=6)
+
     def testPolylineWithReversedNormal(self):
         entity = ["0", "POLYLINE", "8", "0", "66", "1", "70", "0",
                   "210", "0.0", "220", "0.0", "230", "-1.0"]  # fmt: skip
