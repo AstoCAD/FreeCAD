@@ -911,6 +911,24 @@ def _join_corner(shapes, corner, level, floor, level_underside, upper_owns=False
     return shape_a.removeSplitter(), shape_b.removeSplitter()
 
 
+def _without_tip(shape, corner):
+    """Return the lower board, cut back to its corner block, without the
+    tip of its square end: that end reaches past a block that is not square."""
+
+    frame = corner["frames"][0]
+    kept = [
+        solid
+        for solid in shape.Solids
+        if any(
+            (vertex.Point - frame["origin"]).dot(frame["along"]) < corner["enter"] - 1e-3
+            for vertex in solid.Vertexes
+        )
+    ]
+    if not kept or len(kept) == len(shape.Solids):
+        return shape
+    return kept[0] if len(kept) == 1 else Part.makeCompound(kept)
+
+
 def _sound(pair, fused):
     """Tell whether two joined boards are sound solids, ``fused`` into one
     part afterwards or not: curved faces meeting at a block can make that
@@ -1037,6 +1055,8 @@ def level_board_corners(pieces, side, upper_owns=()):
                 shapes[index : index + 2], corners[index], *found, index in upper_owns
             )
             joined.add(index)
+    for index in joined.intersection(upper_owns):
+        shapes[index] = _without_tip(shapes[index], corners[index])
     for piece, shape in zip(pieces, shapes):
         piece["shape"] = shape
     return sorted(joined)

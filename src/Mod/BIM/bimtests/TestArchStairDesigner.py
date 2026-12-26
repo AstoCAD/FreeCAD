@@ -5912,6 +5912,21 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
         finally:
             panel.reject()
 
+    def test_a_board_butted_on_a_corner_block_leaves_no_loose_tip(self):
+        boards = dict.fromkeys(("LeftStringerType", "RightStringerType"), "Housed stringer")
+        for angle in (60.0, 90.0, 120.0):
+            stair = self._turning_stair(
+                boards,
+                {**boards, "Angle": angle},
+                FlightLength=2300.0,
+                StringerCornerBlock="Upper board",
+            )
+            self.assertEqual(len(stair.StringersGroup.Group), 4)
+            for board in stair.StringersGroup.Group:
+                with self.subTest(angle=angle, board=board.Label):
+                    self.assertTrue(board.Shape.isValid())
+                    self.assertEqual(len(board.Shape.Solids), 1)
+
     def test_boards_almost_in_line_end_at_the_nosing_they_share(self):
         from stairdesigner.object_stringers import _planar_stringer_runs
 
