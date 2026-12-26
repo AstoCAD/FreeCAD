@@ -72,5 +72,18 @@ class DrawViewDetailTest(unittest.TestCase):
         self.assertEqual(len(edges), 4, "DrawViewDetail has wrong number of edges")
         self.assertTrue("Up-to-date" in detail.State, "DrawViewDetail is not Up-to-date")
 
+    def testCoarseDetail(self):
+        """A coarse detail shows its edges: it stayed empty with the window."""
+        detail = FreeCAD.ActiveDocument.addObject("TechDraw::DrawViewDetail", "Detail")
+        self.page.addView(detail)
+        detail.BaseView = self.view
+        detail.CoarseView = True
+        FreeCAD.ActiveDocument.recompute()
+        loop = QtCore.QEventLoop()
+        QtCore.QTimer.singleShot(2000, loop.quit)
+        loop.exec_()
+
+        self.assertGreater(len(detail.getVisibleEdges()), 0)
+
 if __name__ == "__main__":
     unittest.main()

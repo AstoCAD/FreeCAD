@@ -749,7 +749,8 @@ void DrawViewSection::onSectionCutFinished()
 
     // display geometry for cut shape is in geometryObject as in DVP
     m_tempGeometryObject = buildGeometryObject(getShapeForGeometryBuild(), getProjectionCS());
-    if (!DU::isGuiUp()) {
+    // a coarse view is projected here, not in another thread that would tell when it is done
+    if (CoarseView.getValue() || !DU::isGuiUp()) {
         onHlrFinished();
     }
 }
