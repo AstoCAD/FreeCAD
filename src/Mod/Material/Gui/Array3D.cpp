@@ -168,7 +168,7 @@ void Array3D::onDataChanged(const QModelIndex& topLeft,
 
 void Array3D::setColumnWidths(QTableView* table)
 {
-    int length = _property->columns();
+    int length = table->model()->columnCount();
     for (int i = 0; i < length; i++) {
         table->setColumnWidth(i, 100);
     }
@@ -176,9 +176,10 @@ void Array3D::setColumnWidths(QTableView* table)
 
 void Array3D::setColumnDelegates(QTableView* table)
 {
-    int length = _property->columns();
+    // The first column of the property is the depth
+    int length = table->model()->columnCount();
     for (int i = 0; i < length; i++) {
-        auto& column = _property->getColumn(i);
+        auto& column = _property->getColumn(i + 1);
         table->setItemDelegateForColumn(
             i,
             new ArrayDelegate(column.getType(), column.getUnits(), this));

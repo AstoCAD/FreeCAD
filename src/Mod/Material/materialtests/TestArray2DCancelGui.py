@@ -769,22 +769,14 @@ class TestArray3DDeleteDepthGui(unittest.TestCase):
             for row in range(model.rowCount() - 1)
         ]
 
-    def _delete_depths(self, rows):
-        """Delete the depth rows one after the other. Returns the depths left and the shown
-        table after each deletion."""
+    def _in_dialog(self, work):
+        """Open the editor of the 3D array and call work(dialog, depths, table) in it"""
         tree = one(self.editor, QtWidgets.QTreeView, "treePhysicalProperties")
         index = find_index(tree.model(), enum_int(QtCore.Qt.UserRole) + 1, "TestArray3D")
         require(index.isValid(), "TestArray3D property absent")
         point = show_index(tree, index.sibling(index.row(), 1))
-        result, errors = [], []
+        done, errors = [], []
         deadline = time.monotonic() + TIMEOUT
-
-        def confirm():
-            box = QtWidgets.QApplication.activeModalWidget()
-            if isinstance(box, QtWidgets.QMessageBox):
-                box.button(QtWidgets.QMessageBox.Ok).click()
-            elif time.monotonic() < deadline:
-                QtCore.QTimer.singleShot(20, confirm)
 
         def operate():
             found = dialogs(self.ARRAY3D)
@@ -795,18 +787,8 @@ class TestArray3DDeleteDepthGui(unittest.TestCase):
             try:
                 depths = one(found[0], QtWidgets.QTableView, "table3D")
                 table = one(found[0], QtWidgets.QTableView, "table2D")
-                for row in rows:
-                    left = depths.model().rowCount() - 1
-                    depths.setCurrentIndex(depths.model().index(row, 0))
-                    QtCore.QTimer.singleShot(20, confirm)
-                    # queued, so that an exception does not pass through Python
-                    QtCore.QMetaObject.invokeMethod(
-                        depths.actions()[0], "trigger", QtCore.Qt.QueuedConnection)
-                    wait(lambda: depths.model().rowCount() == left
-                         and QtWidgets.QApplication.activeModalWidget() == found[0],
-                         "The depth row was not deleted", 5)
-                    result.append(
-                        (self._numbers(depths), self._numbers(table, 1000), table.isEnabled()))
+                work(found[0], depths, table)
+                done.append(True)
             except BaseException:
                 errors.append(traceback.format_exc())
             finally:
@@ -815,9 +797,57 @@ class TestArray3DDeleteDepthGui(unittest.TestCase):
         QtCore.QTimer.singleShot(20, operate)
         QtTest.QTest.mouseDClick(tree.viewport(), QtCore.Qt.LeftButton,
                                  QtCore.Qt.NoModifier, point)
-        wait(lambda: errors or len(result) == len(rows), "The depth rows were not deleted")
+        wait(lambda: errors or done, "The editor of the 3D array was not used")
         self.assertFalse(errors, "\n".join(errors))
+
+    def _delete_depths(self, rows):
+        """Delete the depth rows one after the other. Returns the depths left and the shown
+        table after each deletion."""
+        result = []
+        deadline = time.monotonic() + TIMEOUT
+
+        def confirm():
+            box = QtWidgets.QApplication.activeModalWidget()
+            if isinstance(box, QtWidgets.QMessageBox):
+                box.button(QtWidgets.QMessageBox.Ok).click()
+            elif time.monotonic() < deadline:
+                QtCore.QTimer.singleShot(20, confirm)
+
+        def work(dialog, depths, table):
+            for row in rows:
+                left = depths.model().rowCount() - 1
+                depths.setCurrentIndex(depths.model().index(row, 0))
+                QtCore.QTimer.singleShot(20, confirm)
+                # queued, so that an exception does not pass through Python
+                QtCore.QMetaObject.invokeMethod(
+                    depths.actions()[0], "trigger", QtCore.Qt.QueuedConnection)
+                wait(lambda: depths.model().rowCount() == left
+                     and QtWidgets.QApplication.activeModalWidget() == dialog,
+                     "The depth row was not deleted", 5)
+                result.append(
+                    (self._numbers(depths), self._numbers(table, 1000), table.isEnabled()))
+
+        self._in_dialog(work)
         return result
+
+    def test_new_row_has_the_units_of_its_columns(self):
+        units = []
+
+        def work(dialog, depths, table):
+            depths.setCurrentIndex(depths.model().index(0, 0))
+            model = table.model()
+            last = model.rowCount() - 1
+            # a value in the last column of the empty row adds the row
+            model.setData(model.index(last, 1), App.Units.Quantity("5 MPa"), QtCore.Qt.EditRole)
+            require(model.rowCount() == last + 2, "The row was not added")
+            for row in (0, last):
+                units.append([
+                    quantity(model.data(model.index(row, column), QtCore.Qt.DisplayRole))["unit"]
+                    for column in range(2)
+                ])
+
+        self._in_dialog(work)
+        self.assertEqual(units[1], units[0])
 
     def test_deleted_first_depth_shows_the_next(self):
         self.assertEqual(self._delete_depths([0]), [([20, 30], self.TABLES[20], True)])

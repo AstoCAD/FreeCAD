@@ -462,7 +462,7 @@ bool Array3DModel::insertRows(int row, int count, const QModelIndex& parent)
     for (int i = 0; i < count; i++) {
         auto rowPtr = std::make_shared<QList<Base::Quantity>>();
         for (int j = 0; j < columns; j++) {
-            rowPtr->push_back(_property->getColumnNull(j).value<Base::Quantity>());
+            rowPtr->push_back(_property->getColumnNull(j + 1).value<Base::Quantity>());
         }
 
         _value->insertRow(row, rowPtr);
