@@ -90,47 +90,63 @@ public:
     }
 
 private:
+    // A reference to an object, from a build item or as component of a parent object. The ids are
+    // only unique within a part of the archive, the path of the root model is empty.
     struct Component
     {
-        int id = -1;
-        int objectId = -1;
+        std::string parentPath;
+        int parentId = -1;
         std::string path;
-        std::string name;
+        int objectId = -1;
         Base::Matrix4D transform;
     };
     static std::unique_ptr<XERCES_CPP_NAMESPACE::XercesDOMParser> makeDomParser();
     bool TryLoad();
-    bool LoadModel(std::istream&);
-    bool LoadModel(std::istream&, const Component&);
-    bool TryLoadModel(std::istream&, const Component&);
-    bool LoadModel(XERCES_CPP_NAMESPACE::DOMDocument&, const Component&);
-    bool LoadResourcesAndBuild(XERCES_CPP_NAMESPACE::DOMElement*, const Component&);
-    bool LoadResources(XERCES_CPP_NAMESPACE::DOMNodeList*, const Component&);
+    bool LoadModel(std::istream&, const std::string& part);
+    bool TryLoadModel(std::istream&, const std::string& part);
+    bool LoadModel(XERCES_CPP_NAMESPACE::DOMDocument&, const std::string& part);
+    bool LoadResourcesAndBuild(XERCES_CPP_NAMESPACE::DOMElement*, const std::string& part);
+    bool LoadResources(XERCES_CPP_NAMESPACE::DOMNodeList*, const std::string& part);
     bool LoadBuild(XERCES_CPP_NAMESPACE::DOMNodeList*);
-    bool LoadBuildObject(XERCES_CPP_NAMESPACE::DOMNodeList*);
     bool LoadItems(XERCES_CPP_NAMESPACE::DOMNodeList*);
-    void LoadItem(XERCES_CPP_NAMESPACE::DOMNamedNodeMap*);
-    bool LoadBuildItems(XERCES_CPP_NAMESPACE::DOMNodeList*);
-    void LoadBuildItem(XERCES_CPP_NAMESPACE::DOMNamedNodeMap*);
-    bool LoadObject(XERCES_CPP_NAMESPACE::DOMNodeList*, const Component&);
-    void LoadComponents(XERCES_CPP_NAMESPACE::DOMNodeList*, int id);
-    void LoadComponent(XERCES_CPP_NAMESPACE::DOMNodeList*, int id);
-    void LoadComponent(XERCES_CPP_NAMESPACE::DOMNamedNodeMap*, int id);
-    void LoadMesh(XERCES_CPP_NAMESPACE::DOMNodeList*, int id, const Component&, const std::string& name);
+    bool LoadObject(XERCES_CPP_NAMESPACE::DOMNodeList*, const std::string& part);
+    Component ReadComponent(XERCES_CPP_NAMESPACE::DOMNamedNodeMap*, const std::string& part);
+    void LoadComponents(XERCES_CPP_NAMESPACE::DOMNodeList*, int id, const std::string& part);
+    void LoadComponent(XERCES_CPP_NAMESPACE::DOMNodeList*, int id, const std::string& part);
+    void LoadMesh(
+        XERCES_CPP_NAMESPACE::DOMNodeList*,
+        int id,
+        const std::string& part,
+        const std::string& name
+    );
     void LoadVertices(XERCES_CPP_NAMESPACE::DOMNodeList*, MeshPointArray&);
     void ReadVertices(XERCES_CPP_NAMESPACE::DOMNodeList*, MeshPointArray&);
     void LoadTriangles(XERCES_CPP_NAMESPACE::DOMNodeList*, MeshFacetArray&);
     void ReadTriangles(XERCES_CPP_NAMESPACE::DOMNodeList*, MeshFacetArray&);
-    bool LoadMeshFromComponents();
+    void LoadParts();
+    void PlaceMeshes();
+    void AddItems();
+    void AddPlacements(
+        const Component& object,
+        const Base::Matrix4D& transform,
+        std::vector<Component>& parents,
+        std::vector<std::vector<Base::Matrix4D>>& placements
+    );
     std::optional<Base::Matrix4D> ReadTransform(XERCES_CPP_NAMESPACE::DOMNode*);
 
 private:
     std::vector<Component> components;
+    std::vector<Component> items;
+    static constexpr std::size_t maximumComponentCount = 20000;
+    static constexpr std::size_t maximumDepth = 256;
+    static constexpr std::size_t maximumFacetCount = 20000000;
+    std::size_t componentCount = 0;
     struct MeshKernelAndTransform
     {
         MeshKernel kernel;
         Base::Matrix4D transform;
         std::string name;
+        std::string path;
         int objectId = -1;
     };
     std::vector<MeshKernelAndTransform> meshes;

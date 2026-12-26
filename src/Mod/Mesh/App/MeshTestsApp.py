@@ -1375,6 +1375,195 @@ class MeshRead3mfComponents(unittest.TestCase):
         self.assertEqual(mesh.CountFacets, 1)
 
 
+class MeshRead3mfPlacements(unittest.TestCase):
+    """The build items and components of a 3MF file place the objects of its root model"""
+
+    def _read(self, objects, items):
+        import zipfile
+
+        triangle = (
+            '<object id="1" type="model"><mesh><vertices><vertex x="0" y="0" z="0"/>'
+            '<vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/></vertices>'
+            '<triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh></object>'
+        )
+        model = (
+            '<?xml version="1.0" encoding="UTF-8"?><model unit="millimeter" '
+            'xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources>'
+            "%s</resources><build>%s</build></model>"
+        ) % (triangle + objects, items)
+        with tempfile.TemporaryDirectory() as tmpDir:
+            fileName = os.path.join(tmpDir, "placements.3mf")
+            with zipfile.ZipFile(fileName, "w") as z:
+                z.writestr("3D/3dmodel.model", model)
+            return Mesh.read(fileName)
+
+    def _corners(self, mesh):
+        """The point at the right angle of each triangle"""
+        return sorted(tuple(round(x, 5) for x in facet.Points[0]) for facet in mesh.Facets)
+
+    def testItemOfSeveralObjects(self):
+        items = (
+            '<item objectid="1" transform="1 0 0 0 1 0 0 0 1 5 0 0"/>'
+            '<item objectid="1" transform="1 0 0 0 1 0 0 0 1 0 7 0"/>'
+        )
+        self.assertEqual(self._corners(self._read("", items)), [(0, 7, 0), (5, 0, 0)])
+
+    def testComponents(self):
+        # The second component is turned by 90 degrees about Z, the item afterwards moves both
+        objects = (
+            '<object id="2" type="model"><components>'
+            '<component objectid="1" transform="1 0 0 0 1 0 0 0 1 10 0 0"/>'
+            '<component objectid="1" transform="0 1 0 -1 0 0 0 0 1 20 0 0"/>'
+            "</components></object>"
+            '<object id="3" type="model"><components>'
+            '<component objectid="2" transform="0 1 0 -1 0 0 0 0 1 0 0 0"/>'
+            "</components></object>"
+        )
+        mesh = self._read(objects, '<item objectid="2" transform="1 0 0 0 1 0 0 0 1 0 0 3"/>')
+        self.assertEqual(self._corners(mesh), [(10, 0, 3), (20, 0, 3)])
+        self.assertAlmostEqual(mesh.BoundBox.XMin, 10.0)
+        self.assertAlmostEqual(mesh.BoundBox.XMax, 20.0)
+        # Components of components
+        mesh = self._read(objects, '<item objectid="3" transform="1 0 0 0 1 0 0 0 1 0 0 3"/>')
+        self.assertEqual(self._corners(mesh), [(0, 10, 3), (0, 20, 3)])
+
+    def testObjectInItself(self):
+        objects = (
+            '<object id="2" type="model"><components><component objectid="1"/>'
+            '<component objectid="2"/></components></object>'
+        )
+        self.assertEqual(self._read(objects, '<item objectid="2"/>').CountFacets, 1)
+
+    def testTooManyComponents(self):
+        """Forty objects, each made of two of the one before, and a chain of a thousand"""
+        for length, copies in ((40, 2), (1000, 1)):
+            objects = "".join(
+                '<object id="%d" type="model"><components>%s</components></object>'
+                % (i, '<component objectid="%d"/>' % (i - 1) * copies)
+                for i in range(2, length + 2)
+            )
+            with self.subTest(length=length):
+                mesh = self._read(objects, '<item objectid="%d"/>' % (length + 1))
+                self.assertEqual(mesh.CountFacets, 0)
+
+
+class MeshRead3mfParts(unittest.TestCase):
+    """The root model of a 3MF file places objects of other model files (production extension)"""
+
+    PART = "/3D/Objects/part.model"
+
+    @staticmethod
+    def _object(number, x):
+        """A triangle with its right angle at (x, 0, 0)"""
+        return (
+            '<object id="%d" type="model"><mesh><vertices><vertex x="%d" y="0" z="0"/>'
+            '<vertex x="%d" y="0" z="0"/><vertex x="%d" y="1" z="0"/></vertices>'
+            '<triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh></object>'
+        ) % (number, x, x + 1, x)
+
+    @staticmethod
+    def _components(number, *components):
+        return '<object id="%d" type="model"><components>%s</components></object>' % (
+            number,
+            "".join(components),
+        )
+
+    @staticmethod
+    def _use(tag, number, move=None, path=None):
+        """A component or build item"""
+        transform = ' transform="1 0 0 0 1 0 0 0 1 %d %d %d"' % move if move else ""
+        return "<%s%s objectid=\"%d\"%s/>" % (
+            tag,
+            ' p:path="%s"' % path if path else "",
+            number,
+            transform,
+        )
+
+    def _read(self, root, items, part, partItems=""):
+        """Returns the points at the right angle of the triangles"""
+        import zipfile
+
+        with tempfile.TemporaryDirectory() as tmpDir:
+            fileName = os.path.join(tmpDir, "parts.3mf")
+            with zipfile.ZipFile(fileName, "w") as z:
+                for name, objects, build in (
+                    ("/3D/3dmodel.model", root, items),
+                    (self.PART, part, partItems),
+                ):
+                    z.writestr(
+                        name[1:],
+                        '<?xml version="1.0" encoding="UTF-8"?><model unit="millimeter" %s>'
+                        "<resources>%s</resources><build>%s</build></model>"
+                        % (MeshRead3mfComponents.NS, objects, build),
+                    )
+            mesh = Mesh.read(fileName)
+        return sorted(tuple(round(x, 4) for x in facet.Points[0]) for facet in mesh.Facets)
+
+    def testRootWithMesh(self):
+        # The parts were not read when the root model has a mesh of its own
+        root = self._object(1, 0)
+        root += self._components(2, self._use("component", 1, (0, 1, 0), self.PART))
+        items = self._use("item", 1) + self._use("item", 2, (0, 0, 5))
+        items += self._use("item", 2, (0, 0, 7), self.PART)
+        part = self._object(1, 100) + self._object(2, 200)
+        self.assertEqual(self._read(root, items, part), [(0, 0, 0), (100, 1, 5), (200, 0, 7)])
+
+    def testObjectsOfOnePart(self):
+        # Every component got all objects of the part, and the item moved only the first one,
+        # without the transform of the component
+        root = self._components(
+            1,
+            self._use("component", 1, (0, 1, 0), self.PART),
+            self._use("component", 2, (0, 2, 0), self.PART),
+        )
+        part = self._object(1, 100) + self._object(2, 200)
+        self.assertEqual(
+            self._read(root, self._use("item", 1, (0, 0, 5)), part), [(100, 1, 5), (200, 2, 5)]
+        )
+
+    def testUnusedObjectOfPart(self):
+        # It has no place in the file and lay at the origin
+        root = self._components(1, self._use("component", 2, (0, 2, 0), self.PART))
+        part = self._object(1, 100) + self._object(2, 200)
+        self.assertEqual(self._read(root, self._use("item", 1), part), [(200, 2, 0)])
+
+    def testNamesOfParts(self):
+        # Without a slash in front, and the name of the root model itself
+        part = self._object(1, 100)
+        items = self._use("item", 1, (0, 0, 5), self.PART[1:])
+        self.assertEqual(self._read("", items, part), [(100, 0, 5)])
+        items = self._use("item", 1, (0, 0, 5), "/3D/3dmodel.model")
+        self.assertEqual(self._read(self._object(1, 0), items, part), [(0, 0, 5)])
+
+    def testTruncatedPart(self):
+        # The objects before the damage are kept
+        items = self._use("item", 1, (0, 0, 5), self.PART) + self._use("item", 2)
+        part = self._object(1, 100) + "<object"
+        self.assertEqual(self._read(self._object(2, 0), items, part), [(0, 0, 0), (100, 0, 5)])
+
+    def testItemsOfOnePart(self):
+        items = self._use("item", 1, (0, 0, 5), self.PART)
+        items += self._use("item", 2, (0, 0, 7), self.PART)
+        part = self._object(1, 100) + self._object(2, 200)
+        self.assertEqual(self._read("", items, part), [(100, 0, 5), (200, 0, 7)])
+
+    def testComponentsInPart(self):
+        # Without a path a component refers to its own part, also when the root model has an
+        # object with the same id. The build of a part is not used.
+        root = self._object(1, 0)
+        root += self._components(2, self._use("component", 3, (0, 1, 0), self.PART))
+        part = self._object(1, 100) + self._components(3, self._use("component", 1, (0, 0, 2)))
+        items = self._use("item", 1) + self._use("item", 2, (0, 3, 0))
+        self.assertEqual(
+            self._read(root, items, part, self._use("item", 1, (0, 0, 50))),
+            [(0, 0, 0), (100, 4, 2)],
+        )
+
+    def testWithoutItems(self):
+        root = self._components(1, self._use("component", 1, (0, 1, 0), self.PART))
+        self.assertEqual(self._read(root, "", self._object(1, 100)), [(100, 1, 0)])
+
+
 class MeshDumpContent(unittest.TestCase):
     def setUp(self):
         self.doc = FreeCAD.newDocument("MeshDumpContentTest")

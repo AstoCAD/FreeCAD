@@ -22,17 +22,21 @@
  *                                                                         *
  ***************************************************************************/
 
+#include <algorithm>
 #include <boost/tokenizer.hpp>
 #include <memory>
 #include <numeric>
 #include <ostream>
+#include <set>
 #include <sstream>
+#include <stdexcept>
 #include <xercesc/dom/DOM.hpp>
 #include <xercesc/parsers/XercesDOMParser.hpp>
 
 
 #include "Core/MeshIO.h"
 #include "Core/MeshKernel.h"
+#include <Base/Console.h>
 #include <Base/InputSource.h>
 #include <Base/XMLTools.h>
 #include <Base/ZipHeader.h>
@@ -84,31 +88,70 @@ bool Reader3MF::TryLoad()
     if (!zip) {
         return false;
     }
-    if (LoadModel(*zip)) {
-        return true;
-    }
 
-    return LoadMeshFromComponents();
-}
-
-bool Reader3MF::LoadModel(std::istream& str)
-{
-    Component comp;
-    comp.path = "3dmodel.model";
-    return LoadModel(str, comp);
-}
-
-bool Reader3MF::LoadModel(std::istream& str, const Component& comp)
-{
+    LoadModel(*zip, std::string());
     try {
-        return TryLoadModel(str, comp);
+        LoadParts();
+        PlaceMeshes();
     }
-    catch (const XMLException&) {
-        return false;
+    catch (const std::exception& e) {
+        // Refuse the file rather than load its meshes at wrong places
+        Base::Console().error("3MF file not loaded: {}\n", e.what());
+        meshes.clear();
+        throw;
     }
-    catch (const DOMException&) {
-        return false;
+
+    return (!meshes.empty());
+}
+
+void Reader3MF::LoadParts()
+{
+    std::set<std::string> loaded {std::string()};
+    // a copy of the path, the components can become more while a part is read
+    auto loadPart = [&](const std::string part) {
+        if (!loaded.insert(part).second) {
+            return;
+        }
+        zip.reset(file->getInputStream(part));
+        // the part a component refers to may be missing from the archive
+        if (zip) {
+            LoadModel(*zip, part);
+        }
+        else {
+            Base::Console().warning("3MF file: part '{}' is missing\n", part);
+        }
+    };
+
+    for (const auto& item : items) {
+        loadPart(item.path);
     }
+    for (std::size_t i = 0; i < components.size(); i++) {
+        loadPart(components[i].path);
+    }
+}
+
+bool Reader3MF::LoadModel(std::istream& str, const std::string& part)
+{
+    // What was read until an error is kept
+    std::string error;
+    try {
+        return TryLoadModel(str, part);
+    }
+    catch (const XMLException& e) {
+        error = StrXUTF8(e.getMessage()).str;
+    }
+    catch (const DOMException& e) {
+        error = StrXUTF8(e.getMessage()).str;
+    }
+    catch (const std::exception& e) {
+        error = e.what();  // e.g. an invalid number
+    }
+    Base::Console().warning(
+        "3MF file: '{}' could not be read completely: {}\n",
+        part.empty() ? "3dmodel.model" : part,
+        error
+    );
+    return false;
 }
 
 std::unique_ptr<XercesDOMParser> Reader3MF::makeDomParser()
@@ -123,46 +166,162 @@ std::unique_ptr<XercesDOMParser> Reader3MF::makeDomParser()
     return parser;
 }
 
-bool Reader3MF::TryLoadModel(std::istream& str, const Component& comp)
+bool Reader3MF::TryLoadModel(std::istream& str, const std::string& part)
 {
     if (!str) {
         return false;
     }
 
-    Base::StdInputSource inputSource(str, comp.path.c_str());
+    Base::StdInputSource inputSource(str, part.empty() ? "3dmodel.model" : part.c_str());
     std::unique_ptr<XercesDOMParser> parser = makeDomParser();
     parser->parse(inputSource);
+    // a file that ends too early gives no exception but the document read until then
+    const bool complete = parser->getErrorCount() == 0;
     std::unique_ptr<DOMDocument> xmlDocument(parser->adoptDocument());
-    return LoadModel(*xmlDocument, comp);
+    if (!xmlDocument) {
+        return false;
+    }
+    const bool loaded = LoadModel(*xmlDocument, part);
+    if (!complete) {
+        throw std::runtime_error("invalid XML");
+    }
+    return loaded;
 }
 
-bool Reader3MF::LoadModel(DOMDocument& xmlDocument, const Component& comp)
+bool Reader3MF::LoadModel(DOMDocument& xmlDocument, const std::string& part)
 {
     DOMNodeList* nodes = xmlDocument.getElementsByTagName(XStrLiteral("model").unicodeForm());
     for (XMLSize_t i = 0; i < nodes->getLength(); i++) {
         DOMNode* node = nodes->item(i);
         if (node->getNodeType() == DOMNode::ELEMENT_NODE) {
-            return LoadResourcesAndBuild(static_cast<DOMElement*>(node), comp);
+            return LoadResourcesAndBuild(static_cast<DOMElement*>(node), part);
         }
     }
 
     return false;
 }
 
-bool Reader3MF::LoadResourcesAndBuild(DOMElement* node, const Component& comp)
+bool Reader3MF::LoadResourcesAndBuild(DOMElement* node, const std::string& part)
 {
     bool resource
-        = LoadResources(node->getElementsByTagName(XStrLiteral("resources").unicodeForm()), comp);
-    bool build = LoadBuild(node->getElementsByTagName(XStrLiteral("build").unicodeForm()));
-
-    if (components.empty()) {
-        LoadBuildObject(node->getElementsByTagName(XStrLiteral("build").unicodeForm()));
+        = LoadResources(node->getElementsByTagName(XStrLiteral("resources").unicodeForm()), part);
+    // Only the build of the root model counts
+    if (!part.empty()) {
+        return resource;
     }
+
+    bool build = LoadBuild(node->getElementsByTagName(XStrLiteral("build").unicodeForm()));
 
     return (resource && build);
 }
 
-bool Reader3MF::LoadResources(DOMNodeList* nodes, const Component& comp)
+void Reader3MF::PlaceMeshes()
+{
+    // An object can be used by several build items and components, each with its own transform
+    std::vector<std::vector<Base::Matrix4D>> placements(meshes.size());
+    std::vector<Component> parents;
+    if (items.empty()) {
+        AddItems();
+    }
+    componentCount = 0;
+    for (const auto& item : items) {
+        AddPlacements(item, item.transform, parents, placements);
+    }
+
+    // The facets in the file itself are not limited, only the copies made of them
+    std::size_t facetCount = 0;
+    for (std::size_t i = 0; i < meshes.size(); i++) {
+        if (placements[i].size() > 1) {
+            facetCount += meshes[i].kernel.CountFacets() * (placements[i].size() - 1);
+        }
+    }
+    if (facetCount > maximumFacetCount) {
+        throw std::length_error("Too many facets in 3MF components");
+    }
+
+    std::set<std::string> usedParts;
+    for (std::size_t i = 0; i < meshes.size(); i++) {
+        if (!placements[i].empty()) {
+            usedParts.insert(meshes[i].path);
+        }
+    }
+
+    std::vector<MeshKernelAndTransform> placed;
+    for (std::size_t i = 0; i < meshes.size(); i++) {
+        if (placements[i].empty()) {
+            // The other objects of a part have no place in this file. Objects of the root model
+            // are kept, and those of a part to which only wrong ids refer.
+            if (!meshes[i].path.empty() && usedParts.count(meshes[i].path) > 0) {
+                Base::Console().warning(
+                    "3MF file: object {} of part '{}' is not used and left out\n",
+                    meshes[i].objectId,
+                    meshes[i].path
+                );
+                continue;
+            }
+            placed.push_back(meshes[i]);
+        }
+        for (const auto& transform : placements[i]) {
+            placed.push_back(meshes[i]);
+            placed.back().transform = transform;
+        }
+    }
+    meshes.swap(placed);
+}
+
+void Reader3MF::AddItems()
+{
+    // Without build items take the objects of the root model that are not part of another one
+    std::set<int> known;
+    for (const auto& component : components) {
+        if (component.path.empty()) {
+            known.insert(component.objectId);
+        }
+    }
+    for (const auto& component : components) {
+        if (component.parentPath.empty() && known.insert(component.parentId).second) {
+            Component item;
+            item.objectId = component.parentId;
+            items.push_back(item);
+        }
+    }
+}
+
+void Reader3MF::AddPlacements(
+    const Component& object,
+    const Base::Matrix4D& transform,
+    std::vector<Component>& parents,
+    std::vector<std::vector<Base::Matrix4D>>& placements
+)
+{
+    // Components of components multiply: a few hundred bytes can ask for billions of meshes
+    if ((!parents.empty() && ++componentCount > maximumComponentCount)
+        || parents.size() > maximumDepth) {
+        throw std::length_error("Too many 3MF components");
+    }
+
+    for (std::size_t i = 0; i < meshes.size(); i++) {
+        if (meshes[i].objectId == object.objectId && meshes[i].path == object.path) {
+            placements[i].push_back(transform);
+        }
+    }
+
+    // an object must not contain itself
+    if (std::any_of(parents.begin(), parents.end(), [&object](const Component& parent) {
+            return parent.objectId == object.objectId && parent.path == object.path;
+        })) {
+        return;
+    }
+    parents.push_back(object);
+    for (const auto& component : components) {
+        if (component.parentId == object.objectId && component.parentPath == object.path) {
+            AddPlacements(component, transform * component.transform, parents, placements);
+        }
+    }
+    parents.pop_back();
+}
+
+bool Reader3MF::LoadResources(DOMNodeList* nodes, const std::string& part)
 {
     if (!nodes) {
         return false;
@@ -173,7 +332,7 @@ bool Reader3MF::LoadResources(DOMNodeList* nodes, const Component& comp)
         if (node->getNodeType() == DOMNode::ELEMENT_NODE) {
             auto elem = static_cast<DOMElement*>(node);
             DOMNodeList* objectList = elem->getElementsByTagName(XStrLiteral("object").unicodeForm());
-            return LoadObject(objectList, comp);
+            return LoadObject(objectList, part);
         }
     }
 
@@ -198,24 +357,6 @@ bool Reader3MF::LoadBuild(DOMNodeList* nodes)
     return false;
 }
 
-bool Reader3MF::LoadBuildObject(XERCES_CPP_NAMESPACE::DOMNodeList* nodes)
-{
-    if (!nodes) {
-        return false;
-    }
-
-    for (XMLSize_t i = 0; i < nodes->getLength(); i++) {
-        DOMNode* node = nodes->item(i);
-        if (node->getNodeType() == DOMNode::ELEMENT_NODE) {
-            auto elem = static_cast<DOMElement*>(node);
-            DOMNodeList* objectList = elem->getElementsByTagName(XStrLiteral("item").unicodeForm());
-            return LoadBuildItems(objectList);
-        }
-    }
-
-    return false;
-}
-
 bool Reader3MF::LoadItems(DOMNodeList* nodes)
 {
     if (!nodes) {
@@ -225,62 +366,13 @@ bool Reader3MF::LoadItems(DOMNodeList* nodes)
     for (XMLSize_t i = 0; i < nodes->getLength(); i++) {
         DOMNode* itemNode = nodes->item(i);
         DOMNamedNodeMap* nodeMap = itemNode->getAttributes();
-        LoadItem(nodeMap);
+        Component item = ReadComponent(nodeMap, std::string());
+        if (item.objectId >= 0) {
+            items.push_back(item);
+        }
     }
 
     return true;
-}
-
-void Reader3MF::LoadItem(DOMNamedNodeMap* nodeMap)
-{
-    DOMNode* idAttr = nodeMap->getNamedItem(XStrLiteral("objectid").unicodeForm());
-    if (idAttr) {
-        std::string id = StrX(idAttr->getNodeValue()).c_str();
-        int idValue = std::stoi(id);
-
-        DOMNode* transformAttr = nodeMap->getNamedItem(XStrLiteral("transform").unicodeForm());
-        if (transformAttr) {
-            std::optional<Base::Matrix4D> mat = ReadTransform(transformAttr);
-            if (mat) {
-                auto it = std::find_if(meshes.begin(), meshes.end(), [idValue](const auto& element) {
-                    return element.objectId == idValue;
-                });
-                if (it != meshes.end()) {
-                    it->transform = mat.value();
-                }
-
-                auto jt = std::find_if(
-                    components.begin(),
-                    components.end(),
-                    [idValue](const Component& comp) { return comp.id == idValue; }
-                );
-                if (jt != components.end()) {
-                    jt->transform = mat.value();
-                }
-            }
-        }
-    }
-}
-
-bool Reader3MF::LoadBuildItems(DOMNodeList* nodes)
-{
-    if (!nodes) {
-        return false;
-    }
-
-    for (XMLSize_t i = 0; i < nodes->getLength(); i++) {
-        DOMNode* itemNode = nodes->item(i);
-        DOMNamedNodeMap* nodeMap = itemNode->getAttributes();
-        LoadBuildItem(nodeMap);
-    }
-
-    // Call LoadMeshFromComponents in TryLoad()
-    return false;
-}
-
-void Reader3MF::LoadBuildItem(DOMNamedNodeMap* nodeMap)
-{
-    LoadComponent(nodeMap, 1);
 }
 
 std::optional<Base::Matrix4D> Reader3MF::ReadTransform(DOMNode* transformAttr)
@@ -317,7 +409,7 @@ std::optional<Base::Matrix4D> Reader3MF::ReadTransform(DOMNode* transformAttr)
     return {};
 }
 
-bool Reader3MF::LoadObject(DOMNodeList* nodes, const Component& comp)
+bool Reader3MF::LoadObject(DOMNodeList* nodes, const std::string& part)
 {
     if (!nodes) {
         return false;
@@ -338,13 +430,13 @@ bool Reader3MF::LoadObject(DOMNodeList* nodes, const Component& comp)
                 }
                 DOMNodeList* meshNode = elem->getElementsByTagName(XStrLiteral("mesh").unicodeForm());
                 if (meshNode->getLength() > 0) {
-                    LoadMesh(meshNode, id, comp, name);
+                    LoadMesh(meshNode, id, part, name);
                 }
-                else if (comp.objectId < 0) {
+                else {
                     DOMNodeList* compNode = elem->getElementsByTagName(
                         XStrLiteral("components").unicodeForm()
                     );
-                    LoadComponents(compNode, id);
+                    LoadComponents(compNode, id, part);
                 }
             }
         }
@@ -353,21 +445,7 @@ bool Reader3MF::LoadObject(DOMNodeList* nodes, const Component& comp)
     return (!meshes.empty());
 }
 
-bool Reader3MF::LoadMeshFromComponents()
-{
-    for (const auto& it : components) {
-        std::string path = it.path.substr(1);
-        zip.reset(file->getInputStream(path));
-        // the part a component refers to may be missing from the archive
-        if (zip) {
-            LoadModel(*zip, it);
-        }
-    }
-
-    return (!meshes.empty());
-}
-
-void Reader3MF::LoadComponents(DOMNodeList* nodes, int id)
+void Reader3MF::LoadComponents(DOMNodeList* nodes, int id, const std::string& part)
 {
     if (!nodes) {
         return;
@@ -379,13 +457,13 @@ void Reader3MF::LoadComponents(DOMNodeList* nodes, int id)
             auto elem = static_cast<DOMElement*>(objectNode);
             DOMNodeList* compNode = elem->getElementsByTagName(XStrLiteral("component").unicodeForm());
             if (compNode->getLength() > 0) {
-                LoadComponent(compNode, id);
+                LoadComponent(compNode, id, part);
             }
         }
     }
 }
 
-void Reader3MF::LoadComponent(DOMNodeList* nodes, int id)
+void Reader3MF::LoadComponent(DOMNodeList* nodes, int id, const std::string& part)
 {
     if (!nodes) {
         return;
@@ -395,23 +473,31 @@ void Reader3MF::LoadComponent(DOMNodeList* nodes, int id)
         DOMNode* compNode = nodes->item(i);
         if (compNode->getNodeType() == DOMNode::ELEMENT_NODE) {
             if (DOMNamedNodeMap* attr = compNode->getAttributes()) {
-                LoadComponent(attr, id);
+                Component component = ReadComponent(attr, part);
+                component.parentPath = part;
+                component.parentId = id;
+                if (component.objectId >= 0) {
+                    components.push_back(component);
+                }
             }
         }
     }
 }
 
-void Reader3MF::LoadComponent(DOMNamedNodeMap* attr, int id)
+Reader3MF::Component Reader3MF::ReadComponent(DOMNamedNodeMap* attr, const std::string& part)
 {
-    auto validComponent = [](const Component& comp) {
-        return (comp.id > 0 && comp.objectId >= 0 && !comp.path.empty());
-    };
-
     Component component;
-    component.id = id;
+    component.path = part;
     if (DOMNode* pathAttr = attr->getNamedItem(XStrLiteral("p:path").unicodeForm())) {
         // part names in the archive are UTF-8
-        component.path = StrXUTF8(pathAttr->getNodeValue()).str;
+        std::string path = StrXUTF8(pathAttr->getNodeValue()).str;
+        if (!path.empty()) {
+            // relative to the archive, and empty for the root model
+            component.path = path.substr(path.front() == '/' ? 1 : 0);
+            if (component.path == "3D/3dmodel.model") {
+                component.path.clear();
+            }
+        }
     }
     if (DOMNode* idAttr = attr->getNamedItem(XStrLiteral("objectid").unicodeForm())) {
         component.objectId = std::stoi(StrX(idAttr->getNodeValue()).c_str());
@@ -422,12 +508,15 @@ void Reader3MF::LoadComponent(DOMNamedNodeMap* attr, int id)
             component.transform = mat.value();
         }
     }
-    if (validComponent(component)) {
-        components.push_back(component);
-    }
+    return component;
 }
 
-void Reader3MF::LoadMesh(DOMNodeList* nodes, int id, const Component& comp, const std::string& name)
+void Reader3MF::LoadMesh(
+    DOMNodeList* nodes,
+    int id,
+    const std::string& part,
+    const std::string& name
+)
 {
     if (!nodes) {
         return;
@@ -448,9 +537,9 @@ void Reader3MF::LoadMesh(DOMNodeList* nodes, int id, const Component& comp, cons
             meshAdj.SetFacetNeighbourhood();
 
             MeshKernelAndTransform kernelTrsf;
-            kernelTrsf.transform = comp.transform;
             kernelTrsf.kernel.Adopt(points, facets);
             kernelTrsf.name = name;
+            kernelTrsf.path = part;
             kernelTrsf.objectId = id;
             meshes.push_back(kernelTrsf);
         }
