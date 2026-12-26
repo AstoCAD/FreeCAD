@@ -222,16 +222,17 @@ void MaterialConfigLoader::addVectorRendering(const QMap<QString, QString>& fcma
 void MaterialConfigLoader::addRendering(const QMap<QString, QString>& fcmat,
                                         const std::shared_ptr<Material>& finalModel)
 {
-    QString ambientColor = value(fcmat, "Rendering/AmbientColor", "");
-    QString diffuseColor = value(fcmat, "Rendering/DiffuseColor", "");
-    QString emissiveColor = value(fcmat, "Rendering/EmissiveColor", "");
-    QString shininess = value(fcmat, "Rendering/Shininess", "");
-    QString specularColor = value(fcmat, "Rendering/SpecularColor", "");
-    QString transparency = value(fcmat, "Rendering/Transparency", "");
-    QString texturePath = value(fcmat, "Rendering/TexturePath", "");
-    QString textureScaling = value(fcmat, "Rendering/TextureScaling", "");
-    QString fragmentShader = value(fcmat, "Rendering/FragmentShader", "");
-    QString vertexShader = value(fcmat, "Rendering/VertexShader", "");
+    // readFile() renames the section "Rendering" to "Render"
+    QString ambientColor = value(fcmat, "Render/AmbientColor", "");
+    QString diffuseColor = value(fcmat, "Render/DiffuseColor", "");
+    QString emissiveColor = value(fcmat, "Render/EmissiveColor", "");
+    QString shininess = value(fcmat, "Render/Shininess", "");
+    QString specularColor = value(fcmat, "Render/SpecularColor", "");
+    QString transparency = value(fcmat, "Render/Transparency", "");
+    QString texturePath = value(fcmat, "Render/TexturePath", "");
+    QString textureScaling = value(fcmat, "Render/TextureScaling", "");
+    QString fragmentShader = value(fcmat, "Render/FragmentShader", "");
+    QString vertexShader = value(fcmat, "Render/VertexShader", "");
 
     // Defined by the Render WB
     QString aDiffuse = value(fcmat, "Architectural/DiffuseColor", "");

@@ -235,6 +235,19 @@ class MaterialLibraryTestCases(unittest.TestCase):
         self.assertIn(UUIDCard, materials)
         self.assertFalse(any(m.Name == "BadUnits" for m in materials.values()))
 
+    def testLegacyCardRenderingSection(self):
+        """The section [Rendering] of a legacy (ini style) card is read"""
+        path = os.path.join(os.path.dirname(self.cardPath), "LegacyRendering.FCMat")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(
+                "; Legacy\n; Author\n\n[Rendering]\nDiffuseColor = (0.8, 0.1, 0.2, 1.0)\n"
+                "Shininess = 0.7\n"
+            )
+        self.MaterialManager.refresh()
+        material = self.MaterialManager.getMaterialByPath("LegacyRendering.FCMat", "Custom")
+        self.assertTrue(material.hasAppearanceProperty("DiffuseColor"))
+        self.assertEqual(material.getAppearanceValue("DiffuseColor"), "(0.8, 0.1, 0.2, 1.0)")
+
     def testLegacyCardWithoutSpacesAroundEquals(self):
         """Legacy (ini style) cards may omit the spaces around '='"""
         path = os.path.join(os.path.dirname(self.cardPath), "Legacy.FCMat")
