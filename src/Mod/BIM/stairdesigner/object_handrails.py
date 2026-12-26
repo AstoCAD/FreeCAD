@@ -732,20 +732,20 @@ class StairHandrailMixin:
                 for run_index, (flight_index, sections) in enumerate(
                     flight_runs
                 ):
-                    if (
-                        flight_index not in side_profiles
-                        or not str(
-                            flights[flight_index].FlightType
-                        ).startswith("Straight")
-                    ):
+                    if not str(flights[flight_index].FlightType).startswith("Straight"):
                         continue
                     plane = _straight_flight_plane(
                         flights, flight_index, layouts, sections, prepared_side
                     )
-                    center_line = _stringer_center_line(
-                        plane[1],
-                        prepared_side,
-                        side_profiles[flight_index],
+                    # Without a board, the rail runs on the steps' side.
+                    center_line = (
+                        _stringer_center_line(
+                            plane[1],
+                            prepared_side,
+                            side_profiles[flight_index],
+                        )
+                        if flight_index in side_profiles
+                        else plane[1]
                     )
                     board_lines[run_index] = center_line
                     origin, direction = center_line
@@ -909,6 +909,7 @@ class StairHandrailMixin:
             if post_tops is not None:
                 path["post_tops"] = post_tops
             path["span"] = path["length"] if short_span is None else short_span
+            path["start_extension"] = start_extension
             path["end_extension"] = end_extension
             prepared_runs.append(
                 (flight_index, side, sections, run_index, endpoint, stringer, center_offset, path)
@@ -1312,6 +1313,29 @@ class StairHandrailMixin:
                     if newel_shift is not None:
                         placed_post["shifts"].append(newel_shift)
                     placed_post["top"] = max(placed_post["top"], post_top(placed_post))
+                    if placed_post.get("no_board"):
+                        # Placed by a rail without a board, on the steps; this
+                        # rail's board ends in it all the same.
+                        span = stringer_span(attachment_sample)
+                        if span:
+                            placed_post["no_board"] = False
+                            member = placed_post["member"]
+                            member["bottom"] = min(
+                                member["bottom"],
+                                max(
+                                    span[0]
+                                    - _quantity_value(stair.HandrailPostBelowStringer)
+                                    - placed_post["extra_below"],
+                                    0.0,
+                                ),
+                            )
+                            member["blocks"] = (
+                                max(
+                                    member["blocks"][0],
+                                    span[1] + max(float(riser_height), post_width, post_thickness) + 20.0,
+                                ),
+                                member["blocks"][1],
+                            )
                     continue
                 element_index = run_index * 2 + post_index
                 to_floor, extra_below, above = _post_settings(
@@ -1374,6 +1398,8 @@ class StairHandrailMixin:
                 # The post's own settings: the floor is the lowest it goes.
                 bottom = 0.0 if to_floor else max(bottom - extra_below, 0.0)
                 placed_post["top"] = post_top(placed_post)
+                placed_post["no_board"] = str(stair.StairType) == "Wood" and not span
+                placed_post["extra_below"] = extra_below
                 # A worked post stays square where its joints are cut: up
                 # past the boards, and down from under the rail, by a rise
                 # for the neighbouring flight's board and rail.
@@ -1410,6 +1436,13 @@ class StairHandrailMixin:
                 _quantity_value(stair.HandrailPicketMaximumSpacing),
             )
             picket_reach = picket_path_size / 2.0
+            # Set in far enough, the rail's pickets pass beside the board and
+            # stand on the steps.
+            beside_board = (
+                stringer is not None
+                and global_offset - picket_width / 2.0
+                >= _quantity_value(stringer.Thickness) / 2.0 - 1e-6
+            )
             for picket_index, fraction in enumerate(fractions):
                 sample = sample_handrail_path(path, fraction)
                 local_concrete_support = concrete_support(
@@ -1429,8 +1462,10 @@ class StairHandrailMixin:
                 foot_tenoned = False
                 if str(stair.StairType) == "Wood":
                     penetration = _quantity_value(stair.HandrailPicketStringerPenetration)
-                    seat = stringer_seat(sample, picket_reach)
-                    span = None if seat is not None else stringer_span(sample)
+                    seat = None if beside_board else stringer_seat(sample, picket_reach)
+                    span = (
+                        None if beside_board or seat is not None else stringer_span(sample)
+                    )
                     tread_top = _step_top_under(
                         tread_shapes,
                         sample["point"],
@@ -1478,6 +1513,14 @@ class StairHandrailMixin:
                         if depth < penetration - 1e-9:
                             self._shortened_picket_feet += 1
                         foot += (depth,)
+                    elif beside_board and path["length"] * fraction < path["start_extension"]:
+                        # Along the board's lengthening, on the floor.
+                        foot = (0.0, 0.0, 0.0)
+                    elif (
+                        beside_board
+                        and path["length"] * (1.0 - fraction) < path["end_extension"]
+                    ):
+                        foot = (upper_floor_elevation(stair), 0.0, 0.0)
                     else:
                         foot = (sample["support"], 0.0, penetration)
                 else:

@@ -1349,31 +1349,39 @@ def _planar_notched_stringer_shape(
         if not points or (point_to_add - points[-1]).Length > 1e-7:
             points.append(point_to_add)
 
+    def cell_top(section_index):
+        # Beginning on a step, at a corner, the board has there the height its
+        # edges meet the other board's at, not the step's.
+        step = sections[section_index].step_elevation
+        return (elevations[section_index] if step is None else step) - step_thickness
+
     first_top = elevations[0] - step_thickness
     first_riser_index = int(getattr(sections[0], "riser_index", 0))
     start_clearance = clearance_after(0)
-    shifted_start = first_riser_index <= 1 and start_clearance > 1e-9
+    begins_on_step = sections[0].step_elevation is not None
+    first_cell_top = cell_top(0)
+    shifted_start = first_riser_index <= 1 and start_clearance > 1e-9 and not begins_on_step
     if shifted_start:
         append(point(sections[0], first_top, start_clearance))
     else:
-        append(point(sections[0], first_top))
+        append(point(sections[0], first_cell_top))
         if start_clearance > 1e-9:
-            lower_top = first_top - float(riser_height)
+            lower_top = min(first_top - float(riser_height), first_cell_top)
             points[-1] = point(sections[0], lower_top)
             append(point(sections[0], lower_top, start_clearance))
-            append(point(sections[0], first_top, start_clearance))
+            append(point(sections[0], first_cell_top, start_clearance))
             cuts.append((distances[0] + start_clearance, lower_top))
 
     cell_count = len(sections) - 1
     for index, rear in enumerate(sections[1:]):
-        tread_bottom = elevations[index] - step_thickness
+        tread_bottom = cell_top(index)
         append(point(rear, tread_bottom))
         if index + 1 >= cell_count:
             continue
         clearance = clearance_after(index + 1)
         if clearance > 1e-9:
             append(point(rear, tread_bottom, clearance))
-        next_tread_bottom = elevations[index + 1] - step_thickness
+        next_tread_bottom = cell_top(index + 1)
         append(point(rear, next_tread_bottom, clearance))
         cuts.append((distances[index + 1] + clearance, tread_bottom))
 

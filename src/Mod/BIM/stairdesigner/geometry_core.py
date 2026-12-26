@@ -39,6 +39,8 @@ class BalancedSection:
     riser_index: int = 0
     profile_nosing_aligned: bool = False
     top_elevation: float = None
+    # Where a board begins on a step, between two nosings: that step's top.
+    step_elevation: float = None
     profile_at_newel: bool = False
     # The sides, "left" or "right", whose end lies on a newel post.
     post_ends: tuple = ()

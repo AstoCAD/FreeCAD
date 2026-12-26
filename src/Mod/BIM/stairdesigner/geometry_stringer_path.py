@@ -1211,6 +1211,7 @@ def boundary_stringer_runs(
                         top_elevation=(
                             front.top_elevation + ratio * (rear.top_elevation - front.top_elevation)
                         ),
+                        step_elevation=front.top_elevation,
                     ),
                 )
             )
@@ -1252,7 +1253,9 @@ def boundary_stringer_runs(
     if current:
         runs.append(current)
     if start_seam is not None:
-        runs = _cut_boundary_runs_at_seam(runs, side, start_seam, False, projected)
+        runs = _cut_boundary_runs_at_seam(
+            runs, side, start_seam, False, projected, [section for _point, section in expanded]
+        )
     if end_seam is not None:
         runs = _cut_boundary_runs_at_seam(runs, side, end_seam, True, projected)
     if include_post_sections:
@@ -1276,7 +1279,7 @@ def boundary_stringer_runs(
     return runs
 
 
-def _cut_boundary_runs_at_seam(runs, side, seam, at_end, projected):
+def _cut_boundary_runs_at_seam(runs, side, seam, at_end, projected, nosings=()):
     """Start, or end, a flight's boundary boards exactly at its seam.
 
     Boards before the seam follow the neighbouring flight's side, which that
@@ -1284,6 +1287,9 @@ def _cut_boundary_runs_at_seam(runs, side, seam, at_end, projected):
     the seam is cut there, with the elevation interpolated between the
     surrounding nosings, or extended to it when the seam lies beyond its free
     end. Without such a board the runs are returned unchanged.
+
+    ``nosings`` are the flight's sections: a board extended to the seam before
+    its first riser begins on the step under that riser.
     """
 
     def point(section):
@@ -1316,7 +1322,16 @@ def _cut_boundary_runs_at_seam(runs, side, seam, at_end, projected):
     tangent, anchor, offset, _on_line = seam_offset(run)
     seam_point = (anchor[0] + tangent[0] * offset, anchor[1] + tangent[1] * offset)
     if offset < -1e-7:
-        runs[0] = [projected(seam_point, run[0], run[0].tangent)] + run
+        first = run[0]
+        if first.step_elevation is None:
+            below = [section for section in nosings if section.station < first.station - 1e-7]
+            if below:
+                step = below[-1].step_elevation
+                first = replace(
+                    first,
+                    step_elevation=below[-1].top_elevation if step is None else step,
+                )
+        runs[0] = [projected(seam_point, first, first.tangent)] + run
     elif offset > 1e-7:
         coordinates = [
             _dot((point(section)[0] - anchor[0], point(section)[1] - anchor[1]), tangent)
@@ -1334,6 +1349,9 @@ def _cut_boundary_runs_at_seam(runs, side, seam, at_end, projected):
             station=first.station + ratio * (second.station - first.station),
             top_elevation=(
                 first.top_elevation + ratio * (second.top_elevation - first.top_elevation)
+            ),
+            step_elevation=(
+                first.top_elevation if first.step_elevation is None else first.step_elevation
             ),
         )
         runs[0] = [projected(seam_point, section, run[0].tangent)] + run[rear:]

@@ -900,11 +900,21 @@ def shift_section_ends(sections, footprint, offsets, keep=()):
 
 
 def _evened_along_walking_line(
-    sections, reference, footprint, newels, widths, offset, reach, outline, nosing
+    sections,
+    reference,
+    footprint,
+    newels,
+    widths,
+    offset,
+    reach,
+    outline,
+    nosing,
+    about_ends=False,
 ):
     """Return ``sections`` evened once along their walking line (see
     ``even_walking_line_goings``); a tread is not to become wider on the
-    inner side than it was in ``reference``."""
+    inner side than it was in ``reference``. ``about_ends``, the winders
+    turn about their narrow ends, unless the goings are less even so."""
 
     if len(sections) < 3:
         return list(sections)
@@ -923,9 +933,10 @@ def _evened_along_walking_line(
         if section.landing_to_next:
             kept.update((index, index + 1))
 
-    def evened(sections, kept):
+    def evened(sections, kept, pivots):
         """Return ``sections`` with those not ``kept`` moved to their goings,
-        ``None`` if one cannot be."""
+        those of ``pivots`` about their ends there; ``None`` if one cannot
+        be."""
 
         stations = []
         previous = None
@@ -972,6 +983,8 @@ def _evened_along_walking_line(
             if len(fixed) == 2:
                 turns[index] = 0.0
                 continue
+            if not fixed and index in pivots:
+                fixed = [pivots[index]]
             if not fixed:
                 loose.append(index)
                 continue
@@ -1095,33 +1108,112 @@ def _evened_along_walking_line(
 
     inner = _inner_side(sections)
     opened = _opens_inward(reference, inner)
+
+    def settled(pivots):
+        """Return the sections evened, those of ``pivots`` about their ends
+        there, ``None`` if they do not partition the footprint so."""
+
+        nonlocal working
+        working = list(sections)
+        staying = kept
+        for _attempt in range(len(sections)):
+            result = evened(working, staying, pivots)
+            if result is None:
+                return None
+            newly = sorted(_opens_inward(result, inner) - opened)
+            if not newly:
+                break
+            # Stopped where its tread's sides are equal, a riser stays there.
+            tread = newly[0]
+            riser = next((index for index in (tread + 1, tread) if index not in staying), None)
+            if riser is None:
+                return None
+            section = stopped(riser, tread if riser == tread + 1 else tread + 1, result)
+            if section is None:
+                return None
+            working[riser] = section
+            staying = staying | {riser}
+        else:
+            return None
+        try:
+            faces = balanced_tread_faces(result, footprint)
+        except ValueError:
+            return None
+        if not balanced_partition_is_valid(faces, footprint, len(result) - 1):
+            return None
+        return result
+
     working = list(sections)
-    for _attempt in range(len(sections)):
-        result = evened(working, kept)
-        if result is None:
+    result = settled(_winder_pivots(sections, kept) if about_ends else {})
+    if about_ends and result is not None:
+        before, after = (
+            _uneven_goings(items, newels, widths, offset, nosing) for items in (sections, result)
+        )
+        if after is None or (before is not None and after > before + 1e-3):
             return None
-        newly = sorted(_opens_inward(result, inner) - opened)
-        if not newly:
-            break
-        # Stopped where its tread's sides are equal, a riser stays there.
-        tread = newly[0]
-        riser = next((index for index in (tread + 1, tread) if index not in kept), None)
-        if riser is None:
-            return None
-        section = stopped(riser, tread if riser == tread + 1 else tread + 1, result)
-        if section is None:
-            return None
-        working[riser] = section
-        kept = kept | {riser}
-    else:
-        return None
-    try:
-        faces = balanced_tread_faces(result, footprint)
-    except ValueError:
-        return None
-    if not balanced_partition_is_valid(faces, footprint, len(result) - 1):
-        return None
     return result
+
+
+def _least_side_going(sections):
+    """Return the smallest going at either side of the treads, landings
+    aside."""
+
+    return min(
+        (
+            math.dist(getattr(first, side), getattr(second, side))
+            for first, second in zip(sections, sections[1:])
+            if not first.landing_to_next
+            for side in ("left", "right")
+        ),
+        default=0.0,
+    )
+
+
+def _uneven_goings(sections, newels, widths, offset, nosing):
+    """Return the sum of the squares by which the treads' goings along their own
+    walking line, each less its own extra going, differ from their mean on
+    their side of a landing; ``None`` without such a line."""
+
+    line = _polyline_lengths(walking_line_points(sections, newels, widths, offset))
+    if line is None:
+        return None
+    stations = []
+    for section in sections:
+        value = _polyline_station(
+            *_nosing_line(section, nosing), line, stations[-1] if stations else None
+        )
+        if value is None:
+            return None
+        stations.append(value)
+    groups = [[]]
+    for index, (first, second) in enumerate(zip(sections, sections[1:])):
+        if first.landing_to_next:
+            groups.append([])
+            continue
+        groups[-1].append(
+            stations[index + 1] - stations[index] - (second.station - first.station)
+        )
+    return sum(
+        (going - sum(group) / len(group)) ** 2 for group in groups for going in group
+    )
+
+
+def _winder_pivots(sections, kept):
+    """Return ``{index: side}`` of the winders' narrow sides, but for the
+    sections ``kept``: where the steps beside a riser are a quarter
+    narrower than on its other side."""
+
+    pivots = {}
+    for index in range(1, len(sections) - 1):
+        if index in kept:
+            continue
+        left, right = (
+            math.dist(getattr(sections[index - 1], side), getattr(sections[index + 1], side))
+            for side in ("left", "right")
+        )
+        if min(left, right) < 0.75 * max(left, right):
+            pivots[index] = "left" if left < right else "right"
+    return pivots
 
 
 def even_walking_line_goings(
@@ -1164,19 +1256,33 @@ def even_walking_line_goings(
     The walking line follows the risers' inner ends and the steps' widths
     across it: moved, the risers move it a little. They are evened again
     along it until they settle.
+
+    Turned with their neighbours, winders close together on their inner side
+    can pass each other there. They turn about that end then, as long as no
+    tread gets narrower on that side than the narrowest was.
     """
 
     if len(sections) < 3:
         return list(sections)
-    result = _evened_along_walking_line(
-        sections, sections, footprint, newels, widths, offset, reach, outline, nosing
-    )
+    least = _least_side_going(sections) - 0.1
+    turned = False
+
+    def evened(current):
+        nonlocal turned
+        settings = (sections, footprint, newels, widths, offset, reach, outline, nosing)
+        moved = _evened_along_walking_line(current, *settings)
+        if moved is None:
+            moved = _evened_along_walking_line(current, *settings, about_ends=True)
+            turned = turned or moved is not None
+        if turned and moved is not None and _least_side_going(moved) < least:
+            return None
+        return moved
+
+    result = evened(sections)
     for _pass in range(4):
         if result is None:
             return None
-        again = _evened_along_walking_line(
-            result, sections, footprint, newels, widths, offset, reach, outline, nosing
-        )
+        again = evened(result)
         if again is None:
             break
         moved = max(

@@ -997,8 +997,13 @@ def _landing_winder_sections(
         )
         is_landing = corner_types[index] == "Landing" and turn_sine > 1e-7
         if is_landing:
-            incoming_trim = specs[index + 1][1] / (2.0 * turn_sine)
-            outgoing_trim = width / (2.0 * turn_sine)
+            # At least from the turn's inner corner on: past a right angle it
+            # lies further back, and the landing's two sides would cross.
+            incoming_setback, outgoing_setback = _inner_corner_setbacks(
+                specs[index], specs[index + 1]
+            )
+            incoming_trim = max(specs[index + 1][1] / (2.0 * turn_sine), incoming_setback)
+            outgoing_trim = max(width / (2.0 * turn_sine), outgoing_setback)
             entry = (
                 corner[0] - direction[0] * incoming_trim,
                 corner[1] - direction[1] * incoming_trim,

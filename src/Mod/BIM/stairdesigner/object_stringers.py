@@ -292,10 +292,14 @@ def _planar_stringer_runs(
             sections[-1], side, planes[run_index][1]
         ):
             sections.append(sections[-1])
+        # The top of the step the board begins on: behind that riser when it
+        # crosses this board too, else the riser's own.
+        start_step = sections[0].top_elevation
         if start_seam is not None and _section_on_rail(
             sections[0], side, planes[run_index][1]
         ):
             sections.insert(0, sections[0])
+            start_step = flight_runs[run_index - 1][1][-2].top_elevation
         board_line = planes[run_index][0]
         right_origin, direction = board_line
         result.append(
@@ -320,7 +324,7 @@ def _planar_stringer_runs(
                 ),
             )
         )
-        seamed[len(result) - 1] = (start_seam is not None, end_seam is not None)
+        seamed[len(result) - 1] = (start_seam is not None, end_seam is not None, start_step)
     _blend_stringer_seams(result, seamed, side)
     return result
 
@@ -428,7 +432,10 @@ def _blend_stringer_seams(runs, seamed, side):
             before[-1], top_elevation=elevation, profile_nosing_aligned=True
         )
         after[0] = replace(
-            after[0], top_elevation=elevation, profile_nosing_aligned=True
+            after[0],
+            top_elevation=elevation,
+            step_elevation=seamed[index + 1][2],
+            profile_nosing_aligned=True,
         )
 
 
