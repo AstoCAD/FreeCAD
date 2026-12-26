@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
+#include <algorithm>
 #include <QCheckBox>
 #include <QDoubleSpinBox>
 #include <QLabel>
@@ -153,9 +154,12 @@ private:
         connect(add, &QPushButton::clicked, this, [this, list, &property] {
             auto objects = property.getValues();
             auto names = property.getSubValues();
+            // An object that uses this surface would make a cyclic dependency
+            const auto dependents = feature->getInListRecursive();
             for (auto selected : Gui::Selection().getSelectionEx()) {
                 auto object = selected.getObject();
-                if (object == feature || !Part::Feature::hasShapeOwner(object)) {
+                if (object == feature || !Part::Feature::hasShapeOwner(object)
+                    || std::find(dependents.begin(), dependents.end(), object) != dependents.end()) {
                     continue;
                 }
                 auto subs = selected.getSubNames();

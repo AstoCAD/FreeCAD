@@ -126,6 +126,12 @@ class TestGordonSurfaceGui(unittest.TestCase):
         self.doc.redo()
         self.assertEqual([obj for obj, _ in surface.Profiles], lines)
         self.assertEqual(profiles.count(), 3)
+        # an object that uses the surface cannot be one of its curves
+        dependent = self.doc.addObject("Part::Offset", "Offset")
+        dependent.Source = surface
+        self.Gui.Selection.addSelection(dependent)
+        panel.findChild(self.Widgets.QPushButton, "profilesAdd").click()
+        self.assertEqual([obj for obj, _ in surface.Profiles], lines)
 
     def test_gordon_task_assignment_and_undo(self):
         import Part
