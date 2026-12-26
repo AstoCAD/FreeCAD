@@ -228,6 +228,8 @@ protected:
             const Base::Vector3d Scale;
             const std::string Name;
             const double Rotation;
+            // The Object Coordinate System in which Point and Rotation are given
+            const Base::Matrix4D Ocs;
 
             // NOLINTNEXTLINE(readability/nolint)
             // NOLINTNEXTLINE(modernize-pass-by-value) Pass by value adds unwarranted complexity
@@ -235,13 +237,21 @@ protected:
                 const std::string& Name,
                 const Base::Vector3d& Point,
                 double Rotation,
-                const Base::Vector3d& Scale
+                const Base::Vector3d& Scale,
+                const Base::Matrix4D& Ocs
             )
                 : Point(Point)
                 , Scale(Scale)
                 , Name(Name)
                 , Rotation(Rotation)
+                , Ocs(Ocs)
             {}
+
+            Base::Placement placement() const
+            {
+                const Base::Placement pl(Point, Base::Rotation(Base::Vector3d(0, 0, 1), Rotation));
+                return Base::Placement(Base::Vector3d(), Base::Rotation(Ocs)) * pl;
+            }
         };
         // NOLINTNEXTLINE(readability/nolint)
         // NOLINTNEXTLINE(modernize-pass-by-value)  Pass by value adds unwarranted complexity
@@ -379,8 +389,10 @@ protected:
             link->setLink(-1, baseObject);
             link->LinkTransform.setValue(false);
             link->Label.setValue(name.c_str());
+            // The insertion point and rotation are given in the Object Coordinate System
+            const Base::Matrix4D ocs = Reader.OCSOrientationTransform;
             Base::Placement pl(point, Base::Rotation(Base::Vector3d(0, 0, 1), rotation));
-            link->Placement.setValue(pl);
+            link->Placement.setValue(Base::Placement(Base::Vector3d(), Base::Rotation(ocs)) * pl);
             link->ScaleVector.setValue(scale);
 
             this->AddObject(link, "Link");
@@ -392,6 +404,7 @@ protected:
                 insertMatrix.scale(scale.x, scale.y, scale.z);
                 insertMatrix.rotZ(rotation);
                 insertMatrix.move(point.x, point.y, point.z);
+                insertMatrix = ocs * insertMatrix;
 
                 CDxfRead::CommonEntityAttributes savedAttributes = Reader.m_entityAttributes;
                 std::set<std::string> expandingBlocks;
@@ -435,6 +448,7 @@ protected:
                                         nestedInsert.Point.y,
                                         nestedInsert.Point.z
                                     );
+                                    nestedMatrix = nestedInsert.Ocs * nestedMatrix;
                                     expandBlockText(
                                         nestedInsert.Name,
                                         transform * nestedMatrix,
@@ -545,7 +559,12 @@ protected:
 
         void AddObject(FeaturePythonBuilder shapeBuilder) override
         {
-            FeaturePythonBuildersList[Reader.m_entityAttributes].push_back(shapeBuilder);
+            // DrawingEntityCollector passes the Object Coordinate System to the builder at once
+            FeaturePythonBuildersList[Reader.m_entityAttributes].push_back(
+                [shapeBuilder, ocs = Reader.OCSOrientationTransform](const Base::Matrix4D& transform) {
+                    return shapeBuilder(transform * ocs);
+                }
+            );
         }
 
         void AddInsert(
@@ -556,7 +575,7 @@ protected:
         ) override
         {
             InsertsList[Reader.m_entityAttributes].emplace_back(
-                Block::Insert(name, point, rotation, scale)
+                Block::Insert(name, point, rotation, scale, Reader.OCSOrientationTransform)
             );
         }
 

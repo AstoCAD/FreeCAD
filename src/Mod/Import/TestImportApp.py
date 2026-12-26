@@ -27,6 +27,7 @@ import tempfile
 import unittest
 import FreeCAD as App
 import Import
+import Part
 
 
 class StepExportColorTest(unittest.TestCase):
@@ -283,6 +284,74 @@ class DxfImportOcsTest(unittest.TestCase):
         box = self._import(entity)
         self.assertAlmostEqual(box.XMin, -2.0, places=6)
         self.assertAlmostEqual(box.XMax, -1.0, places=6)
+
+    def testCircleWithReversedNormal(self):
+        """A hole must stay inside the outline drawn in the same coordinate system"""
+        box = self._import(
+            ["0", "CIRCLE", "8", "0", "10", "7", "20", "3", "40", "1", "210", "0", "220", "0",
+             "230", "-1"]
+        )  # fmt: skip
+        self.assertAlmostEqual(box.Center.x, -7.0, places=6)
+        self.assertAlmostEqual(box.Center.y, 3.0, places=6)
+
+    def testArcWithReversedNormal(self):
+        self._import(
+            ["0", "ARC", "8", "0", "10", "3", "20", "3", "40", "1", "50", "0", "51", "90",
+             "210", "0", "220", "0", "230", "-1"]
+        )  # fmt: skip
+        edge = self.doc.Objects[-1].Shape.Edges[0]
+        self.assertAlmostEqual(edge.Length, math.pi / 2, places=6)
+        self.assertAlmostEqual(edge.CenterOfMass.x, -3.0 - 2.0 / math.pi, places=6)
+
+
+    def _blocks(self, mode, entities, *blocks):
+        App.ParamGet(self.paramPath).SetInt("DxfImportMode", mode)
+        records = ["0", "SECTION", "2", "BLOCKS"]
+        for name, content in blocks:
+            records += ["0", "BLOCK", "8", "0", "2", name, "70", "0", "10", "0", "20", "0"]
+            records += content + ["0", "ENDBLK"]
+        records += ["0", "ENDSEC", "0", "SECTION", "2", "ENTITIES"] + entities
+        records += ["0", "ENDSEC", "0", "EOF"]
+        with open(self.fileName, "w", encoding="utf-8") as f:
+            f.write("\n".join(records) + "\n")
+        Import.readDXF(self.fileName, self.doc.Name, True, self.paramPath)
+        self.doc.recompute()
+
+    def testInsertWithReversedNormal(self):
+        """A block and a block in it are inserted where the circles beside them are drawn"""
+        reversed_ = ["210", "0", "220", "0", "230", "-1"]
+        circle = ["0", "CIRCLE", "8", "0", "10", "10", "20", "0", "40", "1"] + reversed_
+        inner = ["0", "INSERT", "8", "0", "2", "INNER", "10", "10", "20", "0", "50", "90"]
+        inner += reversed_
+        line = ["0", "LINE", "8", "0", "10", "0", "20", "0", "11", "1", "21", "0"]
+        for mode in (2, 3):
+            with self.subTest(mode=mode, insert="top level"):
+                self._blocks(mode, inner, ("INNER", line))
+                link = next(o for o in self.doc.Objects if o.TypeId == "App::Link")
+                box = Part.getShape(link).BoundBox
+                self.assertAlmostEqual(box.Center.x, -10.0, places=6)
+                self.assertAlmostEqual(box.YMax, 1.0, places=6)
+            for o in self.doc.findObjects():
+                if self.doc.getObject(o.Name):
+                    self.doc.removeObject(o.Name)
+            with self.subTest(mode=mode, insert="in a block"):
+                outer = ["0", "INSERT", "8", "0", "2", "OUTER", "10", "0", "20", "0"]
+                self._blocks(mode, outer, ("INNER", line), ("OUTER", circle + inner))
+                block = next(o for o in self.doc.Objects if o.Name.startswith("BLOCK_OUTER"))
+                box = Part.getShape(block).BoundBox
+                self.assertAlmostEqual(box.XMin, -11.0, places=6)
+                self.assertAlmostEqual(box.XMax, -9.0, places=6)
+            for o in self.doc.findObjects():
+                if self.doc.getObject(o.Name):
+                    self.doc.removeObject(o.Name)
+
+    def testNullNormal(self):
+        """An invalid normal is reported, and the entity is drawn as without one"""
+        box = self._import(
+            ["0", "CIRCLE", "8", "0", "10", "7", "20", "3", "40", "1", "210", "0", "220", "0",
+             "230", "0"]
+        )  # fmt: skip
+        self.assertAlmostEqual(box.Center.x, 7.0, places=6)
 
 
 class DxfImportEllipseTest(unittest.TestCase):

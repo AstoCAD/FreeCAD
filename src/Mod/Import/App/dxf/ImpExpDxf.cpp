@@ -631,14 +631,10 @@ void ImpExpDxfRead::ComposeFlattenedBlock(const std::string& blockName, std::set
                     // Use the Part::TopoShape wrapper to access the transformShape method.
                     Part::TopoShape nestedShape(shape_it->second);
                     // Apply the insert's transformation.
-                    Base::Placement pl(
-                        nestedInsert.Point,
-                        Base::Rotation(Base::Vector3d(0, 0, 1), nestedInsert.Rotation)
-                    );
                     // Matrix4D::scale() applies the scale last, but it must come first
                     Base::Matrix4D transform;
                     transform.scale(nestedInsert.Scale);
-                    transform = pl.toMatrix() * transform;
+                    transform = nestedInsert.placement().toMatrix() * transform;
                     nestedShape.transformShape(transform, true, true);  // Use copy=true
                     shapeCollection.push_back(nestedShape.getShape());
                 }
@@ -718,11 +714,7 @@ void ImpExpDxfRead::ComposeParametricBlock(const std::string& blockName, std::se
                 link->LinkTransform.setValue(false);
 
                 // Apply placement and scale to the link itself.
-                Base::Placement pl(
-                    nestedInsert.Point,
-                    Base::Rotation(Base::Vector3d(0, 0, 1), nestedInsert.Rotation)
-                );
-                link->Placement.setValue(pl);
+                link->Placement.setValue(nestedInsert.placement());
                 link->ScaleVector.setValue(nestedInsert.Scale);
                 link->Visibility.setValue(false);
                 IncrementCreatedObjectCount();
@@ -1013,6 +1005,33 @@ void ImpExpDxfRead::OnReadPoint(const Base::Vector3d& start)
     Collector->AddGeometry(builder);
 }
 
+namespace
+{
+// CIRCLE, ARC, SOLID and 2D polylines are given in the entity's Object Coordinate System, defined by its
+// extrusion direction (group code 210).
+TopoDS_Shape toWorldCoordinates(const TopoDS_Shape& shape, const Base::Matrix4D& ocs)
+{
+    if (ocs.isUnity()) {
+        return shape;
+    }
+    gp_Trsf ocsToWcs;
+    ocsToWcs.SetValues(
+        ocs[0][0],
+        ocs[0][1],
+        ocs[0][2],
+        ocs[0][3],
+        ocs[1][0],
+        ocs[1][1],
+        ocs[1][2],
+        ocs[1][3],
+        ocs[2][0],
+        ocs[2][1],
+        ocs[2][2],
+        ocs[2][3]
+    );
+    return BRepBuilderAPI_Transform(shape, ocsToWcs, true).Shape();
+}
+}  // namespace
 
 void ImpExpDxfRead::OnReadArc(
     const Base::Vector3d& start,
@@ -1040,6 +1059,7 @@ void ImpExpDxfRead::OnReadArc(
     }
 
     TopoDS_Edge edge = BRepBuilderAPI_MakeEdge(circle, p0, p1).Edge();
+    edge = TopoDS::Edge(toWorldCoordinates(edge, OCSOrientationTransform));
     GeometryBuilder builder(edge);  // Instantiate builder once
 
     switch (m_importMode) {
@@ -1075,6 +1095,7 @@ void ImpExpDxfRead::OnReadCircle(const Base::Vector3d& start, const Base::Vector
     }
 
     TopoDS_Edge edge = BRepBuilderAPI_MakeEdge(circle).Edge();
+    edge = TopoDS::Edge(toWorldCoordinates(edge, OCSOrientationTransform));
     GeometryBuilder builder(edge);  // Instantiate builder once
 
     switch (m_importMode) {
@@ -1411,7 +1432,10 @@ void ImpExpDxfRead::OnReadSolid(
             return;
         }
 
-        Collector->AddObject(faceBuilder.Face(), "Solid");
+        Collector->AddObject(
+            toWorldCoordinates(faceBuilder.Face(), OCSOrientationTransform),
+            "Solid"
+        );
     }
     catch (const Standard_Failure&) {
         Base::Console().warning("ImpExpDxf - failed to create SOLID face\n");
@@ -1509,24 +1533,8 @@ void ImpExpDxfRead::OnReadPolyline(std::list<VertexInfo>& vertices, int flags)
     // The vertices of a 2D polyline are given in the entity's Object Coordinate System, defined
     // by its extrusion direction (group code 210). 3D polylines (flag 8) and polygon/polyface
     // meshes (flags 16 and 64) use world coordinates (#17046).
-    if ((flags & (8 | 16 | 64)) == 0 && !OCSOrientationTransform.isUnity()) {
-        const Base::Matrix4D& ocs = OCSOrientationTransform;
-        gp_Trsf ocsToWcs;
-        ocsToWcs.SetValues(
-            ocs[0][0],
-            ocs[0][1],
-            ocs[0][2],
-            ocs[0][3],
-            ocs[1][0],
-            ocs[1][1],
-            ocs[1][2],
-            ocs[1][3],
-            ocs[2][0],
-            ocs[2][1],
-            ocs[2][2],
-            ocs[2][3]
-        );
-        wire = TopoDS::Wire(BRepBuilderAPI_Transform(wire, ocsToWcs, true).Shape());
+    if ((flags & (8 | 16 | 64)) == 0) {
+        wire = TopoDS::Wire(toWorldCoordinates(wire, OCSOrientationTransform));
     }
 
     if (m_importMode == ImportMode::EditableDraft) {

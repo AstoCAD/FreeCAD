@@ -2177,6 +2177,7 @@ void CDxfRead::ResolveEntityAttributes()
     // an unnormalized value
     if (EntityNormalVector.IsNull()) {
         ImportError("Entity has zero-length extrusion direction\n");
+        EntityNormalVector = Base::Vector3d(0, 0, 1);
     }
     EntityNormalVector.Normalize();
     // Apply the Arbitrary Axis Algorithm to determine the X and Y directions
@@ -2237,13 +2238,11 @@ bool CDxfRead::ReadArc()
     double end_angle_degrees = 0;
     double radius = 0;
     Base::Vector3d centre;
-    Base::Vector3d extrusionDirection(0, 0, 1);
 
     Setup3DVectorAttribute(ePrimaryPoint, centre);
     SetupScaledDoubleAttribute(eFloat1, radius);
     SetupValueAttribute(eAngleDegrees1, start_angle_degrees);
     SetupValueAttribute(eAngleDegrees2, end_angle_degrees);
-    Setup3DVectorAttribute(eExtrusionDirection, extrusionDirection);
     ProcessAllEntityAttributes();
 
     OnReadArc(
@@ -2251,7 +2250,6 @@ bool CDxfRead::ReadArc()
         end_angle_degrees,
         radius,
         centre,
-        extrusionDirection.z,
         LineTypeIsHidden()
     );
     return true;
@@ -2682,11 +2680,9 @@ void CDxfRead::OnReadArc(
     double end_angle,
     double radius,
     const Base::Vector3d& center,
-    double z_extrusion_dir,
     bool hidden
 )
 {
-    Base::Vector3d temp(center);
     // Calculate the start and end points of the arc
     Base::Vector3d start(center);
     start.x += radius * cos(Base::toRadians(start_angle));
@@ -2694,18 +2690,7 @@ void CDxfRead::OnReadArc(
     Base::Vector3d end(center);
     end.x += radius * cos(Base::toRadians(end_angle));
     end.y += radius * sin(Base::toRadians(end_angle));
-    if (z_extrusion_dir < 0) {
-        // This is a dumbed-down handling of general OCS. This only works
-        // for arcs drawn exactly upside down (i.e. with the extrusion vector
-        // being (0, 0, <0).
-        // We treat this as 180-degree mirroring through the YZ plane
-        // TODO: I don't even think this is correct, but it is functionally what the
-        // code did before.
-        temp.x = -temp.x;
-        start.x = -start.x;
-        end.x = -end.x;
-    }
-    OnReadArc(start, end, temp, true, hidden);
+    OnReadArc(start, end, center, true, hidden);
 }
 
 void CDxfRead::OnReadCircle(const Base::Vector3d& center, double radius, bool hidden)

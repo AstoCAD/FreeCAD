@@ -663,7 +663,6 @@ private:
         double end_angle,
         double radius,
         const Base::Vector3d& center,
-        double z_extrusion_dir,
         bool hidden
     );
     void OnReadCircle(const Base::Vector3d& center, double radius, bool hidden);
