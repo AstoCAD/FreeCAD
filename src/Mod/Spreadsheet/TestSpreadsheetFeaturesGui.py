@@ -296,6 +296,31 @@ class TestSpreadsheetFeaturesGui(unittest.TestCase):
         self._clickCell(table, 2, 2)
         self.assertEqual((table.currentIndex().row(), table.currentIndex().column()), (2, 2))
 
+    def testClearedDisplayUnitInCellProperties(self):
+        """An invalid display unit that was deleted again must not block the OK button"""
+        table = self._tableView()
+        self._select(table, 0, 0, 0, 0)
+        states = []
+
+        def edit(name, text):
+            editor = QtWidgets.QApplication.activeModalWidget().findChild(QtWidgets.QLineEdit, name)
+            editor.selectAll()
+            key = QtCore.Qt.Key_unknown if text else QtCore.Qt.Key_Backspace
+            event = QtGui.QKeyEvent(QtCore.QEvent.KeyPress, key, QtCore.Qt.NoModifier, text)
+            QtWidgets.QApplication.sendEvent(editor, event)
+
+        def use_dialog():
+            dialog = QtWidgets.QApplication.activeModalWidget()
+            ok = dialog.findChild(QtWidgets.QDialogButtonBox).button(QtWidgets.QDialogButtonBox.Ok)
+            for name, text in (("displayUnit", "mmx"), ("displayUnit", ""), ("alias", "width")):
+                edit(name, text)
+                states.append(ok.isEnabled())
+            dialog.reject()
+
+        QtCore.QTimer.singleShot(100, use_dialog)
+        FreeCADGui.runCommand("Spreadsheet_SetAlias")
+        self.assertEqual(states, [False, True, True])
+
     def testAlternatingRowColorsPreference(self):
         param = FreeCAD.ParamGet("User parameter:BaseApp/Preferences/Mod/Spreadsheet")
         had = param.GetBool("AlternatingRowColors", False)

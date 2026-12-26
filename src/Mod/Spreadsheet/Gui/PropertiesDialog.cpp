@@ -295,13 +295,16 @@ void PropertiesDialog::styleChanged()
 
 void PropertiesDialog::displayUnitChanged(const QString& text)
 {
+    QPalette palette = ui->displayUnit->palette();
     if (text.isEmpty()) {
         displayUnit = DisplayUnit();
-        ui->buttonBox->button(QDialogButtonBox::Ok)->setEnabled(true);
+        displayUnitOk = true;
+        palette.setColor(QPalette::Text, defaultTextColor(ui->displayUnit));
+        ui->displayUnit->setPalette(palette);
+        ui->buttonBox->button(QDialogButtonBox::Ok)->setEnabled(aliasOk);
         return;
     }
 
-    QPalette palette = ui->displayUnit->palette();
     try {
         std::unique_ptr<UnitExpression> expr(
             App::ExpressionParser::parseUnit(sheet, text.toUtf8().constData())
