@@ -5839,6 +5839,79 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
         finally:
             panel.reject()
 
+    @unittest.skipUnless(FreeCAD.GuiUp, "Requires the GUI")
+    def test_the_panel_marks_a_landing_turning_by_another_angle_than_90(self):
+        from stairdesigner.taskpanel import StairDesignerTaskPanel
+
+        stair = self._turning_stair({}, {}, {})
+        landing = get_flights(stair)[1]
+        landing.FlightType = "Straight landing"
+        panel = StairDesignerTaskPanel(stair)
+
+        def marked():
+            root = panel.flight_editors[1]["item"]
+            rows = [root.child(row) for row in range(root.childCount())]
+            return [row.text(0) for row in rows if row.toolTip(0)]
+
+        def choose(name, value):
+            panel._select_data(panel.flight_editors[1][name], value)
+
+        try:
+            panel.auto_update.setChecked(True)
+            self.assertEqual(marked(), [])
+            panel.flight_editors[1]["angle"].setValue(60.0)
+            # Gone straight over, the landing does not turn.
+            self.assertEqual(marked(), [])
+            for name, value in (("entry_direction", "From left"), ("exit_direction", "To left")):
+                with self.subTest(name=name):
+                    choose(name, value)
+                    self.assertEqual(marked(), ["\u26a0 Angle"])
+                    self.assertIn("90 degrees", panel.flight_editors[1]["angle"].toolTip())
+                    panel.flight_editors[1]["angle"].setValue(90.0)
+                    self.assertEqual(marked(), [])
+                    self.assertEqual(panel.flight_editors[1]["angle"].toolTip(), "")
+                    panel.flight_editors[1]["angle"].setValue(60.0)
+                    self.assertEqual(marked(), ["\u26a0 Angle"])
+                    choose(name, "Straight")
+                    self.assertEqual(marked(), [])
+            # A corner's landing takes the shape of the corner.
+            choose("flight_type", "Straight")
+            choose("turn_type", "Landing")
+            self.assertEqual(landing.Angle.Value, 60.0)
+            self.assertEqual(marked(), [])
+        finally:
+            panel.reject()
+
+    @unittest.skipUnless(FreeCAD.GuiUp, "Requires the GUI")
+    def test_the_panel_says_how_a_first_landing_gets_its_90_degrees(self):
+        from stairdesigner.taskpanel import StairDesignerTaskPanel
+
+        stair = self._turning_stair({}, {}, {})
+        landing = get_flights(stair)[1]
+        landing.FlightType = "Straight landing"
+        landing.Angle = 60.0
+        landing.ExitDirection = "To left"
+        panel = StairDesignerTaskPanel(stair)
+        try:
+            panel.auto_update.setChecked(True)
+            panel._remove_flight_at(0)
+            self.assertEqual(get_flights(stair)[0], landing)
+            record = panel.flight_editors[0]
+            self.assertNotIn("angle_item", record)
+            self.assertEqual(record["exit_direction_item"].text(0), "\u26a0 Exit direction")
+            self.assertIn("this one again", record["exit_direction"].toolTip())
+            # What the tooltip says is so.
+            for flight_type in ("Straight", "Straight landing"):
+                panel._select_data(panel.flight_editors[0]["flight_type"], flight_type)
+            self.assertEqual(landing.Angle.Value, 90.0)
+            panel._select_data(panel.flight_editors[0]["exit_direction"], "To left")
+            self.assertEqual(landing.ExitDirection, "To left")
+            record = panel.flight_editors[0]
+            self.assertEqual(record["exit_direction_item"].text(0), "Exit direction")
+            self.assertEqual(record["exit_direction"].toolTip(), "")
+        finally:
+            panel.reject()
+
     def test_boards_almost_in_line_end_at_the_nosing_they_share(self):
         from stairdesigner.object_stringers import _planar_stringer_runs
 

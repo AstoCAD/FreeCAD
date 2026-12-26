@@ -528,6 +528,7 @@ class StairDesignerTaskPanel(
         self._update_type_visibility()
         if "stairs" in self.sections:
             self._refresh_diagnostics()
+            self._refresh_landing_hints()
 
     def _update_type_visibility(self):
         if hasattr(self, "walking_line_offset"):

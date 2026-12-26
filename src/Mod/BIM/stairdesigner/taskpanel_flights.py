@@ -10,6 +10,7 @@ from PySide import QtCore, QtGui
 from .object_factory import resize_flights
 from .object_utils import (
     StairInputs,
+    _is_landing_flight,
     get_flights,
     linked_circular_radii,
     linked_flight_side_lengths_for_difference,
@@ -330,6 +331,10 @@ class FlightPanelMixin:
                 child = QtGui.QTreeWidgetItem(root)
                 child.setText(0, label)
                 self.flight_tree.setItemWidget(child, 1, editor)
+                if editor is record["angle"]:
+                    record["angle_item"] = child
+                if editor is record.get("exit_direction"):
+                    record["exit_direction_item"] = child
                 if editor is record.get("turn_type"):
                     turn_type_item = child
                 if editor is record.get("exit_width"):
@@ -411,7 +416,53 @@ class FlightPanelMixin:
                 editor = record.get(key)
                 if editor:
                     editor.valueChanged.connect(self._apply)
+        self._refresh_landing_hints()
         self.flight_tabs.refresh(fixed_groups=1)
+
+    def _refresh_landing_hints(self):
+        """Mark the angle of the landings that the flights entering or
+        leaving them sideways do not fit."""
+
+        hint = translate(
+            "BIM",
+            "This landing only fits at 90 degrees: at another angle, the flight at its "
+            "side partly overlaps it and leaves a gap beside it",
+        )
+        first_hint = translate(
+            "BIM",
+            "The angle of the first flight is not shown: choose another type for it, then "
+            "this one again, to set it to 90 degrees",
+        )
+        for record in self.flight_editors:
+            if "angle_item" in record:
+                item, editor = record["angle_item"], record["angle"]
+                label, tip = translate("BIM", "Angle"), hint
+            elif "exit_direction_item" in record:
+                item, editor = record["exit_direction_item"], record["exit_direction"]
+                label, tip = translate("BIM", "Exit direction"), f"{hint}. {first_hint}"
+            else:
+                continue
+            askew = self._landing_turns_askew(record["flight"])
+            item.setText(0, "\u26a0 " + label if askew else label)
+            font = item.font(0)
+            font.setBold(askew)
+            item.setFont(0, font)
+            item.setData(0, QtCore.Qt.ForegroundRole, QtGui.QColor("#b71c1c") if askew else None)
+            # The editor covers the second column.
+            item.setToolTip(0, tip if askew else "")
+            editor.setToolTip(tip if askew else "")
+
+    def _landing_turns_askew(self, flight):
+        """Return whether a flight before or after the straight landing
+        ``flight`` meets its side at another angle than 90 degrees."""
+
+        if not _is_landing_flight(flight) or str(flight.FlightType).startswith("Circular"):
+            return False
+        flights = get_flights(self.stair)
+        turned = (flight != flights[0] and str(flight.EntryDirection) != "Straight") or (
+            flight != flights[-1] and str(flight.ExitDirection) != "Straight"
+        )
+        return turned and abs(abs(_value(flight.Angle)) - 90.0) > 1e-3
 
     def _flight_length_changed(self, record, side):
         if self._loading:
