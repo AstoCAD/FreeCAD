@@ -69,7 +69,8 @@ def setupPipeline(doc, analysis, results_name, result_data):
 
     # create a results pipeline (dependent on user settings)
     pipeline_name = "Pipeline_" + results_name
-    pipelines = analysis.getObjectsOfType("Fem::FemPostPipeline")
+    # an opened frd file has no analysis, its results get a pipeline of their own
+    pipelines = analysis.getObjectsOfType("Fem::FemPostPipeline") if analysis else []
     fem_prefs = FreeCAD.ParamGet("User parameter:BaseApp/Preferences/Mod/Fem/General")
     keep_results_on_rerun = fem_prefs.GetBool("KeepResultsOnReRun", False)
 
@@ -122,7 +123,6 @@ def importFrd(filename, analysis=None, result_name_prefix="", result_analysis_ty
         doc = FreeCAD.ActiveDocument
 
     m = read_frd_result(filename)
-    result_mesh_object = None
     res_obj = None
 
     if len(m["Nodes"]) > 0:
@@ -296,8 +296,7 @@ def importFrd(filename, analysis=None, result_name_prefix="", result_analysis_ty
                 results_name = f"{result_name_prefix}_Results"
             else:
                 results_name = "Results"
-            res_obj = ObjectsFem.makeResultMechanical(doc, results_name)
-            res_obj.Mesh = result_mesh_object
+            res_obj = make_result_mesh(results_name)
             setupPipeline(doc, analysis, results_name, [res_obj])
             # TODO, node numbers in result obj could be set
             if analysis:

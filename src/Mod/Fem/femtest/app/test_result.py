@@ -278,6 +278,35 @@ class TestResult(unittest.TestCase):
         self.assertEqual(len(frames), 2, f"unexpected frames: {frames}")
 
     # ********************************************************************************************
+    def test_frd_import_without_analysis(self):
+        # a frd file that is opened or imported directly has no analysis
+        from feminout import importCcxFrdResults
+
+        frd_file = join(testtools.get_fem_test_home_dir(), "calculix", "box_static.frd")
+        importCcxFrdResults.insert(frd_file, self.document.Name)
+        types = [obj.TypeId for obj in self.document.Objects]
+        self.assertEqual(types.count("Fem::FemResultObjectPython"), 1)
+        if "BUILD_FEM_VTK" in FreeCAD.__cmake__:
+            self.assertEqual(types.count("Fem::FemPostPipeline"), 1)
+
+    # ********************************************************************************************
+    def test_frd_import_mesh_without_results(self):
+        # the result object made for a file without results had no mesh
+        from feminout import importCcxFrdResults
+
+        frd_file = join(testtools.get_fem_test_home_dir(), "calculix", "box_static.frd")
+        with open(frd_file) as f:
+            lines = f.read().splitlines()
+        first_step = next(i for i, ln in enumerate(lines) if ln[4:10] == "1PSTEP")
+        test_frd = join(testtools.get_fem_test_tmp_dir("result_frd_mesh"), "box_mesh.frd")
+        with open(test_frd, "w") as f:
+            f.write("\n".join(lines[:first_step] + lines[-1:]) + "\n")
+
+        res = importCcxFrdResults.importFrd(test_frd)
+        self.assertIsNotNone(res.Mesh)
+        self.assertGreater(res.Mesh.FemMesh.NodeCount, 0)
+
+    # ********************************************************************************************
     def test_frd_import_small_time_increments(self):
         # https://github.com/FreeCAD/FreeCAD/issues/13887
         # the result object names were made from the increment time rounded to two decimals,
