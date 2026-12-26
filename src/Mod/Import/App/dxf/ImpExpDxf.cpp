@@ -635,8 +635,10 @@ void ImpExpDxfRead::ComposeFlattenedBlock(const std::string& blockName, std::set
                         nestedInsert.Point,
                         Base::Rotation(Base::Vector3d(0, 0, 1), nestedInsert.Rotation)
                     );
-                    Base::Matrix4D transform = pl.toMatrix();
+                    // Matrix4D::scale() applies the scale last, but it must come first
+                    Base::Matrix4D transform;
                     transform.scale(nestedInsert.Scale);
+                    transform = pl.toMatrix() * transform;
                     nestedShape.transformShape(transform, true, true);  // Use copy=true
                     shapeCollection.push_back(nestedShape.getShape());
                 }

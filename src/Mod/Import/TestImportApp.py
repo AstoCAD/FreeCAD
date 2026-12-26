@@ -232,6 +232,25 @@ class DxfImportOcsTest(unittest.TestCase):
         self.assertAlmostEqual(box.YMin, 0.0, places=6)
         self.assertAlmostEqual(box.YMax, 1.0, places=6)
 
+    def testNestedBlockScaleInFusedMode(self):
+        """The scale of a nested INSERT must not move its insertion point"""
+        App.ParamGet(self.paramPath).SetInt("DxfImportMode", 3)
+        records = ["0", "SECTION", "2", "BLOCKS",
+                   "0", "BLOCK", "8", "0", "2", "INNER", "70", "0", "10", "0", "20", "0",
+                   "0", "LINE", "8", "0", "10", "0", "20", "0", "11", "1", "21", "0", "0", "ENDBLK",
+                   "0", "BLOCK", "8", "0", "2", "OUTER", "70", "0", "10", "0", "20", "0",
+                   "0", "INSERT", "8", "0", "2", "INNER", "10", "10", "20", "0",
+                   "41", "2", "42", "2", "43", "2", "0", "ENDBLK", "0", "ENDSEC",
+                   "0", "SECTION", "2", "ENTITIES",
+                   "0", "INSERT", "8", "0", "2", "OUTER", "10", "0", "20", "0",
+                   "0", "ENDSEC", "0", "EOF"]  # fmt: skip
+        with open(self.fileName, "w", encoding="utf-8") as f:
+            f.write("\n".join(records) + "\n")
+        Import.readDXF(self.fileName, self.doc.Name, True, self.paramPath)
+        block = next(o for o in self.doc.Objects if o.Name.startswith("BLOCK_OUTER"))
+        self.assertAlmostEqual(block.Shape.BoundBox.XMin, 10.0, places=6)
+        self.assertAlmostEqual(block.Shape.BoundBox.XMax, 12.0, places=6)
+
     def testLwPolylineWithNegativeXNormal(self):
         box = self._import(self._lwpolyline((-1.0, 0.0, 0.0)))
         # arbitrary axis algorithm: OCS X = WCS Z x N = -Y, OCS Y = N x OCS X = +Z
