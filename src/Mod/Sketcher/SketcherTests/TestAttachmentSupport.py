@@ -105,6 +105,35 @@ class TestSketchAttachmentSupport(unittest.TestCase):
         self.assertEqual(self.sketchSupport[0][1][0], "BoxInPart.Face6")  # compare support face
 
     @unittest.skipIf(not GUI_AVAILABLE, "GUI not available")
+    def test_edit_with_external_geometry_of_other_objects(self):
+        """Editing checks the external geometry, which can belong to links, parts or axes"""
+        body = self.doc.addObject("PartDesign::Body", "Body")
+        system = self.doc.addObject("Part::LocalCoordinateSystem", "System")
+        self.doc.recompute()
+        plane = next(obj for obj in body.Origin.OriginFeatures if obj.Role == "XY_Plane")
+        cases = {
+            "link": ((self.linkToBox, "Face6"), [(self.linkToBox, "Edge1")]),
+            "part": ((self.linkToBox, "Face6"), [(self.originalPart, "BoxInPart.Edge1")]),
+            "plane": ((plane, ""), [(self.linkToBox, "Edge1")]),
+            "axes": ((plane, ""), [(system, "X_Axis"), (system, "Y_Axis")]),
+        }
+        for name, (support, external) in cases.items():
+            with self.subTest(case=name):
+                sketch = self.doc.addObject("Sketcher::SketchObject", "Sketch_" + name)
+                sketch.AttachmentSupport = [support]
+                sketch.MapMode = "FlatFace"
+                self.doc.recompute()
+                for obj, sub in external:
+                    sketch.addExternal(obj.Name, sub)
+                self.doc.recompute()
+                before = [(obj.Name, subs) for obj, subs in sketch.ExternalGeometry]
+                self.assertTrue(before)
+                Gui.ActiveDocument.setEdit(sketch.Name)
+                Gui.ActiveDocument.resetEdit()
+                after = [(obj.Name, subs) for obj, subs in sketch.ExternalGeometry]
+                self.assertEqual(after, before)
+
+    @unittest.skipIf(not GUI_AVAILABLE, "GUI not available")
     def test_attachment_original_part(self):
         Gui.Selection.addSelection(
             self.doc.Name, self.originalPart.Name, f"{self.boxInPart.Name}.Face6"

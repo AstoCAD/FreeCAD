@@ -1597,8 +1597,13 @@ void SketchObject::validateExternalLinks()
                 const auto* datum = static_cast<const Part::Datum*>(Obj);
                 refSubShape = datum->getShape();
             }
-            else if (Obj->isDerivedFrom<App::DatumElement>()) {
+            else if (Obj->isDerivedFrom<App::DatumElement>()
+                     || Obj->isDerivedFrom<App::LocalCoordinateSystem>()) {
                 // do nothing - shape will be calculated later during rebuild
+            }
+            else if (!Obj->isDerivedFrom<Part::Feature>()) {
+                // e.g. an App::Link or App::Part. Its shape can be missing only for now, when the
+                // file of the linked object is not loaded: rebuildExternalGeometry() decides.
             }
             else {
                 const auto* refObj = static_cast<const Part::Feature*>(Obj);
