@@ -323,6 +323,12 @@ void arcPoints::project(const DrawViewPart* dvp)
     arcEnds.first(projectToView(dvp, arcEnds.first()));
     arcEnds.second(projectToView(dvp, arcEnds.second()));
     midArc = projectToView(dvp, midArc);
+    if (isArc) {
+        // the direction depends on the side the arc is seen from: the rule of TechDraw::AOC
+        const Base::Vector3d toStart = arcEnds.first() - midArc;
+        const Base::Vector3d toEnd = arcEnds.second() - midArc;
+        arcCW = toStart.x * toEnd.y - toStart.y * toEnd.x < 0.0;
+    }
 }
 
 // obsolete. see above

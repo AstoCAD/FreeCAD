@@ -296,6 +296,7 @@ SET(TDTest_SRCS
     TDTest/TemplateFolderLayoutTest.py
     TDTest/DrawViewScaleTypeTest.py
     TDTest/DrawViewRemovalTest.py
+    TDTest/DrawRadiusLeaderSideGuiTest.py
     TDTest/DrawViewBreakMarksGuiTest.py
     TDTest/DrawViewBreakRemovalTest.py
     TDTest/DrawViewDimensionSavedGeometryTest.py
