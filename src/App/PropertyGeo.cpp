@@ -361,7 +361,11 @@ PyObject* PropertyVectorList::getPyObject()
 Base::Vector3d PropertyVectorList::getPyValue(PyObject* item) const
 {
     Base::Vector3d vec = PropertyVector::vectorFromPy(item);
-    checkNotNaN(vec);
+    // A list declared as read-only holds results that a program writes, not input of the model:
+    // a failed FEM analysis gives NaN displacements, and the other results must still load.
+    if (!(getType() & Prop_ReadOnly)) {
+        checkNotNaN(vec);
+    }
     return vec;
 }
 

@@ -312,6 +312,30 @@ class TestResult(unittest.TestCase):
         self.assertEqual(labels, ["CCX_Time_0_0001_Results", "CCX_Time_0_00025_Results"])
 
     # ********************************************************************************************
+    def test_frd_import_nan_displacement(self):
+        # CalculiX writes NaN when a solution failed, the other results must still be loaded
+        import ObjectsFem
+        from feminout import importCcxFrdResults
+
+        frd_file = join(testtools.get_fem_test_home_dir(), "calculix", "box_static.frd")
+        with open(frd_file) as f:
+            lines = f.read().splitlines()
+        node_line = next(i for i, ln in enumerate(lines) if "DISP" in ln) + 20
+        self.assertTrue(lines[node_line].startswith(" -1"))
+        lines[node_line] = lines[node_line][:13] + "         NAN" * 3
+        test_frd = join(testtools.get_fem_test_tmp_dir("result_frd_nan"), "box_nan.frd")
+        with open(test_frd, "w") as f:
+            f.write("\n".join(lines) + "\n")
+
+        analysis = ObjectsFem.makeAnalysis(self.document, "Analysis")
+        importCcxFrdResults.importFrd(test_frd, analysis)
+
+        result = analysis.getObjectsOfType("Fem::FemResultObjectPython")[0]
+        vectors = result.DisplacementVectors
+        self.assertEqual(len(vectors), len(result.NodeNumbers))
+        self.assertEqual(sum(1 for v in vectors if v.x != v.x), 1)
+
+    # ********************************************************************************************
     def test_fill_result_keeps_exact_time(self):
         # https://github.com/FreeCAD/FreeCAD/issues/13887
         # the Time property of a result object was rounded to two decimals

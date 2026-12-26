@@ -253,6 +253,13 @@ class TestPropertyVectorNaN(unittest.TestCase):
         ):
             self.assertRaisesAndUnchanged("Points", value)
 
+    def testNaNInAListOfResultsIsKept(self):
+        # e.g. DisplacementVectors of a FEM result
+        self.obj.addProperty("App::PropertyVectorList", "Results", "Values", "", True)
+        self.obj.Results = [App.Vector(1, 2, 3), App.Vector(float("nan"), 0, 0)]
+        self.assertEqual(len(self.obj.Results), 2)
+        self.assertTrue(math.isnan(self.obj.Results[1].x))
+
     def testAssigningNaNPlacementRaisesAndKeepsTheValue(self):
         nan = float("nan")
         values = (
