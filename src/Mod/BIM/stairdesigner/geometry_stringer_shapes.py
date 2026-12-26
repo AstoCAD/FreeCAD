@@ -871,7 +871,9 @@ def _corner_levels(shapes, corner, halfway=False):
     level = (top_a + top_b) / 2.0 if halfway else max(top_a, top_b)
     level_underside = min(bottom_a, bottom_b) > 1.0
     if not level_underside:
-        return level, level - CORNER_BLOCK_DEPTH, False
+        floor, lower_top = level - CORNER_BLOCK_DEPTH, min(top_a, top_b)
+        # All of it over the lower board, the block would hang in the air.
+        return level, floor if floor < lower_top else lower_top - CORNER_BLOCK_DEPTH, False
     return level, (bottom_a + bottom_b) / 2.0 if halfway else min(bottom_a, bottom_b), True
 
 

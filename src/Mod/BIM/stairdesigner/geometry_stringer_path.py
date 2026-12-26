@@ -254,6 +254,16 @@ def _sprung_pins(points, low, high, guides=()):
     )
 
 
+def _leaps(edge, low, high, cleared):
+    """Tell whether an ``edge`` held level at a block is thrown up behind it:
+    steeper than any board climbs, to above all the heights ``cleared``."""
+
+    stations = [low + (high - low) * index / 64.0 for index in range(65)]
+    return max(edge.value(u) for u in stations) > max(cleared) + PROFILE_FIT_TOLERANCE and (
+        max(abs(edge.slope(u)) for u in stations) > 2.0 * PROFILE_MAXIMUM_PITCH
+    )
+
+
 def _upper_edge(points, u_start, u_end, single=False, start_block=None, end_block=None):
     """Return a board's upper edge over the ``points`` it has to clear.
 
@@ -284,17 +294,36 @@ def _upper_edge(points, u_start, u_end, single=False, start_block=None, end_bloc
         else level
         for block, level in zip((start_block, end_block), bearing)
     ]
-    try:
+    stiffness = PROFILE_FAIRING_LENGTH * (4.0 if single else 1.0)
+
+    def sprung(start_held, end_held):
         return fair_curve(
             pins,
-            PROFILE_FAIRING_LENGTH * (4.0 if single else 1.0),
-            start_slope=None if start_block is None else 0.0,
-            end_slope=None if end_block is None else 0.0,
-            start_value=levels[0],
-            end_value=levels[1],
+            stiffness,
+            start_slope=0.0 if start_held else None,
+            end_slope=0.0 if end_held else None,
+            start_value=levels[0] if start_held else None,
+            end_value=levels[1] if end_held else None,
         )
+
+    cleared = [pin.value for pin in pins if pin.hard]
+    cleared += [level for level in levels if level is not None]
+    start_held, end_held = start_block is not None, end_block is not None
+    try:
+        edge = sprung(start_held, end_held)
     except ValueError:
         return straight
+    if blocked and _leaps(edge, low, high, cleared):
+        # Winders are bunched right behind a block: the edge leaves it at a
+        # pitch instead, and keeps to the other block if it can.
+        for held in ((False, end_held), (start_held, False), (False, False)):
+            try:
+                freed = sprung(*held)
+            except ValueError:
+                continue
+            if not _leaps(freed, low, high, cleared):
+                return freed
+    return edge
 
 
 def _square_below(top, u, width):

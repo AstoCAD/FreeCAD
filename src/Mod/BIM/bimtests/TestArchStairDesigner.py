@@ -6005,6 +6005,91 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
                 paths._lower_edge_under_supports(top, steps, 0.0, length, 250.0)
             self.assertAlmostEqual(pins.pop(), length / spacing, delta=3)
 
+    def test_a_board_does_not_leap_over_winders_bunched_behind_its_block(self):
+        paths = import_module("stairdesigner.geometry_stringer_path")
+        block = paths.EdgeBlock(0.0)
+
+        def sprung(points, end):
+            edge = paths._upper_edge(points, 0.0, end, start_block=block)
+            for u, z in points:
+                self.assertGreater(edge.value(u), z - 1e-6)
+            return edge, max(edge.value(end * index / 64.0) for index in range(65))
+
+        # Held level at the block, the edge would rise to 5440.
+        bunched = [(0, 1641), (12, 1908), (66, 2000), (327, 2160), (587, 2326), (1387, 2325)]
+        self.assertLess(sprung(bunched, 1387.0)[1], 2326.0 + 100.0)
+        # Another ends as high above its nosings only because it runs on past
+        # the last one: that one stays level at its block.
+        spread = [(0, 568), (173, 626), (587, 818), (905, 1011), (1181, 1195), (1560, 1384)]
+        spread += [(1789, 1582), (2018, 1795), (2096, 1993), (2289, 2152)]
+        edge, highest = sprung(spread, 2565.0)
+        self.assertGreater(highest, 2152.0 + 300.0)
+        self.assertAlmostEqual(edge.slope(0.0), 0.0, places=6)
+
+    def test_a_board_let_go_at_one_block_keeps_to_the_other(self):
+        paths = import_module("stairdesigner.geometry_stringer_path")
+        # Winders behind the corner, and the floor at the end instead of a riser.
+        points = [(0, 1527), (78, 2438), (263, 2608), (447, 2778), (700, 2778)]
+        for turned in (False, True):
+            with self.subTest(turned=turned):
+                ends = [paths.EdgeBlock(40.0), paths.EdgeBlock(447.0)]
+                nosings = points
+                if turned:
+                    nosings = [(700 - u, z) for u, z in reversed(points)]
+                    ends = [block._replace(at=700.0 - block.at) for block in reversed(ends)]
+                edge = paths._upper_edge(
+                    nosings, 0.0, 700.0, start_block=ends[0], end_block=ends[1]
+                )
+                level_end = 0.0 if turned else 700.0
+                self.assertAlmostEqual(edge.value(level_end), 2778.0, places=3)
+                self.assertAlmostEqual(edge.slope(level_end), 0.0, places=6)
+                highest = max(edge.value(700.0 * index / 64.0) for index in range(65))
+                self.assertLess(highest, 2778.0 + 100.0)
+
+    def test_a_corner_block_holds_to_the_lower_board_however_far_below_it_ends(self):
+        shapes = import_module("stairdesigner.geometry_stringer_shapes")
+        square = [
+            FreeCAD.Vector(x, y, 0.0)
+            for x, y in ((960.0, 0.0), (1000.0, 0.0), (1000.0, 40.0), (960.0, 40.0))
+        ]
+        corner = {"frames": (None, None), "square": square, "enter": 960.0, "leave": 40.0}
+        # The upper board stands on the floor, and gives the block no underside.
+        for top, floor in ((1350.0, 1290.0), (2100.0, 1270.0)):
+            boards = [
+                Part.makeBox(960.0, 40.0, 380.0, FreeCAD.Vector(0.0, 0.0, 950.0)),
+                Part.makeBox(40.0, 1000.0, top, FreeCAD.Vector(960.0, 40.0, 0.0)),
+            ]
+
+            def edge(board, _frame, _u, lower=False):
+                return board.BoundBox.ZMin if lower else board.BoundBox.ZMax
+
+            with self.subTest(top=top), patch.object(shapes, "_board_edge", edge):
+                levels = shapes._corner_levels(boards, corner)
+                self.assertEqual(levels, (top, floor, False))
+                for upper_owns in (False, True):
+                    for joined in shapes._join_corner(boards, corner, *levels, upper_owns):
+                        self.assertEqual(len(joined.Solids), 1, f"upper board owns: {upper_owns}")
+
+    def test_a_board_the_kernel_leaves_uncut_is_cut_one_step_at_a_time(self):
+        joinery = import_module("stairdesigner.geometry_joinery")
+        board = Part.makeBox(1000.0, 40.0, 300.0)
+        steps = [
+            Part.makeBox(20.0, 15.0, 100.0, FreeCAD.Vector(x, 0.0, 100.0)) for x in (200.0, 600.0)
+        ]
+        sound_cut = joinery._sound_cut
+
+        def failing(shape, tools):
+            return shape if len(tools) > 1 else sound_cut(shape, tools)
+
+        with patch.object(joinery, "_sound_cut", failing):
+            cut = joinery._cut(board, steps)
+            self.assertAlmostEqual(cut.Volume, board.Volume - 2.0 * steps[0].Volume, places=3)
+            # Steps only beside it take nothing from it.
+            beside = [step.translated(FreeCAD.Vector(0.0, 40.0, 0.0)) for step in steps]
+            with patch.object(joinery, "_sound_cut", side_effect=failing) as cuts:
+                self.assertAlmostEqual(joinery._cut(board, beside).Volume, board.Volume, places=3)
+            cuts.assert_called_once()
+
     def test_side_entry_save_restore_preserves_stringer_overrides(self):
         stair = make_stair()
         flight = get_flights(stair)[0]

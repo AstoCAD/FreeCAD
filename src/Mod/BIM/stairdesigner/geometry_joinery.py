@@ -36,6 +36,8 @@ MORTISE_WALL = 5.0
 # shoulder above and below it.
 RAIL_SHOULDER_RATIO = 0.25
 _TOLERANCE = 1e-4
+# A cut removing no more than this share of a member may have failed.
+_MISSED_CUT_RATIO = 1e-4
 # Pieces smaller than both limits are offcuts, not parts of a member.
 DEBRIS_VOLUME = 50000.0
 DEBRIS_RATIO = 0.01
@@ -321,6 +323,16 @@ def _sound_cut(shape, tools):
     return result
 
 
+def _cuts_nothing(shape, result, tools):
+    """Tell whether ``result``, ``shape`` less ``tools``, still has all of
+    its material though a tool runs into it: some boards the kernel returns
+    whole and sound when it is given many tools at once."""
+
+    return abs(shape.Volume - result.Volume) <= _MISSED_CUT_RATIO * shape.Volume and any(
+        _overlaps(result, tool) for tool in tools
+    )
+
+
 def _cut(shape, tools, keep_pieces=True):
     """Cut ``tools`` from ``shape``.
 
@@ -334,7 +346,7 @@ def _cut(shape, tools, keep_pieces=True):
     if not tools:
         return shape
     result = _sound_cut(shape, tools)
-    if result is None and len(tools) > 1:
+    if len(tools) > 1 and (result is None or _cuts_nothing(shape, result, tools)):
         # Many tools at once may defeat the kernel where each alone does
         # not: a board would lose all its housings to one of them.
         result = shape
