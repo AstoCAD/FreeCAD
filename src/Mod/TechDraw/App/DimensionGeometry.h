@@ -74,7 +74,8 @@ public:
     void setExtensionLine(const pointPair& pp);
 
     void move(const Base::Vector3d& offset);
-    void project(const DrawViewPart* dvp);
+    //! with atDrawnPlace the points follow the pieces that the breaks of the view have moved
+    void project(const DrawViewPart* dvp, bool atDrawnPlace = true);
     void mapToPage(const DrawViewPart* dvp);
     void invertY();
     void scale(double factor);

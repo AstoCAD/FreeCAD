@@ -13,6 +13,7 @@ import time
 import unittest
 
 import FreeCAD as App
+import Part
 from PySide import QtCore
 
 from .TechDrawTestUtilities import createPageWithSVGTemplate
@@ -86,6 +87,57 @@ class DrawDimensionViewBreakTest(unittest.TestCase):
         vertices = self.farthestVertices(view)
         self.assertAlmostEqual(self.dimension(view, "DistanceX", vertices), 100, places=6)
         self.assertAlmostEqual(self.dimension(view, "DistanceY", vertices), 20, places=6)
+
+    def test3dReferenceAcrossBreak(self):
+        """A dimension of a model edge across the break gives the length of the edge.
+
+        It gave 130, and its ends were drawn where the edge is without the break.
+        """
+        edge = next(
+            index
+            for index, candidate in enumerate(self.box.Shape.Edges, 1)
+            if candidate.BoundBox.XLength > 99 and candidate.BoundBox.ZMin > 9
+        )
+        for rotation in (0, 30):
+            with self.subTest(rotation=rotation):
+                view = self.brokenView(rotation)
+                dim = self.doc.addObject("TechDraw::DrawViewDimension", "Dimension")
+                self.page.addView(dim)
+                dim.Type = "Distance"
+                dim.MeasureType = "Projected"
+                dim.References2D = [(view, "")]
+                dim.References3D = [(self.box, "Edge%d" % edge)]
+                self.doc.recompute()
+                self.assertAlmostEqual(dim.getRawValue(), 100, places=6)
+                # 100 long, 40 removed, a gap of 10, scale 2
+                first, second = dim.getLinearPoints()
+                self.assertAlmostEqual((first - second).Length, 140, places=6)
+
+    def test3dAngleAcrossBreak(self):
+        """The angle of a sloped model edge across the break is the one of the model."""
+        points = [App.Vector(*p) for p in ((0, 0, 0), (100, 0, 0), (0, 50, 0), (0, 0, 0))]
+        wedge = self.doc.addObject("Part::Feature", "Wedge")
+        wedge.Shape = Part.Face(Part.makePolygon(points)).extrude(App.Vector(0, 0, 10))
+        edges = []
+        for length in (100, math.hypot(100, 50)):
+            edges.append(
+                next(
+                    index
+                    for index, edge in enumerate(wedge.Shape.Edges, 1)
+                    if abs(edge.Length - length) < 1e-6 and edge.BoundBox.ZMin > 9
+                )
+            )
+        view = self.brokenView(0)
+        view.Source = [wedge]
+        self.recomputeView(view, 7)
+        dim = self.doc.addObject("TechDraw::DrawViewDimension", "Dimension")
+        self.page.addView(dim)
+        dim.Type = "Angle"
+        dim.MeasureType = "Projected"
+        dim.References2D = [(view, "")]
+        dim.References3D = [(wedge, "Edge%d" % index) for index in edges]
+        self.doc.recompute()
+        self.assertAlmostEqual(dim.getRawValue(), math.degrees(math.atan2(50, 100)), places=6)
 
     def testDistanceToBreakEdge(self):
         """A vertex at the cut edge of the moved piece maps back to the end of the break.

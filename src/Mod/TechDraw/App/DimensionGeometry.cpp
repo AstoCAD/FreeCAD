@@ -90,8 +90,17 @@ void pointPair::scale(double factor)
 }
 
 // project the points onto the dvp's paper plane.
-void pointPair::project(const DrawViewPart* dvp)
+void pointPair::project(const DrawViewPart* dvp, bool atDrawnPlace)
 {
+    if (atDrawnPlace && dvp->hasAppliedViewBreaks()) {
+        // the drawn pieces were moved, and the view is centred on the result. The points are
+        // relative to the centroid of the unbroken shape.
+        const Base::Vector3d centroid = dvp->getCurrentCentroid();
+        for (auto* point : {&m_first, &m_second, &m_overrideFirst, &m_overrideSecond}) {
+            *point = DU::invertY(dvp->mapPointToBrokenView(*point + centroid));
+        }
+        return;
+    }
     m_first = projectToView(dvp, m_first);
     m_second = projectToView(dvp, m_second);
     m_overrideFirst = projectToView(dvp, m_overrideFirst);
@@ -191,7 +200,8 @@ void anglePoints::move(const Base::Vector3d& offset)
 // project the points onto the dvp's paper plane.
 void anglePoints::project(const DrawViewPart* dvp)
 {
-    m_ends.project(dvp);
+    // the ends of an edge across a break are moved apart, which would change the angle
+    m_ends.project(dvp, false);
     m_vertex = projectToView(dvp, m_vertex);
 }
 
