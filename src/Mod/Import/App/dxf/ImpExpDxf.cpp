@@ -892,7 +892,7 @@ void ImpExpDxfRead::FinishImport()
     CDxfRead::FinishImport();
 }
 
-bool ImpExpDxfRead::OnReadBlock(const std::string& name, int flags)
+bool ImpExpDxfRead::OnReadBlock(const std::string& name, int flags, const Base::Vector3d& basePoint)
 {
     // Step 1: Check for external references first. This is a critical check.
     if ((flags & 0x04) != 0) {  // Block is an Xref
@@ -944,6 +944,36 @@ bool ImpExpDxfRead::OnReadBlock(const std::string& name, int flags)
     );
     if (!ReadBlockContents()) {
         return false;  // Abort on parsing error
+    }
+
+    // Step 5: An INSERT places the base point of the block at its insertion point. Move the
+    // contents so that the base point is the origin of the block.
+    if (!basePoint.IsNull()) {
+        gp_Trsf toOrigin;
+        toOrigin.SetTranslation(gp_Vec(-basePoint.x, -basePoint.y, -basePoint.z));
+        for (auto& [attributes, builders] : temporaryBlock.GeometryBuilders) {
+            for (auto& builder : builders) {
+                if (!builder.shape.IsNull()) {
+                    builder.shape = BRepBuilderAPI_Transform(builder.shape, toOrigin, true).Shape();
+                }
+            }
+        }
+        for (auto& [attributes, inserts] : temporaryBlock.Inserts) {
+            for (auto& insert : inserts) {
+                Base::Matrix4D worldToOcs = insert.Ocs;
+                worldToOcs.inverseOrthogonal();
+                insert.Point -= worldToOcs * basePoint;
+            }
+        }
+        Base::Matrix4D toOriginMatrix;
+        toOriginMatrix.move(-basePoint);
+        for (auto& [attributes, builders] : temporaryBlock.FeaturePythonBuilders) {
+            for (auto& builder : builders) {
+                builder = [builder, toOriginMatrix](const Base::Matrix4D& transform) {
+                    return builder(transform * toOriginMatrix);
+                };
+            }
+        }
     }
 
     // That's it. The block is now parsed into this->Blocks.

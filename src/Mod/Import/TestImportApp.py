@@ -307,8 +307,9 @@ class DxfImportOcsTest(unittest.TestCase):
     def _blocks(self, mode, entities, *blocks):
         App.ParamGet(self.paramPath).SetInt("DxfImportMode", mode)
         records = ["0", "SECTION", "2", "BLOCKS"]
-        for name, content in blocks:
-            records += ["0", "BLOCK", "8", "0", "2", name, "70", "0", "10", "0", "20", "0"]
+        for name, content, *base in blocks:
+            x, y = base or (0, 0)
+            records += ["0", "BLOCK", "8", "0", "2", name, "70", "0", "10", str(x), "20", str(y)]
             records += content + ["0", "ENDBLK"]
         records += ["0", "ENDSEC", "0", "SECTION", "2", "ENTITIES"] + entities
         records += ["0", "ENDSEC", "0", "EOF"]
@@ -344,6 +345,51 @@ class DxfImportOcsTest(unittest.TestCase):
             for o in self.doc.findObjects():
                 if self.doc.getObject(o.Name):
                     self.doc.removeObject(o.Name)
+
+    def testBlockBasePoint(self):
+        """The base point of a block lies at the insertion point"""
+        App.ParamGet(self.paramPath).SetBool("dxftext", True)
+        line = ["0", "LINE", "8", "0", "10", "100", "20", "50", "11", "101", "21", "50"]
+        circle = ["0", "CIRCLE", "8", "0", "10", "100.5", "20", "50", "40", "0.5"]
+        text = ["0", "TEXT", "8", "0", "10", "100", "20", "50", "40", "1", "1", "Text"]
+        inner = ("INNER", line + circle + text, 100, 50)
+
+        def insert(name, x, y, *more):
+            return ["0", "INSERT", "8", "0", "2", name, "10", str(x), "20", str(y), *more]
+
+        turned = ["41", "2", "42", "2", "43", "2", "50", "90"]
+        reversed_ = ["210", "0", "220", "0", "230", "-1"]
+        nested = ("OUTER", insert("INNER", 10, 5, *turned), 5, 5)
+        mirrored = ("OUTER", insert("INNER", 10, 5, *turned, *reversed_), 5, 5)
+        # The line of INNER is one unit long and starts at the base point
+        cases = (
+            ("plain", insert("INNER", 100, 50), (inner,), (100, 50), (101, 50)),
+            ("turned", insert("INNER", 10, 20, *turned), (inner,), (10, 20), (10, 22)),
+            ("nested", insert("OUTER", 100, 0), (inner, nested), (105, 0), (105, 2)),
+            ("mirrored", insert("OUTER", 100, 0), (inner, mirrored), (85, 0), (85, 2)),
+            ("nested turned", insert("OUTER", 0, 0, *turned), (inner, nested), (0, 10), (-4, 10)),
+        )
+        for mode in (0, 1, 2, 3):
+            for name, entities, blocks, start, end in cases:
+                with self.subTest(mode=mode, insert=name):
+                    self._blocks(mode, entities, *blocks)
+                    link = next(
+                        o for o in self.doc.Objects if o.TypeId == "App::Link" and not o.InList
+                    )
+                    lines = [e for e in Part.getShape(link).Edges if len(e.Vertexes) == 2]
+                    self.assertEqual(len(lines), 1)
+                    points = [v.Point for v in lines[0].Vertexes]
+                    for x, y in (start, end):
+                        distance = min(p.distanceToPoint(App.Vector(x, y, 0)) for p in points)
+                        self.assertAlmostEqual(distance, 0.0, places=6)
+                    texts = [o for o in self.doc.Objects if "Text" in o.PropertiesList]
+                    self.assertEqual(len(texts), 1)
+                    position = texts[0].Placement.Base
+                    self.assertAlmostEqual(position.x, start[0], places=6)
+                    self.assertAlmostEqual(position.y, start[1], places=6)
+                for o in self.doc.findObjects():
+                    if self.doc.getObject(o.Name):
+                        self.doc.removeObject(o.Name)
 
     def testNullNormal(self):
         """An invalid normal is reported, and the entity is drawn as without one"""

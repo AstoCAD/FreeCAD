@@ -934,7 +934,11 @@ public:
         return (m_ignore_errors);
     }
 
-    virtual bool OnReadBlock(const std::string& /*name*/, int /*flags*/)
+    virtual bool OnReadBlock(
+        const std::string& /*name*/,
+        int /*flags*/,
+        const Base::Vector3d& /*basePoint*/
+    )
     {
         return SkipBlockContents();
     }

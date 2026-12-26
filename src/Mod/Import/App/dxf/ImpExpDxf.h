@@ -67,7 +67,7 @@ public:
     bool ReadEntitiesSection() override;
 
     // CDxfRead's virtual functions
-    bool OnReadBlock(const std::string& name, int flags) override;
+    bool OnReadBlock(const std::string& name, int flags, const Base::Vector3d& basePoint) override;
     void OnReadLine(const Base::Vector3d& start, const Base::Vector3d& end, bool hidden) override;
     void OnReadPoint(const Base::Vector3d& start) override;
     void OnReadText(
@@ -224,7 +224,7 @@ protected:
     public:
         struct Insert
         {
-            const Base::Vector3d Point;
+            Base::Vector3d Point;
             const Base::Vector3d Scale;
             const std::string Name;
             const double Rotation;

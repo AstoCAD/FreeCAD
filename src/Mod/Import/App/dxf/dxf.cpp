@@ -2528,14 +2528,16 @@ bool CDxfRead::ReadBlockInfo()
 {
     int blockType = 0;
     std::string blockName;
+    Base::Vector3d basePoint;
     InitializeAttributes();
     // Both 2 and 3 are the block name.
     SetupStringAttribute(eName, blockName);
     SetupStringAttribute(eExtraText, blockName);
     SetupValueAttribute(eInteger1, blockType);
+    Setup3DVectorAttribute(ePrimaryPoint, basePoint);
     ProcessAllAttributes();
 
-    return OnReadBlock(NameToUTF8(blockName, "block"), blockType);
+    return OnReadBlock(NameToUTF8(blockName, "block"), blockType, basePoint);
 }
 bool CDxfRead::ReadBlockContents()
 {
