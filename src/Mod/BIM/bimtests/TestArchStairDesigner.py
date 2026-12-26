@@ -2841,9 +2841,36 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
                         angled += 1
         self.assertGreater(angled, 0)
 
+    def test_no_wedge_is_too_small_to_be_made(self):
+        from stairdesigner.stair_bom import flat_pieces
+
+        boards = dict.fromkeys(("LeftStringerType", "RightStringerType"), "Housed stringer")
+        stair = self._turning_stair(
+            boards,
+            boards,
+            FlightLength=2300.0,
+            StringerOpenHousings=True,
+            StringerWedgedHousings=True,
+        )
+        widths = sorted(
+            size.z
+            for board in stair.StringersGroup.Group
+            for size in [*board.TreadWedges, *board.RiserWedges]
+        )
+        # A tread ends in its housing 3 mm short of the board's edge.
+        self.assertLess(widths[0], 1.0)
+        self.assertGreater(widths[1], 5.0)
+        wedges = [piece for piece in flat_pieces(stair) if piece.kind == "Wedge"]
+        self.assertEqual(len(wedges), len(widths) - 1)
+
     def test_wedges_fill_the_room_left_on_the_stock(self):
         from stairdesigner.geometry_joinery import WEDGE_TAPER
-        from stairdesigner.stair_bom import default_materials, flat_pieces, stair_layout
+        from stairdesigner.stair_bom import (
+            MINIMUM_WEDGE_WIDTH,
+            default_materials,
+            flat_pieces,
+            stair_layout,
+        )
 
         stair, _flights = self._short_inner_side_stair("Housed stringer", handrails=False)
         stair.StringerOpenHousings = True
@@ -2852,8 +2879,10 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
         pieces = flat_pieces(stair)
         wedges = [piece for piece in pieces if piece.kind == "Wedge"]
         recorded = sum(
-            len(getattr(part, "TreadWedges", [])) + len(getattr(part, "RiserWedges", []))
+            size.z >= MINIMUM_WEDGE_WIDTH
             for part in stair.StringersGroup.Group
+            for name in ("TreadWedges", "RiserWedges")
+            for size in getattr(part, name, [])
         )
         self.assertGreater(recorded, 4)
         self.assertEqual(len(wedges), recorded)

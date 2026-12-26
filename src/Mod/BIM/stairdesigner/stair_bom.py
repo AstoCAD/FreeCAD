@@ -743,8 +743,13 @@ def flat_pieces(stair):
     return pieces
 
 
+# No wedge gets thinner than this at its thick end: too thin to be made.
+MINIMUM_WEDGE_WIDTH = 2.0
+
+
 def wedge_pieces(stair):
-    """Return the wedges the stair's wedged housings take, as ``FlatPiece``.
+    """Return the wedges the stair's wedged housings take, as ``FlatPiece``,
+    those too small to be made left out.
 
     Each is drawn on its side: its tip at the origin, thickening along X
     to its full width, then straight on to its driven end. It is as thick
@@ -763,7 +768,7 @@ def wedge_pieces(stair):
         ):
             for index, size in enumerate(getattr(part, f"{kind}Wedges", []) or [], start=1):
                 length, taper, width = size.x, min(size.y, size.x), size.z
-                if length < 1.0 or width < 0.1:
+                if width < MINIMUM_WEDGE_WIDTH:
                     continue
                 outline = [(0.0, 0.0), (length, 0.0), (length, width)]
                 if taper < length - 0.01:
