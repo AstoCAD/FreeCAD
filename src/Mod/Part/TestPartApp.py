@@ -143,6 +143,24 @@ class PartTestCases(unittest.TestCase):
         # a single wire is unchanged
         self.assertAlmostEqual(Part.Face([Part.makePolygon(outer + [outer[0]])]).Area, 600.0)
 
+    def testFaceFromWiresKeepsOrientedIsland(self):
+        """An island that is already oriented against its hole must not become a hole itself"""
+
+        def square(size, reverse=False):
+            points = [App.Vector(x * size, y * size, 0) for x, y in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+            points = points[::-1] if reverse else points
+            return Part.makePolygon(points + [points[0]])
+
+        for flip in (False, True):
+            with self.subTest(flip=flip):
+                wires = [square(50, flip), square(25, not flip), square(5, flip)]
+                self.assertAlmostEqual(Part.Face(wires).Area, 10000.0 - 2500.0 + 100.0, places=6)
+                # a second island in the first one is a hole again
+                wires.append(square(2, not flip))
+                self.assertAlmostEqual(Part.Face(wires).Area, 7600.0 - 16.0, places=6)
+        # a hole oriented like the outer wire is still corrected
+        self.assertAlmostEqual(Part.Face([square(50), square(25)]).Area, 7500.0, places=6)
+
     def testCurvedFaceHoleWithoutPcurves(self):
         # A wire projected onto a curved face has no pcurves on it. cutHoles() and
         # Part.Face(face, wire) raised "Bnd_Box is void" instead of returning the face

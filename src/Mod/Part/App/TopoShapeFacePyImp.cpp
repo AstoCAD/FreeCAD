@@ -22,6 +22,7 @@
  *                                                                         *
  ***************************************************************************/
 
+#include <algorithm>
 #include <memory>
 #include <vector>
 
@@ -234,6 +235,65 @@ bool holesOrientedInsideOuter(const TopoDS_Face& face)
     return true;
 }
 
+// True when the wires of a planar face are nested, and each one is already oriented for its depth:
+// an outer bound, the holes in it, islands in these holes and so on. BRepCheck_Analyzer rejects such
+// a face, but it has the right area, while FixOrientation() would turn the islands into holes.
+bool wiresOrientedByNesting(const TopoDS_Face& face)
+{
+    Handle(Geom_Surface) surface = BRep_Tool::Surface(face);
+    if (surface.IsNull() || surface->DynamicType() != STANDARD_TYPE(Geom_Plane)) {
+        return false;
+    }
+
+    BRep_Builder builder;
+    std::vector<TopoDS_Wire> wires;
+    std::vector<std::unique_ptr<BRepTopAdaptor_FClass2d>> classifiers;
+    for (TopoDS_Iterator it(face, false); it.More(); it.Next()) {
+        if (it.Value().ShapeType() != TopAbs_WIRE) {
+            return false;
+        }
+        wires.push_back(TopoDS::Wire(it.Value()));
+        TopoDS_Face single = TopoDS::Face(face.EmptyCopied());
+        single.Orientation(TopAbs_FORWARD);
+        builder.Add(single, wires.back());
+        classifiers.push_back(
+            std::make_unique<BRepTopAdaptor_FClass2d>(single, Precision::PConfusion()));
+    }
+
+    // an island is a second wire oriented as a bound, in a wire oriented as a hole
+    const std::size_t bounds = std::count_if(
+        classifiers.begin(), classifiers.end(),
+        [](const auto& classifier) { return classifier->PerformInfinitePoint() == TopAbs_OUT; });
+    if (bounds < 2 || bounds == wires.size()) {
+        return false;
+    }
+
+    std::size_t outerWires = 0;
+    bool hasIsland = false;
+    for (std::size_t i = 0; i < wires.size(); i++) {
+        std::size_t depth = 0;
+        for (std::size_t j = 0; j < wires.size(); j++) {
+            if (i == j) {
+                continue;
+            }
+            const TopAbs_State state = classifyWire(wires[i], face, *classifiers[j]);
+            if (state == TopAbs_UNKNOWN) {
+                return false;
+            }
+            if (state != classifiers[j]->PerformInfinitePoint()) {
+                depth++;
+            }
+        }
+        const bool isBound = classifiers[i]->PerformInfinitePoint() == TopAbs_OUT;
+        if (isBound != (depth % 2 == 0)) {
+            return false;
+        }
+        outerWires += depth == 0 ? 1 : 0;
+        hasIsland = hasIsland || depth > 1;
+    }
+    return outerWires == 1 && hasIsland;
+}
+
 // BRepBuilderAPI_MakeFace::Add() takes the hole wires as they are. A hole wire oriented
 // like the outer wire gives an invalid face that bounds the wrong side of the hole:
 // re-orient the wires. A valid face is returned unchanged, and so is a face with an edge that has
@@ -254,6 +314,9 @@ TopoDS_Face fixHoleOrientation(const TopoDS_Face& face)
             if (BRep_Tool::CurveOnSurface(TopoDS::Edge(it.Current()), face, first, last).IsNull()) {
                 return face;
             }
+        }
+        if (wiresOrientedByNesting(face)) {
+            return face;
         }
         ShapeFix_Face fix(face);
         if (fix.FixOrientation()) {
