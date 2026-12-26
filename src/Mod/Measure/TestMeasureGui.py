@@ -9,7 +9,7 @@ import FreeCADGui as Gui
 import MatGui
 import Materials
 import Part
-from PySide import QtCore, QtWidgets
+from PySide import QtCore, QtGui, QtWidgets
 from pivy import coin
 
 
@@ -250,6 +250,28 @@ class TestMassPropertiesMaterial(unittest.TestCase):
         self.assertEqual(first.ShapeMaterial.Name, "Brass")
         self.assertEqual(second.ShapeMaterial.Name, "Iron")
         self.assertEqual(third.ShapeMaterial.Name, "Aluminium")
+
+    def test_escape_closes_material_dialog(self):
+        """The keys pressed in the material dialog belong to it, not to the mass properties"""
+        Gui.Selection.addSelection(self.feature("Box", "Brass", "8500 kg/m^3"))
+        Gui.runCommand("Std_MassProperties")
+        Gui.updateGui()
+        visible = []
+
+        def press_escape():
+            dialog = QtWidgets.QApplication.activeModalWidget()
+            tree = dialog.findChild(QtWidgets.QTreeView)
+            tree.setFocus()
+            event = QtGui.QKeyEvent(
+                QtCore.QEvent.KeyPress, QtCore.Qt.Key_Escape, QtCore.Qt.NoModifier
+            )
+            QtWidgets.QApplication.sendEvent(tree, event)
+            visible.append(dialog.isVisible())
+            dialog.reject()
+
+        QtCore.QTimer.singleShot(100, press_escape)
+        self.material_button().click()
+        self.assertEqual(visible, [False])
 
     def test_link_selection_edits_source_material(self):
         source = self.feature("Source", "Brass", "8500 kg/m^3")

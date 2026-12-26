@@ -393,6 +393,11 @@ bool TaskMassProperties::eventFilter(QObject* watched, QEvent* event)
 {
     Q_UNUSED(watched);
 
+    // Keys pressed in a dialog, such as the material selection, belong to it
+    if (QApplication::activeModalWidget()) {
+        return Gui::TaskView::TaskDialog::eventFilter(watched, event);
+    }
+
     if (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress) {
         auto* keyEvent = static_cast<QKeyEvent*>(event);
         if (keyEvent->key() != Qt::Key_Delete && keyEvent->key() != Qt::Key_Backspace) {
