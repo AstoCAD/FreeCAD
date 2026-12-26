@@ -53,6 +53,7 @@
 #include <Gui/Selection/Selection.h>
 #include <Gui/ViewProvider.h>
 #include <Mod/TechDraw/App/DrawPage.h>
+#include <Mod/TechDraw/App/DrawUtil.h>
 #include <Mod/TechDraw/App/DrawViewDetail.h>
 #include <Mod/TechDraw/App/DrawViewPart.h>
 #include <Mod/TechDraw/App/Preferences.h>
@@ -324,11 +325,11 @@ public:
         if (!m_baseItem) {
             return;
         }
-        const Base::Vector3d anchor = detail->AnchorPoint.getValue();
+        // the anchor is a point of the view without its breaks
         const double scale = m_base->getScale();
-        m_center = QPointF(
-            Rez::guiX(anchor.x * scale),
-            Rez::guiX(-anchor.y * scale));
+        const Base::Vector3d center = m_base->mapToDrawnPlace(
+            TechDraw::DrawUtil::invertY(detail->AnchorPoint.getValue() * scale));
+        m_center = QPointF(Rez::guiX(center.x), Rez::guiX(center.y));
         m_radius = Rez::guiX(detail->Radius.getValue() * scale);
         m_mode = Mode::Adjust;
         updatePreview();
@@ -527,10 +528,11 @@ private:
     Base::Vector3d toAnchor(const QPointF& point) const
     {
         const double scale = m_base ? m_base->getScale() : 1.0;
-        return Base::Vector3d(
-            Rez::appX(point.x()) / scale,
-            -Rez::appX(point.y()) / scale,
-            0.0);
+        Base::Vector3d drawn(Rez::appX(point.x()), Rez::appX(point.y()), 0.0);
+        if (m_base) {
+            drawn = m_base->mapFromDrawnPlace(drawn);
+        }
+        return Base::Vector3d(drawn.x / scale, -drawn.y / scale, 0.0);
     }
 
     double toRadius(double radius) const
@@ -642,7 +644,13 @@ private:
     void updateFeature()
     {
         if (m_task) {
-            m_task->setInteractiveGeometry(toAnchor(m_center), toRadius(m_radius));
+            // the drawn centre does not give back an anchor that the breaks removed, so only
+            // moving the centre changes the anchor
+            const DrawViewDetail* detail = m_task->getDetailFeat();
+            m_task->setInteractiveGeometry(
+                m_drag == Drag::Radius && detail ? detail->AnchorPoint.getValue()
+                                                 : toAnchor(m_center),
+                toRadius(m_radius));
         }
     }
 

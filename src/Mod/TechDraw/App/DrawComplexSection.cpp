@@ -1292,16 +1292,18 @@ TopoDS_Wire DrawComplexSection::makeSectionLineWire()
             && !toolObj->hasExtension(App::LinkBaseExtension::getExtensionClassTypeId())) {
             toolShape = ShapeExtractor::getLocatedShape(toolObj);
         }
-        Base::Vector3d centroid = baseDvp->getCurrentCentroid();
-        TopoDS_Shape sTrans =
-            ShapeUtils::ShapeUtils::moveShape(toolShape, centroid * -1.0);
+        const TopAbs_ShapeEnum toolType = toolShape.ShapeType();
+        Base::Vector3d centroid = baseDvp->getDrawnCentroid();
+        TopoDS_Shape sTrans = ShapeUtils::ShapeUtils::moveShape(
+            baseDvp->moveByBreaks(toolShape), centroid * -1.0);
         TopoDS_Shape sScaled = ShapeUtils::scaleShape(sTrans, baseDvp->getScale());
         //we don't mirror the scaled shape here as it will be mirrored by the projection
 
-        if (sScaled.ShapeType() == TopAbs_WIRE) {
+        if (toolType == TopAbs_WIRE
+            || (toolType == TopAbs_EDGE && sScaled.ShapeType() == TopAbs_COMPOUND)) {
             lineWire = makeNoseToTailWire(sScaled);
         }
-        else if (sScaled.ShapeType() == TopAbs_EDGE) {
+        else if (toolType == TopAbs_EDGE) {
             TopoDS_Edge edge = TopoDS::Edge(sScaled);
             lineWire = BRepBuilderAPI_MakeWire(edge).Wire();
         }

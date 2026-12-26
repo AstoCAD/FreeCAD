@@ -67,6 +67,10 @@ protected:
     void onDocumentRestored() override;
 
     Base::Vector3d projectPoint(const Base::Vector3d& pt, DrawViewPart* dvp) const;
+    //! the place of a point of the model in the 2d geometry of the view
+    Base::Vector3d drawnPoint(const Base::Vector3d& pt, DrawViewPart* dvp) const;
+    void setPoints(const std::vector<App::DocumentObject*>& features,
+                   const std::vector<Base::Vector3d>& points);
 
 private:
 };

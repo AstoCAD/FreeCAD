@@ -1610,7 +1610,7 @@ void TaskSectionView::updateCustomProfilePreview()
     // base view centroid and scaled. The base view Rotation is applied to
     // the path below, as QGIViewPart rotates its section lines.
     const TopoDS_Shape centered = TechDraw::ShapeUtils::moveShape(
-        profile, m_base->getOriginalCentroid() * -1.0);
+        m_base->moveByBreaks(profile), m_base->getOriginalCentroid() * -1.0);
     const TopoDS_Shape scaled =
         TechDraw::ShapeUtils::scaleShape(centered, m_base->getScale());
     const TopoDS_Shape projected =
@@ -3432,6 +3432,9 @@ Base::Vector3d TaskSectionView::viewPointToSectionOrigin(const QPointF& point) c
     const double scale = m_base->getScale();
     const double x = Rez::appX(point.x()) / scale;
     const double y = -Rez::appX(point.y()) / scale;
+    if (m_base->hasAppliedViewBreaks()) {
+        return m_base->mapPointFromBrokenView(Base::Vector3d(x, y, 0.0));
+    }
     return centroid
         + Base::Vector3d(xAxis.X(), xAxis.Y(), xAxis.Z()) * x
         + Base::Vector3d(yAxis.X(), yAxis.Y(), yAxis.Z()) * y;
@@ -3442,8 +3445,8 @@ QPointF TaskSectionView::sectionOriginToView(const Base::Vector3d& origin) const
     if (!m_base) {
         return {};
     }
-    Base::Vector3d projected =
-        m_base->projectPoint(origin - m_base->getOriginalCentroid());
+    Base::Vector3d projected = m_base->projectPoint(
+        m_base->moveByBreaks(origin) - m_base->getOriginalCentroid());
     projected *= m_base->getScale();
     const double angle = Base::toRadians(m_base->Rotation.getValue());
     const double x = Rez::guiX(projected.x);
@@ -5603,6 +5606,9 @@ private:
         const double scale = m_base->getScale();
         const double x = Rez::appX(localPoint.x()) / scale;
         const double y = -Rez::appX(localPoint.y()) / scale;
+        if (m_base->hasAppliedViewBreaks()) {
+            return m_base->mapPointFromBrokenView(Base::Vector3d(x, y, 0.0));
+        }
         return centroid
             + Base::Vector3d(xAxis.X(), xAxis.Y(), xAxis.Z()) * x
             + Base::Vector3d(yAxis.X(), yAxis.Y(), yAxis.Z()) * y;

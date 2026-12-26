@@ -110,7 +110,7 @@ App::DocumentObjectExecReturn *LandmarkDimension::execute()
         //add verts to dvp & vert tags to RD
         for (auto& f: features) {
             Base::Vector3d loc3d = ShapeExtractor::getLocation3dFromFeat(f);
-            Base::Vector3d loc2d = projectPoint(loc3d, dvp) * dvp->getScale();
+            Base::Vector3d loc2d = drawnPoint(loc3d, dvp);
             points.push_back(loc2d);
             std::string tag = dvp->addReferenceVertex(loc2d);
             reprs.push_back(tag);
@@ -121,7 +121,7 @@ App::DocumentObjectExecReturn *LandmarkDimension::execute()
         int index = 0;
         for (auto& f: features) {
             Base::Vector3d loc3d = ShapeExtractor::getLocation3dFromFeat(f);
-            Base::Vector3d loc2d = projectPoint(loc3d, dvp) * dvp->getScale();
+            Base::Vector3d loc2d = drawnPoint(loc3d, dvp);
             points.push_back(loc2d);
             dvp->updateReferenceVert(reprs.at(index), loc2d);  //sb by tag
             index++;
@@ -130,7 +130,7 @@ App::DocumentObjectExecReturn *LandmarkDimension::execute()
     // Base::Console().message("LD::execute - front: {} back: {}\n",
     //                         DrawUtil::formatVector(points.front()),
     //                         DrawUtil::formatVector(points.back()));
-    setLinearPoints(points.front(), points.back());
+    setPoints(features, points);
 
     // App::DocumentObjectExecReturn* dvdResult = DrawViewDimension::execute();
 
@@ -153,6 +153,29 @@ Base::Vector3d LandmarkDimension::projectPoint(const Base::Vector3d& pt, DrawVie
     projector.Project(gPt, prjPnt);
     Base::Vector3d result(prjPnt.X(), prjPnt.Y(), 0.0);
     return DrawUtil::invertY(result);
+}
+
+Base::Vector3d LandmarkDimension::drawnPoint(const Base::Vector3d& pt, DrawViewPart* dvp) const
+{
+    if (dvp->hasAppliedViewBreaks()) {
+        return DrawUtil::invertY(dvp->mapPointToBrokenView(pt));
+    }
+    // the geometry of the view is rotated, so its reference points are too
+    Base::Vector3d result = DrawUtil::invertY(projectPoint(pt, dvp)) * dvp->getScale();
+    result.RotateZ(Base::toRadians(dvp->Rotation.getValue()));
+    return DrawUtil::invertY(result);
+}
+
+void LandmarkDimension::setPoints(const std::vector<App::DocumentObject*>& features,
+                                  const std::vector<Base::Vector3d>& points)
+{
+    setLinearPoints(points.front(), points.back());
+    // without applied breaks, also in a DrawBrokenView, the points are projected unbroken
+    m_measuredPoints = pointPair(points.front(), points.back());
+    if (getViewPart()->hasAppliedViewBreaks()) {
+        projectLinearPoints({ShapeExtractor::getLocation3dFromFeat(features.front()),
+                             ShapeExtractor::getLocation3dFromFeat(features.back())});
+    }
 }
 
 DrawViewDimension::RefType LandmarkDimension::getRefType() const
@@ -179,14 +202,14 @@ void LandmarkDimension::onDocumentRestored()
     //add verts to dvp & vert tags to RD
     for (auto& f: features) {
         Base::Vector3d loc3d = ShapeExtractor::getLocation3dFromFeat(f);
-        Base::Vector3d loc2d = projectPoint(loc3d, dvp) * dvp->getScale();
+        Base::Vector3d loc2d = drawnPoint(loc3d, dvp);
         points.push_back(loc2d);
         std::string tag = dvp->addReferenceVertex(loc2d);
         tags.push_back(tag);
     }
     ReferenceTags.setValues(tags);
 
-    setLinearPoints(points.front(), points.back());
+    setPoints(features, points);
 
     DrawViewDimension::onDocumentRestored();
 }

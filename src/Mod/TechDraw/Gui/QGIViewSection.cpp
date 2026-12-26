@@ -293,6 +293,9 @@ void QGIViewSection::updatePlacementConnector()
         (baseSectionOrigin - baseProjectedCenter) * base->getScale();
     // The base view geometry is rotated on the App side, like its section line.
     baseOffset.RotateZ(Base::toRadians(base->Rotation.getValue()));
+    if (base->hasAppliedViewBreaks()) {
+        baseOffset = base->mapPointToBrokenView(sectionOrigin);
+    }
     const QPointF calculatedBaseAnchor = baseItem->mapToScene(
         QPointF(Rez::guiX(baseOffset.x), -Rez::guiX(baseOffset.y)));
 

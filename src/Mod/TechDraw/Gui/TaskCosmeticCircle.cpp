@@ -140,8 +140,9 @@ void TaskCosmeticCircle::setUiPrimary()
         ui->rb2d1->setChecked(false);
         ui->rb3d1->setChecked(true);
         // center, project and invert the 3d point
-        Base::Vector3d centroid = m_partFeat->getCurrentCentroid();
-        displayCenter = m_partFeat->projectPoint(mathPoints[0] - centroid, false);
+        Base::Vector3d centroid = m_partFeat->getDrawnCentroid();
+        displayCenter = m_partFeat->projectPoint(
+            m_partFeat->moveByBreaks(mathPoints[0]) - centroid, false);
     } else {
         ui->rb2d1->setChecked(true);
         ui->rb3d1->setChecked(false);
@@ -240,8 +241,8 @@ void TaskCosmeticCircle::createCosmeticCircle(void)
     double z = ui->qsbCenterZ->value().getValue();
     Base::Vector3d center(x, y, z);
     if (ui->rb3d1->isChecked()) {
-        Base::Vector3d centroid = m_partFeat->getCurrentCentroid();
-        center = m_partFeat->projectPoint(center - centroid);
+        Base::Vector3d centroid = m_partFeat->getDrawnCentroid();
+        center = m_partFeat->projectPoint(m_partFeat->moveByBreaks(center) - centroid);
     }
 
     TechDraw::BaseGeomPtr bg;

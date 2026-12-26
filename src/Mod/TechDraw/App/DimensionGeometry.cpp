@@ -55,6 +55,16 @@ Base::Vector3d projectToView(const DrawViewPart* dvp, const Base::Vector3d& poin
     result.RotateZ(Base::toRadians(dvp->Rotation.getValue()));
     return DU::invertY(result);
 }
+
+//! a 3d point relative to the centroid of the unbroken shape, moved to where the breaks of the
+//! view place it and relative to the centre of the drawing
+Base::Vector3d followBreaks(const DrawViewPart* dvp, const Base::Vector3d& point)
+{
+    if (!dvp->hasAppliedViewBreaks()) {
+        return point;
+    }
+    return dvp->moveByBreaks(point + dvp->getCurrentCentroid()) - dvp->getDrawnCentroid();
+}
 }  // namespace
 
 pointPair::pointPair(const pointPair& pp)
@@ -198,11 +208,10 @@ void anglePoints::move(const Base::Vector3d& offset)
 }
 
 // project the points onto the dvp's paper plane.
-void anglePoints::project(const DrawViewPart* dvp)
+void anglePoints::project(const DrawViewPart* dvp, bool atDrawnPlace)
 {
-    // the ends of an edge across a break are moved apart, which would change the angle
-    m_ends.project(dvp, false);
-    m_vertex = projectToView(dvp, m_vertex);
+    m_ends.project(dvp, atDrawnPlace);
+    m_vertex = projectToView(dvp, atDrawnPlace ? followBreaks(dvp, m_vertex) : m_vertex);
 }
 
 // map the points onto the dvp's XY coordinate system
@@ -295,6 +304,18 @@ void arcPoints::move(const Base::Vector3d& offset)
 
 void arcPoints::project(const DrawViewPart* dvp)
 {
+    if (dvp->hasAppliedViewBreaks()) {
+        // an arc keeps its shape: it moves as a whole with a piece that it is drawn on
+        const Base::Vector3d centroid = dvp->getCurrentCentroid();
+        Base::Vector3d anchor = isArc ? midArc : center;
+        for (const auto& point : {anchor, midArc, arcEnds.first(), arcEnds.second()}) {
+            if (!dvp->isRemovedByBreaks(point + centroid)) {
+                anchor = point;
+                break;
+            }
+        }
+        move(anchor - followBreaks(dvp, anchor));
+    }
     radius = radius * dvp->getScale();
     center = projectToView(dvp, center);
     onCurve.first(projectToView(dvp, onCurve.first()));
@@ -405,7 +426,7 @@ void areaPoint::move(const Base::Vector3d& offset)
 
 void areaPoint::project(const DrawViewPart* dvp)
 {
-    center = projectToView(dvp, center);
+    center = projectToView(dvp, followBreaks(dvp, center));
 }
 
 void areaPoint::invertY()

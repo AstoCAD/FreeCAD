@@ -49,6 +49,7 @@ from TDTest.TestDxfExportPendingTransactionGui import TestDxfExportPendingTransa
 from TDTest.TestDxfExportDraftWarningGui import TestDxfExportDraftWarningGui  # noqa: F401
 from TDTest.DrawMoveViewPageChooserGuiTest import DrawMoveViewPageChooserGuiTest  # noqa: F401
 from TDTest.DrawFindPageGuiTest import DrawFindPageGuiTest  # noqa: F401
+from TDTest.DrawViewBreakMarksGuiTest import DrawViewBreakMarksGuiTest  # noqa: F401
 from TDTest.DrawBrokenViewSelectionGuiTest import DrawBrokenViewSelectionGuiTest  # noqa: F401
 from TDTest.DrawTemplateFieldsDismissalGuiTest import DrawTemplateFieldsDismissalGuiTest  # noqa: F401
 from TDTest.TestTemplateFieldsMissingTemplateGui import TestTemplateFieldsMissingTemplateGui  # noqa: F401

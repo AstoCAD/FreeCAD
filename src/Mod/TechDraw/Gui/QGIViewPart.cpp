@@ -1592,7 +1592,8 @@ void QGIViewPart::drawComplexSectionLine(TechDraw::DrawViewSection* viewSection,
                     generatedProfile->getPropertyByName(
                         "HalfSectionLeaderEnd"))) {
             Base::Vector3d leaderModel = leaderProperty->getValue();
-            leaderModel -= viewPart->getCurrentCentroid();
+            leaderModel =
+                viewPart->moveByBreaks(leaderModel) - viewPart->getDrawnCentroid();
             leaderEnd = Rez::guiX(
                 viewPart->projectPoint(leaderModel) * viewPart->getScale());
             const Base::Vector3d center =
@@ -1813,7 +1814,9 @@ void QGIViewPart::drawHighlight(TechDraw::DrawViewDetail* viewDetail, bool b)
         addToGroupWithoutUpdate(highlight);
         highlight->setPos(0.0, 0.0);//sb setPos(center.x, center.y)?
 
-        Base::Vector3d center = viewDetail->AnchorPoint.getValue() * viewPart->getScale();
+        // the anchor is a point of the view without its breaks
+        Base::Vector3d center = DrawUtil::invertY(viewPart->mapToDrawnPlace(
+            DrawUtil::invertY(viewDetail->AnchorPoint.getValue() * viewPart->getScale())));
         double rotationRad = Base::toRadians(viewPart->Rotation.getValue());
         center.RotateZ(rotationRad);
 
@@ -1857,13 +1860,16 @@ void QGIViewPart::highlightMoved(QGIHighlight* highlight, QPointF newPos)
     auto detail = freecad_cast<DrawViewDetail*>(docObj);
     auto baseView = freecad_cast<DrawViewPart*>(getViewObject());
     if (detail && baseView) {
-        auto oldAnchor = detail->AnchorPoint.getValue();
+        const double scale = baseView->getScale();
+        auto oldAnchor = DrawUtil::invertY(baseView->mapToDrawnPlace(
+            DrawUtil::invertY(detail->AnchorPoint.getValue() * scale))) / scale;
         Base::Vector3d delta = Rez::appX(DrawUtil::toVector3d(newPos)) / getViewObject()->getScale();
         delta = DrawUtil::invertY(delta);
         Base::Vector3d newAnchorPoint = oldAnchor + delta;
                 newAnchorPoint = baseView->snapHighlightToVertex(newAnchorPoint,
                                                                  detail->Radius.getValue());
-        detail->AnchorPoint.setValue(newAnchorPoint);
+        detail->AnchorPoint.setValue(DrawUtil::invertY(baseView->mapFromDrawnPlace(
+            DrawUtil::invertY(newAnchorPoint * scale))) / scale);
     }
 }
 

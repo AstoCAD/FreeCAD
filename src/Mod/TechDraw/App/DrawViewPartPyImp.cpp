@@ -379,7 +379,7 @@ PyObject* DrawViewPartPy::makeCosmeticVertex3d(PyObject *args)
     }
     Base::Vector3d centroid = dvp->getOriginalCentroid();
     // center the point
-    pnt1 = pnt1 - centroid;
+    pnt1 = dvp->moveByBreaks(pnt1) - centroid;
     // project but do not invert
     Base::Vector3d projected = dvp->projectPoint(pnt1, false);
     // this is a real world point, it is not scaled or rotated, so so it is in canonical form
@@ -562,10 +562,10 @@ PyObject* DrawViewPartPy::makeCosmeticLine3D(PyObject *args)
     }
     Base::Vector3d centroid = dvp->getOriginalCentroid();
 
-    pnt1 = pnt1 - centroid;
+    pnt1 = dvp->moveByBreaks(pnt1) - centroid;
     pnt1 = dvp->projectPoint(pnt1);
 
-    pnt2 = pnt2 - centroid;
+    pnt2 = dvp->moveByBreaks(pnt2) - centroid;
     pnt2 = dvp->projectPoint(pnt2);
 
     if (pnt1.IsEqual(pnt2, Precision::Confusion())) {
@@ -743,7 +743,7 @@ PyObject* DrawViewPartPy::makeCosmeticCircle3d(PyObject *args)
 
     // center, project and invert the 3d point
     Base::Vector3d centroid = dvp->getOriginalCentroid();
-    pnt1 = DrawUtil::invertY(dvp->projectPoint(pnt1 - centroid));
+    pnt1 = DrawUtil::invertY(dvp->projectPoint(dvp->moveByBreaks(pnt1) - centroid));
     TechDraw::BaseGeomPtr bg = std::make_shared<TechDraw::Circle> (pnt1, radius);
     std::string newTag = dvp->addCosmeticEdge(bg->inverted());
     TechDraw::CosmeticEdge* ce = dvp->getCosmeticEdge(newTag);
@@ -803,7 +803,7 @@ PyObject* DrawViewPartPy::makeCosmeticCircleArc3d(PyObject *args)
 
     // center, project and invert the 3d point
     Base::Vector3d centroid = dvp->getOriginalCentroid();
-    pnt1 = DrawUtil::invertY(dvp->projectPoint(pnt1 - centroid));
+    pnt1 = DrawUtil::invertY(dvp->projectPoint(dvp->moveByBreaks(pnt1) - centroid));
     TechDraw::BaseGeomPtr bg = std::make_shared<TechDraw::AOC> (pnt1, radius, angle1, angle2);
     std::string newTag = dvp->addCosmeticEdge(bg->inverted());
     TechDraw::CosmeticEdge* ce = dvp->getCosmeticEdge(newTag);

@@ -114,11 +114,11 @@ void TaskCosmeticLine::setUiPrimary()
 
     // double rotDeg = m_partFeat->Rotation.getValue();
     // double rotRad = Base::toRadians(rotDeg);
-    Base::Vector3d centroid = m_partFeat->getCurrentCentroid();
+    Base::Vector3d centroid = m_partFeat->getDrawnCentroid();
     Base::Vector3d p1, p2;
     if (m_is3d.front()) {
         // center, project and invert the 3d point
-        p1 = m_partFeat->projectPoint(m_points.front() - centroid);
+        p1 = m_partFeat->projectPoint(m_partFeat->moveByBreaks(m_points.front()) - centroid);
     } else {
         // if the points are selected from 2d, they are already inverted
         // unscale and unrotate the selected 2d point
@@ -126,7 +126,7 @@ void TaskCosmeticLine::setUiPrimary()
     }
 
     if (m_is3d.back()) {
-        p2 = m_partFeat->projectPoint(m_points.back() - centroid);
+        p2 = m_partFeat->projectPoint(m_partFeat->moveByBreaks(m_points.back()) - centroid);
     } else {
         p2 = CosmeticVertex::makeCanonicalPointInverted(m_partFeat, m_points.back());
     }
@@ -182,8 +182,8 @@ void TaskCosmeticLine::createCosmeticLine()
     double z = ui->qsbz1->value().getValue();
     Base::Vector3d p0(x, y, z);
     if (ui->rb3d1->isChecked()) {
-        Base::Vector3d centroid = m_partFeat->getCurrentCentroid();
-        p0 = m_partFeat->projectPoint(p0 - centroid);
+        Base::Vector3d centroid = m_partFeat->getDrawnCentroid();
+        p0 = m_partFeat->projectPoint(m_partFeat->moveByBreaks(p0) - centroid);
     } else {
         p0 = DU::invertY(p0);
     }
@@ -193,8 +193,8 @@ void TaskCosmeticLine::createCosmeticLine()
     z = ui->qsbz2->value().getValue();
     Base::Vector3d p1(x, y, z);
     if (ui->rb3d2->isChecked()) {
-        Base::Vector3d centroid = m_partFeat->getCurrentCentroid();
-        p1 = m_partFeat->projectPoint(p1 - centroid);
+        Base::Vector3d centroid = m_partFeat->getDrawnCentroid();
+        p1 = m_partFeat->projectPoint(m_partFeat->moveByBreaks(p1) - centroid);
     } else {
         p1 = DU::invertY(p1);
     }
@@ -213,8 +213,8 @@ void TaskCosmeticLine::updateCosmeticLine()
     double z = ui->qsbz1->value().getValue();
     Base::Vector3d p0(x, y, z);
     if (ui->rb3d1->isChecked()) {
-        Base::Vector3d centroid = m_partFeat->getCurrentCentroid();
-        p0 = m_partFeat->projectPoint(p0 - centroid);
+        Base::Vector3d centroid = m_partFeat->getDrawnCentroid();
+        p0 = m_partFeat->projectPoint(m_partFeat->moveByBreaks(p0) - centroid);
     } else {
         p0 = DU::invertY(p0);
     }
@@ -224,8 +224,8 @@ void TaskCosmeticLine::updateCosmeticLine()
     z = ui->qsbz2->value().getValue();
     Base::Vector3d p1(x, y, z);
     if (ui->rb3d2->isChecked()) {
-        Base::Vector3d centroid = m_partFeat->getCurrentCentroid();
-        p1 = m_partFeat->projectPoint(p1 - centroid);
+        Base::Vector3d centroid = m_partFeat->getDrawnCentroid();
+        p1 = m_partFeat->projectPoint(m_partFeat->moveByBreaks(p1) - centroid);
     } else {
         p1 = DU::invertY(p1);
     }

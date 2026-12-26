@@ -330,7 +330,9 @@ double inverseBreakShift(double shiftedCoordinate, const ViewBreakDefinition& it
 {
     const double removed = item.high - item.low;
     const double netRemoved = removed - item.gap;
-    if (shiftedCoordinate >= item.high) {
+    // without a gap both ends are drawn at one place: it is the high end, whatever the rounding
+    const double seam = item.gap > Precision::Confusion() ? 0.0 : Precision::Confusion();
+    if (shiftedCoordinate >= item.high - seam) {
         // at or beyond the high end: not moved
         return 0.0;
     }
@@ -934,6 +936,149 @@ Base::Vector3d DrawViewPart::mapPointToBrokenView(const Base::Vector3d& point3d)
         relative.Dot(Base::convertTo<Base::Vector3d>(axes.XDirection())) * getScale(),
         relative.Dot(Base::convertTo<Base::Vector3d>(axes.YDirection())) * getScale(),
         0.0);
+}
+
+Base::Vector3d DrawViewPart::getDrawnCentroid() const
+{
+    return m_viewBreaksApplied ? m_breakResultCentroid : getCurrentCentroid();
+}
+
+Base::Vector3d DrawViewPart::moveByBreaks(const Base::Vector3d& point3d) const
+{
+    if (!m_viewBreaksApplied) {
+        return point3d;
+    }
+    return point3d + breakShift(point3d, viewBreakDefinitions(*this));
+}
+
+TopoDS_Shape DrawViewPart::moveByBreaks(const TopoDS_Shape& profile) const
+{
+    if (!m_viewBreaksApplied || profile.IsNull()) {
+        return profile;
+    }
+
+    const auto breaks = viewBreakDefinitions(*this);
+    BRep_Builder builder;
+    TopoDS_Compound result;
+    builder.MakeCompound(result);
+    auto addLine = [&](const Base::Vector3d& start, const Base::Vector3d& end) {
+        if (!start.IsEqual(end, EWTOLERANCE)) {
+            builder.Add(result, BRepBuilderAPI_MakeEdge(Base::convertTo<gp_Pnt>(start),
+                                                        Base::convertTo<gp_Pnt>(end)).Edge());
+        }
+    };
+
+    for (TopExp_Explorer edges(profile, TopAbs_EDGE); edges.More(); edges.Next()) {
+        const TopoDS_Edge& edge = TopoDS::Edge(edges.Current());
+        BRepAdaptor_Curve curve(edge);
+        const auto start = Base::convertTo<Base::Vector3d>(curve.Value(curve.FirstParameter()));
+        const auto end = Base::convertTo<Base::Vector3d>(curve.Value(curve.LastParameter()));
+        // the parts of the edge, from 0 at its start to 1 at its end
+        std::vector<double> parts{0.0, 1.0};
+        if (curve.GetType() == GeomAbs_Line) {
+            for (const auto& item : breaks) {
+                const double along = (end - start).Dot(item.direction);
+                const double across = ((end - start) - item.direction * along).Length();
+                if (std::abs(along) <= EWTOLERANCE || across <= EWTOLERANCE) {
+                    // a line across the break stays straight
+                    continue;
+                }
+                for (const double limit : {item.low, item.high}) {
+                    const double part = (limit - start.Dot(item.direction)) / along;
+                    if (part > 0.0 && part < 1.0) {
+                        parts.push_back(part);
+                    }
+                }
+            }
+            std::sort(parts.begin(), parts.end());
+        }
+        else {
+            constexpr int CurveParts{32};
+            parts.pop_back();
+            for (int index = 1; index <= CurveParts; ++index) {
+                parts.push_back(static_cast<double>(index) / CurveParts);
+            }
+        }
+
+        std::vector<Base::Vector3d> moved;
+        const Base::Vector3d shift = moveByBreaks(start) - start;
+        bool rigid{true};
+        for (const double part : parts) {
+            const double parameter = curve.FirstParameter()
+                + (curve.LastParameter() - curve.FirstParameter()) * part;
+            const auto point = Base::convertTo<Base::Vector3d>(curve.Value(parameter));
+            moved.push_back(moveByBreaks(point));
+            rigid = rigid && (moved.back() - point).IsEqual(shift, EWTOLERANCE);
+        }
+        if (rigid) {
+            builder.Add(result, ShapeUtils::moveShape(edge, shift));
+            continue;
+        }
+        // the edge reaches across a break: it is drawn between its moved points
+        for (std::size_t index = 1; index < moved.size(); ++index) {
+            addLine(moved[index - 1], moved[index]);
+        }
+    }
+    return result;
+}
+
+bool DrawViewPart::isRemovedByBreaks(const Base::Vector3d& point3d) const
+{
+    if (!m_viewBreaksApplied) {
+        return false;
+    }
+    const auto breaks = viewBreakDefinitions(*this);
+    return std::any_of(breaks.begin(), breaks.end(), [&point3d](const auto& item) {
+        const double coordinate = point3d.Dot(item.direction);
+        return coordinate > item.low + EWTOLERANCE && coordinate < item.high - EWTOLERANCE;
+    });
+}
+
+Base::Vector3d DrawViewPart::mapToDrawnPlace(const Base::Vector3d& point2d) const
+{
+    if (!m_viewBreaksApplied) {
+        return point2d;
+    }
+    const gp_Ax2 axes = getRotatedCS();
+    const Base::Vector3d unscaled = DU::invertY(point2d) / getScale();
+    return DU::invertY(mapPointToBrokenView(
+        m_breakSourceCentroid
+        + Base::convertTo<Base::Vector3d>(axes.XDirection()) * unscaled.x
+        + Base::convertTo<Base::Vector3d>(axes.YDirection()) * unscaled.y));
+}
+
+Base::Vector3d DrawViewPart::mapFromDrawnPlace(const Base::Vector3d& point2d) const
+{
+    if (!m_viewBreaksApplied) {
+        return point2d;
+    }
+    const gp_Ax2 axes = getRotatedCS();
+    const Base::Vector3d relative =
+        mapPointFromBrokenView(DU::invertY(point2d) / getScale()) - m_breakSourceCentroid;
+    return DU::invertY(Base::Vector3d(
+        relative.Dot(Base::convertTo<Base::Vector3d>(axes.XDirection())) * getScale(),
+        relative.Dot(Base::convertTo<Base::Vector3d>(axes.YDirection())) * getScale(),
+        0.0));
+}
+
+TopoDS_Edge DrawViewPart::edgeWithoutBreaks(const TechDraw::BaseGeomPtr& geom) const
+{
+    if (!m_viewBreaksApplied) {
+        return geom->getOCCEdge();
+    }
+    if (geom->source() != SourceType::GEOMETRY && geom->getGeomType() == GeomType::GENERIC) {
+        // a cosmetic line can reach across a break
+        const Base::Vector3d start = mapFromDrawnPlace(geom->getStartPoint());
+        const Base::Vector3d end = mapFromDrawnPlace(geom->getEndPoint());
+        if (!start.IsEqual(end, EWTOLERANCE)) {
+            return BRepBuilderAPI_MakeEdge(Base::convertTo<gp_Pnt>(start),
+                                           Base::convertTo<gp_Pnt>(end)).Edge();
+        }
+    }
+    // a drawn edge of the model lies on one piece and moves with it
+    const Base::Vector3d middle = geom->getMidPoint();
+    return TopoDS::Edge(
+        ShapeUtils::moveShape(geom->getOCCEdge(), mapFromDrawnPlace(middle) - middle));
 }
 
 //! pick vertex objects out of the Source properties and

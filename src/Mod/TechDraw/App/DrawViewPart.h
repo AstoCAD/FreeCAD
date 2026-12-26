@@ -185,6 +185,22 @@ public:
     Base::Vector3d mapPointToBrokenView(const Base::Vector3d& point3d) const;
     //! true when the current geometry is built from a shape cut and moved by view breaks
     bool hasAppliedViewBreaks() const { return m_viewBreaksApplied; }
+    //! where the applied breaks move a point of the model, in model coordinates. The view is
+    //! centred on getDrawnCentroid().
+    Base::Vector3d moveByBreaks(const Base::Vector3d& point3d) const;
+    //! the same for the edges of a cutting profile. A sloped line gets a corner at each end of a
+    //! break that it crosses.
+    TopoDS_Shape moveByBreaks(const TopoDS_Shape& profile) const;
+    //! true if the applied breaks removed this point of the model
+    bool isRemovedByBreaks(const Base::Vector3d& point3d) const;
+    Base::Vector3d getDrawnCentroid() const;
+    //! a point of the view without its breaks, relative to the centre of the unbroken shape, at the
+    //! place where it is drawn, and the way back. Both are in the coordinates of the 2d geometry:
+    //! scaled, rotated and with Y inverted. Without applied breaks the point stays.
+    Base::Vector3d mapToDrawnPlace(const Base::Vector3d& point2d) const;
+    Base::Vector3d mapFromDrawnPlace(const Base::Vector3d& point2d) const;
+    //! an edge of the 2d geometry where it is without the breaks
+    TopoDS_Edge edgeWithoutBreaks(const TechDraw::BaseGeomPtr& geom) const;
 
     short mustExecute() const override;
     App::DocumentObjectExecReturn* execute() override;

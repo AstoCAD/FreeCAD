@@ -116,7 +116,9 @@ public:
     void vertex(const Base::Vector3d& newVertex) { m_vertex = newVertex; }
 
     void move(const Base::Vector3d& offset);
-    void project(const DrawViewPart* dvp);
+    //! with atDrawnPlace the points follow the pieces that the breaks of the view have moved. That
+    //! changes the angle if they lie on different pieces.
+    void project(const DrawViewPart* dvp, bool atDrawnPlace = false);
     void mapToPage(const DrawViewPart* dvp);
     void invertY();
     void dump(const std::string& text) const;

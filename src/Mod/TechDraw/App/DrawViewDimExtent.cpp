@@ -134,7 +134,7 @@ pointPair DrawViewDimExtent::getPointsExtent(ReferenceVector references)
             DrawDimHelper::minMax(dvp,
                                   edgeNames,
                                   direction);
-        return pointPair(endPoints.first, endPoints.second);
+        return drawMeasuredPoints(pointPair(endPoints.first, endPoints.second));
     }
 
     //this is a 3d reference
@@ -142,7 +142,8 @@ pointPair DrawViewDimExtent::getPointsExtent(ReferenceVector references)
             DrawDimHelper::minMax3d(getViewPart(),
                                     references,
                                     direction);
-    return pointPair(endPoints.first, endPoints.second);
+    m_measuredPoints = pointPair(endPoints.first, endPoints.second);
+    return drawMeasuredPoints(*m_measuredPoints);
 }
 
 PyObject *DrawViewDimExtent::getPyObject(void)

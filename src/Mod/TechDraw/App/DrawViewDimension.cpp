@@ -50,6 +50,7 @@
 #include <Geom_Plane.hxx>
 #include <Geom2d_Curve.hxx>
 #include <Geom2dAPI_ProjectPointOnCurve.hxx>
+#include <Precision.hxx>
 #include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopoDS_Edge.hxx>
@@ -275,6 +276,7 @@ void DrawViewDimension::resetLinear()
 {
     m_linearPoints.first(Base::Vector3d(0, 0, 0));
     m_linearPoints.second(Base::Vector3d(0, 0, 0));
+    m_measuredPoints.reset();
 }
 
 void DrawViewDimension::resetAngular()
@@ -282,6 +284,7 @@ void DrawViewDimension::resetAngular()
     m_anglePoints.first(Base::Vector3d(0, 0, 0));
     m_anglePoints.second(Base::Vector3d(0, 0, 0));
     m_anglePoints.vertex(Base::Vector3d(0, 0, 0));
+    m_measuredAngle.reset();
 }
 
 void DrawViewDimension::resetArc()
@@ -741,42 +744,7 @@ double DrawViewDimension::getProjectedDimValue() const
     double scale = getViewPart()->getScale();
 
     if (Type.isValue("Distance") || Type.isValue("DistanceX") || Type.isValue("DistanceY")) {
-        pointPair pts = getLinearPoints();
-        auto dbv = freecad_cast<DrawBrokenView*>(getViewPart());
-        if (dbv)  {
-            // raw pts from view are inverted Y, so we need to un-invert them before mapping
-            // raw pts are scaled, so we need to unscale them for mapPoint2dFromView
-            // then rescale them for the distance calculation below
-            // centers are right side up
-            // if both points are on the expanded side  of the last (rightmost/upmost) break
-            // then we should not move the points.
-            //
-            pts.invertY();
-            // unscale the points, map them to the broken view then rescale them to draw.
-            pts.scale(1 / scale);
-            pts.first(dbv->mapPoint2dFromView(pts.first()));
-            pts.second(dbv->mapPoint2dFromView(pts.second()));
-            pts.invertY();
-            pts.scale(scale);
-        }
-        else if (getViewPart()->hasAppliedViewBreaks()) {
-            // View breaks moved the pieces of the projected geometry. Measure between the
-            // model points the references were projected from, in the view's rotated plane.
-            pts.invertY();
-            pts.scale(1 / scale);
-            const DrawViewPart* viewPart = getViewPart();
-            const gp_Ax2 viewAxes = viewPart->getRotatedCS();
-            const auto xAxis = Base::convertTo<Base::Vector3d>(viewAxes.XDirection());
-            const auto yAxis = Base::convertTo<Base::Vector3d>(viewAxes.YDirection());
-            auto unbroken = [viewPart, &xAxis, &yAxis](const Base::Vector3d& point2d) {
-                const Base::Vector3d point3d = viewPart->mapPointFromBrokenView(point2d);
-                return Base::Vector3d(point3d.Dot(xAxis), point3d.Dot(yAxis), 0.0);
-            };
-            pts.first(unbroken(pts.first()));
-            pts.second(unbroken(pts.second()));
-            pts.invertY();
-            pts.scale(scale);
-        }
+        pointPair pts = getMeasuredPoints();
         Base::Vector3d dimVec = pts.first() - pts.second();
         if (Type.isValue("Distance")) {
             result = dimVec.Length() / scale;
@@ -797,7 +765,7 @@ double DrawViewDimension::getProjectedDimValue() const
         result = (pts.radius * 2) / scale; // Projected BaseGeom is scaled for drawing
     }
     else if (Type.isValue("Angle") || Type.isValue("Angle3Pt")) {  // same as case "Angle"?
-        anglePoints pts = m_anglePoints;
+        anglePoints pts = m_measuredAngle.value_or(m_anglePoints);
         Base::Vector3d vertex = pts.vertex();
         Base::Vector3d leg0 = pts.first() - vertex;
         Base::Vector3d leg1 = pts.second() - vertex;
@@ -841,6 +809,50 @@ pointPair DrawViewDimension::getLinearPoints() const
     return m_linearPoints;
 }
 
+pointPair DrawViewDimension::getMeasuredPoints() const
+{
+    if (m_measuredPoints) {
+        return *m_measuredPoints;
+    }
+    pointPair pts = getLinearPoints();
+    pts.first(withoutBreaks(pts.first()));
+    pts.second(withoutBreaks(pts.second()));
+    return pts;
+}
+
+Base::Vector3d DrawViewDimension::withoutBreaks(const Base::Vector3d& drawnPoint) const
+{
+    if (auto* dbv = freecad_cast<DrawBrokenView*>(getViewPart())) {
+        // points of the view are scaled and have an inverted Y, mapPoint2dFromView wants neither
+        const double scale = dbv->getScale();
+        Base::Vector3d point = DrawUtil::invertY(drawnPoint) * (1 / scale);
+        return DrawUtil::invertY(dbv->mapPoint2dFromView(point)) * scale;
+    }
+    return getViewPart()->mapFromDrawnPlace(drawnPoint);
+}
+
+pointPair DrawViewDimension::projectLinearPoints(pointPair pts)
+{
+    pts.move(getViewPart()->getCurrentCentroid());
+    m_measuredPoints = pts;
+    m_measuredPoints->project(getViewPart(), false);
+    pts.project(getViewPart());
+    return pts;
+}
+
+pointPair DrawViewDimension::drawMeasuredPoints(const pointPair& pts)
+{
+    const DrawViewPart* viewPart = getViewPart();
+    if (!viewPart->hasAppliedViewBreaks()) {
+        return pts;
+    }
+    m_measuredPoints = pts;
+    return {viewPart->mapToDrawnPlace(pts.first()),
+            viewPart->mapToDrawnPlace(pts.second()),
+            viewPart->mapToDrawnPlace(pts.extensionLineFirst()),
+            viewPart->mapToDrawnPlace(pts.extensionLineSecond())};
+}
+
 pointPair DrawViewDimension::getPointsOneEdge(ReferenceVector references)
 {
     App::DocumentObject* refObject = references.front().getObject();
@@ -861,6 +873,10 @@ pointPair DrawViewDimension::getPointsOneEdge(ReferenceVector references)
             throw Base::RuntimeError(ssMessage.str());
         }
         TechDraw::GenericPtr generic = std::static_pointer_cast<TechDraw::Generic>(geom);
+        if (geom->source() == SourceType::GEOMETRY) {
+            // a drawn edge of the model lies on one piece of a view with breaks
+            m_measuredPoints = pointPair(generic->points[0], generic->points[1]);
+        }
         // these points are from 2d geometry, so they are scaled and rotated
         return {generic->points[0], generic->points[1]};
     }
@@ -876,9 +892,7 @@ pointPair DrawViewDimension::getPointsOneEdge(ReferenceVector references)
     gp_Pnt gEnd1 = BRep_Tool::Pnt(TopExp::LastVertex(edge));
 
     pointPair pts(Base::convertTo<Base::Vector3d>(gEnd0), Base::convertTo<Base::Vector3d>(gEnd1));
-    pts.move(getViewPart()->getCurrentCentroid());
-    pts.project(getViewPart());
-    return pts;
+    return projectLinearPoints(pts);
 }
 
 pointPair DrawViewDimension::getPointsTwoEdges(ReferenceVector references)
@@ -898,10 +912,13 @@ pointPair DrawViewDimension::getPointsTwoEdges(ReferenceVector references)
             ssMessage << getNameInDocument() << " can not find geometry for 2d reference (2)";
             throw Base::RuntimeError(ssMessage.str());
         }
-        if (isCircleSpecialCase(geom0->getOCCEdge(), geom1->getOCCEdge())) {
-            return getPointsTwoCircles(geom0->getOCCEdge(), geom1->getOCCEdge(), UsePaperCS);
+        // the breaks change which points are closest
+        const TopoDS_Edge edge0 = getViewPart()->edgeWithoutBreaks(geom0);
+        const TopoDS_Edge edge1 = getViewPart()->edgeWithoutBreaks(geom1);
+        if (isCircleSpecialCase(edge0, edge1)) {
+            return drawMeasuredPoints(getPointsTwoCircles(edge0, edge1, UsePaperCS));
         }
-        return closestPoints(geom0->getOCCEdge(), geom1->getOCCEdge());
+        return drawMeasuredPoints(closestPoints(edge0, edge1));
     }
 
     // this is a 3d object
@@ -918,9 +935,7 @@ pointPair DrawViewDimension::getPointsTwoEdges(ReferenceVector references)
     if (isCircleSpecialCase(edge0, edge1)) {
         pts = getPointsTwoCircles(edge0, edge1, UseProjectionCS);
     }
-    pts.move(getViewPart()->getCurrentCentroid());
-    pts.project(getViewPart());
-    return pts;
+    return projectLinearPoints(pts);
 }
 
 
@@ -1022,9 +1037,7 @@ pointPair DrawViewDimension::getPointsTwoVerts(ReferenceVector references)
     gp_Pnt gPoint1 = BRep_Tool::Pnt(vertex1);
 
     pointPair pts(Base::convertTo<Base::Vector3d>(gPoint0), Base::convertTo<Base::Vector3d>(gPoint1));
-    pts.move(getViewPart()->getCurrentCentroid());
-    pts.project(getViewPart());
-    return pts;
+    return projectLinearPoints(pts);
 }
 
 pointPair DrawViewDimension::getPointsEdgeVert(ReferenceVector references)
@@ -1049,25 +1062,32 @@ pointPair DrawViewDimension::getPointsEdgeVert(ReferenceVector references)
             throw Base::RuntimeError("Missing geometry for dimension (4)");
         }
 
+        const TopoDS_Edge occEdge = getViewPart()->edgeWithoutBreaks(edge);
+        TopoDS_Vertex occVertex = vertex->getOCCVertex();
+        Base::Vector3d vertexPoint(vertex->x(), vertex->y(), 0.0);
+        if (getViewPart()->hasAppliedViewBreaks()) {
+            vertexPoint = getViewPart()->mapFromDrawnPlace(vertexPoint);
+            occVertex = BRepBuilderAPI_MakeVertex(Base::convertTo<gp_Pnt>(vertexPoint)).Vertex();
+        }
+
         // get curve from edge
         double start{0.0};  // curve parameters
         double end{0.0};  // curve parameters
         const Handle(Geom_Surface) hplane = new Geom_Plane(gp_Ax3());
         auto const occCurve =
-            BRep_Tool::CurveOnPlane(edge->getOCCEdge(), hplane, TopLoc_Location(), start, end);
-        auto const occPoint = gp_Pnt2d(vertex->x(), vertex->y());
+            BRep_Tool::CurveOnPlane(occEdge, hplane, TopLoc_Location(), start, end);
+        auto const occPoint = gp_Pnt2d(vertexPoint.x, vertexPoint.y);
         // project point on curve
         auto projector = Geom2dAPI_ProjectPointOnCurve(occPoint, occCurve);
         if (projector.NbPoints() > 0) {
-            auto p1 = Base::Vector3d(vertex->x(), vertex->y(), 0.0);
             auto p2 =
                 Base::Vector3d(projector.NearestPoint().X(), projector.NearestPoint().Y(), 0.0);
-            pointPair result = pointPair(p1, p2);
-            result.setExtensionLine(closestPoints(edge->getOCCEdge(), vertex->getOCCVertex()));
-            return result;
+            pointPair result = pointPair(vertexPoint, p2);
+            result.setExtensionLine(closestPoints(occEdge, occVertex));
+            return drawMeasuredPoints(result);
         }
             // unable to project
-            return closestPoints(edge->getOCCEdge(), vertex->getOCCVertex());
+            return drawMeasuredPoints(closestPoints(occEdge, occVertex));
     }
 
     // this is a 3d object
@@ -1081,10 +1101,7 @@ pointPair DrawViewDimension::getPointsEdgeVert(ReferenceVector references)
         throw Base::RuntimeError("Geometry for dimension reference is null.");
     }
 
-    pointPair pts = closestPoints(geometry0, geometry1);
-    pts.move(getViewPart()->getCurrentCentroid());
-    pts.project(getViewPart());
-    return pts;
+    return projectLinearPoints(closestPoints(geometry0, geometry1));
 }
 
 arcPoints DrawViewDimension::getArcParameters(ReferenceVector references)
@@ -1318,6 +1335,47 @@ arcPoints DrawViewDimension::arcPointsFromEdge(const TopoDS_Edge& occEdge)
     return pts;
 }
 
+namespace
+{
+
+//! where two lines of the paper plane meet
+std::optional<Base::Vector3d> intersectLines(const Base::Vector3d& point0,
+                                             const Base::Vector3d& dir0,
+                                             const Base::Vector3d& point1,
+                                             const Base::Vector3d& dir1)
+{
+    const double det = dir0.x * dir1.y - dir0.y * dir1.x;
+    if (std::abs(det) <= Precision::Angular() * dir0.Length() * dir1.Length()) {
+        return std::nullopt;
+    }
+    const Base::Vector3d between = point1 - point0;
+    return point0 + dir0 * ((between.x * dir1.y - between.y * dir1.x) / det);
+}
+
+//! the angle at the place where a view with breaks draws its edges. The breaks move the edges, but
+//! do not turn them, so the legs keep the measured directions. Each leg is given by a drawn point of
+//! its line and the drawn far end.
+anglePoints angleAtDrawnPlace(const anglePoints& measured,
+                              const pointPair& drawn0,
+                              const pointPair& drawn1)
+{
+    const Base::Vector3d dir0 = measured.first() - measured.vertex();
+    const Base::Vector3d dir1 = measured.second() - measured.vertex();
+    const Base::Vector3d vertex =
+        intersectLines(drawn0.first(), dir0, drawn1.first(), dir1).value_or(drawn0.first());
+    auto endOfLeg = [&vertex](const Base::Vector3d& dir, const Base::Vector3d& farEnd) {
+        if (dir.Length() <= Precision::Confusion()) {
+            // an edge along the view direction
+            return farEnd;
+        }
+        const double length = (farEnd - vertex).Dot(dir) / dir.Sqr();
+        return vertex + dir * (length > 0.0 ? length : 1.0);
+    };
+    return {vertex, endOfLeg(dir0, drawn0.second()), endOfLeg(dir1, drawn1.second())};
+}
+
+}  // namespace
+
 anglePoints DrawViewDimension::getAnglePointsTwoEdges(ReferenceVector references)
 {
     App::DocumentObject* refObject = references.front().getObject();
@@ -1345,6 +1403,36 @@ anglePoints DrawViewDimension::getAnglePointsTwoEdges(ReferenceVector references
                       << geom1->geomTypeName();
             throw Base::RuntimeError(ssMessage.str());
         }
+        if (getViewPart()->hasAppliedViewBreaks()) {
+            auto endsOf = [](const TopoDS_Edge& edge) {
+                return pointPair(
+                    Base::convertTo<Base::Vector3d>(BRep_Tool::Pnt(TopExp::FirstVertex(edge))),
+                    Base::convertTo<Base::Vector3d>(BRep_Tool::Pnt(TopExp::LastVertex(edge))));
+            };
+            const pointPair ends0 = endsOf(getViewPart()->edgeWithoutBreaks(geom0));
+            const pointPair ends1 = endsOf(getViewPart()->edgeWithoutBreaks(geom1));
+            const auto apex = intersectLines(ends0.first(),
+                                             ends0.second() - ends0.first(),
+                                             ends1.first(),
+                                             ends1.second() - ends1.first());
+            if (!apex) {
+                throw Base::ValueError("The edges of the angle dimension are parallel");
+            }
+            const bool startIsFar0 =
+                (ends0.first() - *apex).Length() > (ends0.second() - *apex).Length();
+            const bool startIsFar1 =
+                (ends1.first() - *apex).Length() > (ends1.second() - *apex).Length();
+            m_measuredAngle = anglePoints(*apex,
+                                          startIsFar0 ? ends0.first() : ends0.second(),
+                                          startIsFar1 ? ends1.first() : ends1.second());
+            const pointPair drawn0 = endsOf(geom0->getOCCEdge());
+            const pointPair drawn1 = endsOf(geom1->getOCCEdge());
+            return angleAtDrawnPlace(
+                *m_measuredAngle,
+                startIsFar0 ? pointPair(drawn0.second(), drawn0.first()) : drawn0,
+                startIsFar1 ? pointPair(drawn1.second(), drawn1.first()) : drawn1);
+        }
+
         auto generic0 = std::static_pointer_cast<TechDraw::Generic>(geom0);
         auto generic1 = std::static_pointer_cast<TechDraw::Generic>(geom1);
         Base::Vector3d apex = generic0->apparentInter(generic1);
@@ -1417,21 +1505,38 @@ anglePoints DrawViewDimension::getAnglePointsTwoEdges(ReferenceVector references
     }
     auto gApex = Base::convertTo<gp_Pnt>(vApex);
 
+    gp_Pnt gNear0 = gStart0;
     gp_Pnt gFar0 = gEnd0;
     if (gStart0.Distance(gApex) > gEnd0.Distance(gApex)) {
-        gFar0 = gStart0;
+        std::swap(gNear0, gFar0);
     }
 
+    gp_Pnt gNear1 = gStart1;
     gp_Pnt gFar1 = gEnd1;
     if (gStart1.Distance(gApex) > gEnd1.Distance(gApex)) {
-        gFar1 = gStart1;
+        std::swap(gNear1, gFar1);
     }
     anglePoints pts(Base::convertTo<Base::Vector3d>(gApex),
                     Base::convertTo<Base::Vector3d>(gFar0),
                     Base::convertTo<Base::Vector3d>(gFar1));
-    pts.move(getViewPart()->getCurrentCentroid());
+    const Base::Vector3d centroid = getViewPart()->getCurrentCentroid();
+    pts.move(centroid);
     pts.project(getViewPart());
-    return pts;
+    if (!getViewPart()->hasAppliedViewBreaks()) {
+        return pts;
+    }
+
+    m_measuredAngle = pts;
+    // an edge across a break is drawn in pieces: take the one next to the vertex
+    auto drawnLeg = [this, &centroid](const gp_Pnt& gNear, const gp_Pnt& gFar) {
+        const auto farEnd = Base::convertTo<Base::Vector3d>(gFar);
+        const auto nearEnd = Base::convertTo<Base::Vector3d>(gNear);
+        pointPair leg(getViewPart()->isRemovedByBreaks(nearEnd) ? farEnd : nearEnd, farEnd);
+        leg.move(centroid);
+        leg.project(getViewPart());
+        return leg;
+    };
+    return angleAtDrawnPlace(pts, drawnLeg(gNear0, gFar0), drawnLeg(gNear1, gFar1));
 }
 
 // TODO: this makes assumptions about the order of references (p - v - p). is this checked
@@ -1455,6 +1560,9 @@ anglePoints DrawViewDimension::getAnglePointsThreeVerts(ReferenceVector referenc
             throw Base::RuntimeError("References for three point angle dimension are not vertices");
         }
         anglePoints pts(vert1->point(), vert0->point(), vert2->point());
+        m_measuredAngle = anglePoints(withoutBreaks(pts.vertex()),
+                                      withoutBreaks(pts.first()),
+                                      withoutBreaks(pts.second()));
         return pts;
     }
 
@@ -1477,7 +1585,9 @@ anglePoints DrawViewDimension::getAnglePointsThreeVerts(ReferenceVector referenc
                     Base::convertTo<Base::Vector3d>(point0),
                     Base::convertTo<Base::Vector3d>(point2));
     pts.move(getViewPart()->getCurrentCentroid());
-    pts.project(getViewPart());
+    m_measuredAngle = pts;
+    m_measuredAngle->project(getViewPart());
+    pts.project(getViewPart(), true);
     return pts;
 }
 

@@ -24,6 +24,8 @@
 
 #pragma once
 
+#include <optional>
+
 #include <App/DocumentObject.h>
 #include <Base/UnitsApi.h>
 #include <Mod/Part/App/PropertyTopoShapeList.h>
@@ -174,6 +176,10 @@ public:
 
 
     virtual pointPair getLinearPoints() const;
+    //! the points that a linear dimension measures: the drawn points without the breaks of the view
+    pointPair getMeasuredPoints() const;
+    //! a drawn point where it is without the breaks of the view
+    Base::Vector3d withoutBreaks(const Base::Vector3d& drawnPoint) const;
 
     virtual void setLinearPoints(Base::Vector3d point0, Base::Vector3d point1)
     {
@@ -258,6 +264,15 @@ protected:
     double
     dist2Segs(Base::Vector3d s1, Base::Vector3d e1, Base::Vector3d s2, Base::Vector3d e2) const;
     pointPair closestPoints(const TopoDS_Shape& s1, const TopoDS_Shape& s2) const;
+
+    //! project points of the model, and keep the measured ones
+    pointPair projectLinearPoints(pointPair pts);
+    //! move measured points to where they are drawn, and keep them if the view has breaks
+    pointPair drawMeasuredPoints(const pointPair& pts);
+
+    // what is measured, where it is known without going back from the drawn points
+    std::optional<pointPair> m_measuredPoints;
+    std::optional<anglePoints> m_measuredAngle;
 
     void resetLinear();
     void resetAngular();

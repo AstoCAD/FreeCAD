@@ -2014,8 +2014,11 @@ void execCreateHorizChamferDimension(Gui::Command* cmd) {
         Base::Vector3d mid = (pp.first() + pp.second()) / 2.0;
         dim->X.setValue(mid.x);
         dim->Y.setValue(-yMax);
-        float dx = allVertexes[0].point.x - allVertexes[1].point.x;
-        float dy = allVertexes[0].point.y - allVertexes[1].point.y;
+        // not from the dimension: it has no points yet if the page is not kept up to date
+        const Base::Vector3d chamfer = dim->withoutBreaks(allVertexes[0].point)
+            - dim->withoutBreaks(allVertexes[1].point);
+        float dx = chamfer.x;
+        float dy = chamfer.y;
         float alpha = std::round(Base::toDegrees(std::abs(std::atan(dy / dx))));
         std::string sAlpha = std::to_string((int)alpha);
         std::string formatSpec = dim->FormatSpec.getStrValue();
@@ -2080,8 +2083,11 @@ void execCreateVertChamferDimension(Gui::Command* cmd) {
         Base::Vector3d mid = (pp.first() + pp.second()) / 2.0;
         dim->X.setValue(xMax);
         dim->Y.setValue(-mid.y);
-        float dx = allVertexes[0].point.x - allVertexes[1].point.x;
-        float dy = allVertexes[0].point.y - allVertexes[1].point.y;
+        // not from the dimension: it has no points yet if the page is not kept up to date
+        const Base::Vector3d chamfer = dim->withoutBreaks(allVertexes[0].point)
+            - dim->withoutBreaks(allVertexes[1].point);
+        float dx = chamfer.x;
+        float dy = chamfer.y;
         float alpha = std::round(Base::toDegrees(std::abs(std::atan(dx / dy))));
         std::string sAlpha = std::to_string((int)alpha);
         std::string formatSpec = dim->FormatSpec.getStrValue();

@@ -204,6 +204,8 @@ void DrawDimHelper::makeExtentDim3d(DrawViewPart* dvp, ReferenceVector reference
 
     dimExt->recomputeFeature();
 }
+// the result is the one of the view without its breaks: DrawViewPart::mapToDrawnPlace gives the drawn
+// points
 std::pair<Base::Vector3d, Base::Vector3d>
 DrawDimHelper::minMax(DrawViewPart* dvp, std::vector<std::string> edgeNames, int direction)
 {
@@ -247,8 +249,8 @@ DrawDimHelper::minMax(DrawViewPart* dvp, std::vector<std::string> edgeNames, int
 
     std::vector<TopoDS_Edge> inEdges;
     for (auto& bg : edgeGeomList) {
-        inEdges.push_back(bg->getOCCEdge());
-        BRepBndLib::Add(bg->getOCCEdge(), edgeBbx);
+        inEdges.push_back(dvp->edgeWithoutBreaks(bg));
+        BRepBndLib::Add(inEdges.back(), edgeBbx);
     }
 
     double minX, minY, minZ, maxX, maxY, maxZ;
@@ -324,6 +326,7 @@ gp_Pnt DrawDimHelper::findClosestPoint(std::vector<TopoDS_Edge> inEdges, TopoDS_
     return nearPoint;
 }
 
+// the result is the one of the view without its breaks, see minMax
 std::pair<Base::Vector3d, Base::Vector3d>
 DrawDimHelper::minMax3d(DrawViewPart* dvp, ReferenceVector references, int direction)
 {
@@ -345,7 +348,8 @@ DrawDimHelper::minMax3d(DrawViewPart* dvp, ReferenceVector references, int direc
         }
         builder.Add(comp, tempGeom);
     }
-    Base::Vector3d centroid = dvp->getOriginalCentroid();
+    Base::Vector3d centroid =
+        dvp->hasAppliedViewBreaks() ? dvp->getCurrentCentroid() : dvp->getOriginalCentroid();
 
     try {
         TopoDS_Shape shape = dvp->scaleAndRotate(ShapeUtils::centerShape(comp, centroid));

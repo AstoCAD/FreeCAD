@@ -1076,7 +1076,8 @@ private:
         // canonical points, so center and project the 3d points and transform them to the view.
         const Base::Vector3d centroid = dvp->getOriginalCentroid();
         const auto toViewPoint = [dvp, &centroid](const Base::Vector3d& point) {
-            Base::Vector3d result = dvp->projectPoint(point - centroid, false) * dvp->getScale();
+            Base::Vector3d result = dvp->projectPoint(dvp->moveByBreaks(point) - centroid, false)
+                * dvp->getScale();
             const double rotation = dvp->Rotation.getValue();
             if (rotation != 0.0) {
                 result.RotateZ(Base::toRadians(rotation));

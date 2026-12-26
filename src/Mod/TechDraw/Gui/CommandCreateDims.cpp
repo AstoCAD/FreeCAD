@@ -1133,7 +1133,7 @@ protected:
 
         if (chamfer) {
             // Add the angle to the label
-            TechDraw::pointPair pp = dim->getLinearPoints();
+            TechDraw::pointPair pp = dim->getMeasuredPoints();
             float dx = pp.first().x - pp.second().x;
             float dy = pp.first().y - pp.second().y;
             int alpha = std::round(Base::toDegrees(std::abs(std::atan(type == "DistanceY" ? (dx / dy) : (dy / dx)))));

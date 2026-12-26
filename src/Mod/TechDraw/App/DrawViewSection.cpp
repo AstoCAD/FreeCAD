@@ -1092,7 +1092,8 @@ std::pair<Base::Vector3d, Base::Vector3d> DrawViewSection::sectionLineEnds()
 
     Base::Vector3d dir = getSectionDirectionOnBaseView();
 
-    Base::Vector3d sectionOrg = SectionOrigin.getValue() - getBaseDVP()->getOriginalCentroid();
+    Base::Vector3d sectionOrg = getBaseDVP()->moveByBreaks(SectionOrigin.getValue())
+        - getBaseDVP()->getOriginalCentroid();
     sectionOrg = getBaseDVP()->projectPoint(sectionOrg);// convert to base view CS
 
     // The geometry of the base view is already rotated by its Rotation, but the
