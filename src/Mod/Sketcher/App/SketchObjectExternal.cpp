@@ -464,9 +464,17 @@ int SketchObject::carbonCopy(App::DocumentObject* pObj, bool construction)
 
         const std::vector<DocumentObject*> originalObjects = Objects;
         const std::vector<std::string> originalSubElements = SubElements;
+        const std::vector<long> originalTypes = ExternalTypes.getValues();
 
         std::vector<DocumentObject*> sObjects = psObj->ExternalGeometry.getValues();
         std::vector<std::string> sSubElements = psObj->ExternalGeometry.getSubValues();
+
+        // The types are parallel to the links: an intersection stays one in the copy
+        std::vector<long> Types = originalTypes;
+        std::vector<long> sTypes = psObj->ExternalTypes.getValues();
+        Types.resize(Objects.size(), static_cast<long>(ExtType::Projection));
+        sTypes.resize(sObjects.size(), static_cast<long>(ExtType::Projection));
+        Types.insert(Types.end(), sTypes.begin(), sTypes.end());
 
         if (Objects.size() != SubElements.size() || sObjects.size() != sSubElements.size()) {
             assert(0 /*counts of objects and subelements in external geometry links do not match*/);
@@ -499,6 +507,7 @@ int SketchObject::carbonCopy(App::DocumentObject* pObj, bool construction)
         }
 
         ExternalGeometry.setValues(Objects, SubElements);
+        ExternalTypes.setValues(Types);
 
         try {
             rebuildExternalGeometry();
@@ -507,6 +516,7 @@ int SketchObject::carbonCopy(App::DocumentObject* pObj, bool construction)
             Base::Console().error("{}\n", e.what());
             // revert to original values
             ExternalGeometry.setValues(originalObjects, originalSubElements);
+            ExternalTypes.setValues(originalTypes);
             return -1;
         }
 

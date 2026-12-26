@@ -30,6 +30,7 @@ from SketcherTests.TestSketchCarbonCopyReverseMapping import (
     TestSketchCarbonCopyReverseMapping,
     TestSketchCarbonCopyReverseMappingPlaced,
     TestSketchCarbonCopyReverseMappingArcs,
+    TestSketchCarbonCopyExternalGeometry,
 )
 from SketcherTests.TestPerpendicularArcProjection import TestPerpendicularArcProjection
 from SketcherTests.TestPerpendicularPointPointLine import TestPerpendicularPointPointLine
@@ -86,6 +87,7 @@ __all__ = [
     "TestSketchCarbonCopyReverseMapping",
     "TestSketchCarbonCopyReverseMappingPlaced",
     "TestSketchCarbonCopyReverseMappingArcs",
+    "TestSketchCarbonCopyExternalGeometry",
     "TestPerpendicularArcProjection",
     "TestPerpendicularPointPointLine",
     "TestDrivenAngleConstraints",

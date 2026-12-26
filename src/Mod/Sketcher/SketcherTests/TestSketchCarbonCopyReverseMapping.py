@@ -264,6 +264,40 @@ class TestSketchCarbonCopyReverseMappingPlaced(unittest.TestCase):
         self._checkSameProjection(src, dst)
 
 
+class TestSketchCarbonCopyExternalGeometry(unittest.TestCase):
+    def setUp(self):
+        self.Doc = FreeCAD.newDocument("CarbonCopyExternalGeometry")
+
+    def tearDown(self):
+        FreeCAD.closeDocument(self.Doc.Name)
+
+    def test_IntersectionStaysAnIntersection(self):
+        sphere = self.Doc.addObject("Part::Sphere", "Sphere")
+        sphere.Radius = 10
+        box = self.Doc.addObject("Part::Box", "Box")
+        sketches = []
+        for name in ("Source", "Target"):
+            sketch = self.Doc.addObject("Sketcher::SketchObject", name)
+            sketch.Placement.Base = FreeCAD.Vector(0, 0, 6)
+            sketches.append(sketch)
+        source, target = sketches
+        self.Doc.recompute()
+        target.addExternal("Box", "Edge1")
+        source.addExternal("Sphere", "Face1", False, True)
+        source.addExternal("Box", "Edge2")
+        self.Doc.recompute()
+        self.assertAlmostEqual(source.ExternalGeo[2].Radius, 8.0, places=6)
+
+        target.carbonCopy("Source", False)
+        self.Doc.recompute()
+        self.assertEqual(
+            list(target.ExternalTypes)[:3], [0] + [int(t) for t in source.ExternalTypes[:2]]
+        )
+        radii = [geo.Radius for geo in target.ExternalGeo if hasattr(geo, "Radius")]
+        self.assertEqual(len(radii), 1)
+        self.assertAlmostEqual(radii[0], 8.0, places=6)
+
+
 class TestSketchCarbonCopyReverseMappingArcs(unittest.TestCase):
     """A flipped carbon copy keeps arcs and the constraints on their end points.
 
