@@ -115,6 +115,8 @@ STRINGER_TIMBER_BELOW_STEPS = 50.0
 # Where no step bears on a board, its lower edge is drawn towards the
 # regular width at points this far apart, this strongly beside a housing.
 PROFILE_GUIDE_SPACING = 250.0
+# At most this many: springing an edge takes the cube of their number.
+PROFILE_GUIDE_COUNT = 400
 PROFILE_GUIDE_WEIGHT = 0.3
 # A lower edge kept parallel to the upper one changes level into a corner
 # block over at least this length, and no steeper than this added pitch.
@@ -443,18 +445,19 @@ def _lower_edge_under_supports(
     if high - low < 2.0:
         return None
     first, last = mirrored[0][0], mirrored[-1][0]
+    spacing = max(PROFILE_GUIDE_SPACING, (high - low) / PROFILE_GUIDE_COUNT)
     stations = []
     if guided_lead:
-        station = first - PROFILE_GUIDE_SPACING
+        station = first - spacing
         while station > low + 1.0:
             stations.append(station)
-            station -= PROFILE_GUIDE_SPACING
+            station -= spacing
         if first > low + 1.0:
             stations.append(low)
-    station = last + PROFILE_GUIDE_SPACING
+    station = last + spacing
     while station < high - 1.0:
         stations.append(station)
-        station += PROFILE_GUIDE_SPACING
+        station += spacing
     if last < high - 1.0:
         stations.append(high)
     pins, _bearing = _sprung_pins(

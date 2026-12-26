@@ -7,6 +7,7 @@ import math
 import os
 import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import FreeCAD
@@ -5660,6 +5661,232 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
         flight.FlightType = "Straight"
         self.assertEqual(stair.NumberOfTreads, 14)
         self.assertAlmostEqual(stair.RiserHeight.Value, 2800.0 / 15)
+
+    def test_setting_the_type_a_flight_has_changes_nothing(self):
+        stair = self._turning_stair(
+            {},
+            {"FlightType": "Straight landing", "EntryDirection": "From left", "Angle": 60.0},
+        )
+        landing = get_flights(stair)[1]
+        lengths = [(f.LeftLength.Value, f.RightLength.Value) for f in get_flights(stair)]
+        landing.FlightType = "Straight landing"
+        self.assertEqual(landing.Angle.Value, 60.0)
+        self.assertEqual(landing.EntryDirection, "From left")
+        self.assertEqual(
+            [(f.LeftLength.Value, f.RightLength.Value) for f in get_flights(stair)], lengths
+        )
+
+    @unittest.skipUnless(FreeCAD.GuiUp, "Requires the GUI")
+    def test_choosing_the_type_a_flight_has_changes_nothing(self):
+        from stairdesigner.taskpanel import StairDesignerTaskPanel
+
+        stair = self._turning_stair({}, {})
+        landing = get_flights(stair)[1]
+        panel = StairDesignerTaskPanel(stair)
+        try:
+            # Changed beside the panel, whose editors show the flight before.
+            landing.FlightType = "Straight landing"
+            landing.EntryDirection = "From left"
+            landing.Angle = 60.0
+            panel._select_data(panel.flight_editors[1]["flight_type"], "Straight landing")
+            self.assertEqual(landing.Angle.Value, 60.0)
+            self.assertEqual(landing.EntryDirection, "From left")
+            self.assertAlmostEqual(panel.flight_editors[1]["angle"].value(), 60.0)
+        finally:
+            panel.reject()
+
+    @staticmethod
+    def _stair_state(stair):
+        """What a stair is set to, what it says of itself and its parts."""
+
+        def plain(item):
+            values = {name: getattr(item, name) for name in item.PropertiesList}
+            values = {name: getattr(value, "Value", value) for name, value in values.items()}
+            return {
+                name: value
+                for name, value in values.items()
+                if isinstance(value, (bool, int, float, str))
+            }
+
+        return (
+            [plain(item) for item in (stair, *get_flights(stair))],
+            sorted(
+                (
+                    part.Label,
+                    round(part.Shape.Volume, 3),
+                    *(round(value, 3) for value in part.Shape.BoundBox.Center),
+                )
+                for group in (stair.StepsGroup, stair.StringersGroup)
+                if group
+                for part in group.Group
+            ),
+        )
+
+    @staticmethod
+    def _boards_fail_with(flight_type):
+        """Let a stair with a ``flight_type`` fail once its steps are made."""
+
+        make_boards = StairProxy._update_stringers
+
+        def failing(proxy, stair, *args):
+            if any(str(flight.FlightType) == flight_type for flight in get_flights(stair)):
+                raise ValueError("no board fits")
+            return make_boards(proxy, stair, *args)
+
+        return patch.object(StairProxy, "_update_stringers", failing)
+
+    def test_a_failed_type_change_leaves_the_stair_as_it_was(self):
+        stair = self._turning_stair(
+            {"LeftStringerType": "Housed stringer"}, {"ExitDirection": "To left"}
+        )
+        flights = get_flights(stair)
+        self._treads(stair)[2].ExtraWidth = 15.0
+        stair.Proxy.rebuild(stair)
+        self.document.recompute()
+        before = self._stair_state(stair)
+        for index, flight_type in ((0, "Straight landing"), (1, "Circular")):
+            with self.subTest(flight=index + 1, flight_type=flight_type):
+                self.document.UndoMode = 1
+                self.document.openTransaction("Type")
+                with (
+                    self._boards_fail_with(flight_type),
+                    patch.object(FreeCAD, "Console") as console,
+                ):
+                    flights[index].FlightType = flight_type
+                self.document.commitTransaction()
+                # One message tells the user, the type a macro.
+                console.PrintError.assert_called_once()
+                self.assertIn("no board fits", console.PrintError.call_args[0][0])
+                self.assertEqual(flights[index].FlightType, "Straight")
+                self.assertEqual(self._stair_state(stair), before)
+                self.document.undo()
+                self.assertEqual(self._stair_state(stair), before)
+                self.document.redo()
+                self.assertEqual(self._stair_state(stair), before)
+        # The stair goes on following its flights.
+        flights[0].FlightType = "Straight landing"
+        self.assertIn("landing", stair.GeometryStatus)
+
+    def test_a_failed_type_change_of_a_broken_stair_says_that_it_was_broken(self):
+        stair = self._turning_stair({}, {})
+        flight = get_flights(stair)[0]
+        before = self._stair_state(stair)
+        for error, reason in (
+            (ValueError("\n no board fits \nat all"), "no board fits"),
+            (IndexError(), "IndexError"),
+        ):
+            with (
+                self.subTest(reason=reason),
+                patch.object(StairProxy, "_update_stringers", side_effect=error),
+            ):
+                with self.assertRaises(type(error)):
+                    stair.Proxy.rebuild(stair)
+                with patch.object(FreeCAD, "Console") as console:
+                    flight.FlightType = "Straight landing"
+                console.PrintError.assert_called_once()
+                message = console.PrintError.call_args[0][0]
+                self.assertEqual(message.count("\n"), 1)
+                self.assertTrue(message.startswith(f"{flight.Label}: the type stays 'Straight'"))
+                self.assertIn(f"with 'Straight landing': {reason}. ", message)
+                self.assertIn(f"the type before either: {reason}\n", message)
+                self.assertEqual(flight.FlightType, "Straight")
+        # Once it can be built again, it is the stair it was.
+        stair.Proxy.rebuild(stair, allow_structure_changes=True)
+        self.document.recompute()
+        self.assertEqual(self._stair_state(stair), before)
+
+    def test_a_failed_type_change_gives_parts_made_again_their_settings(self):
+        stair = self._turning_stair({}, {"FlightType": "Straight landing"}, {})
+        # Without the landing the stair has a tread less.
+        treads = self._treads(stair)
+        treads[-1].LeftOffset = 15.0
+        with self._boards_fail_with("Circular"):
+            get_flights(stair)[1].FlightType = "Circular"
+        self.assertEqual(get_flights(stair)[1].FlightType, "Straight landing")
+        self.assertEqual(
+            [tread.LeftOffset.Value for tread in self._treads(stair)],
+            [0.0] * (len(treads) - 1) + [15.0],
+        )
+
+    @unittest.skipUnless(FreeCAD.GuiUp, "Requires the GUI")
+    def test_the_panel_shows_the_type_kept_after_a_failed_change(self):
+        from stairdesigner.taskpanel import StairDesignerTaskPanel
+
+        # The panel's editors have two decimals.
+        stair = self._turning_stair({}, {"ExitDirection": "To left"}, FlightLength=2700.123)
+        before = self._stair_state(stair)
+        panel = StairDesignerTaskPanel(stair)
+        try:
+            panel.auto_update.setChecked(True)
+            shown = [
+                {
+                    name: editor.value()
+                    for name, editor in record.items()
+                    if hasattr(editor, "value")
+                }
+                for record in panel.flight_editors
+            ]
+            with (
+                self._boards_fail_with("Straight landing"),
+                patch.object(FreeCAD, "Console") as console,
+            ):
+                panel._select_data(panel.flight_editors[0]["flight_type"], "Straight landing")
+            console.PrintError.assert_called_once()
+            self.assertEqual(self._stair_state(stair), before)
+            for record, values in zip(panel.flight_editors, shown):
+                self.assertEqual(panel._editor_flight_type(record), record["flight"].FlightType)
+                self.assertEqual({name: record[name].value() for name in values}, values)
+        finally:
+            panel.reject()
+
+    def test_boards_almost_in_line_end_at_the_nosing_they_share(self):
+        from stairdesigner.object_stringers import _planar_stringer_runs
+
+        def section(x, flight, tangent):
+            return BalancedSection(
+                center=(x, 450.0),
+                tangent=tangent,
+                left=(x, 900.0),
+                right=(x, 0.0),
+                station=x,
+                width=900.0,
+                flight_index=flight,
+                top_elevation=x / 2.0,
+            )
+
+        flights = [SimpleNamespace(FlightType="Straight landing", Width=900.0)] * 2
+        profiles = {
+            index: {"Thickness": 40.0, "StepOverlap": 15.0, "StringerType": stringer_type}
+            for index, stringer_type in enumerate(("Housed stringer", "Notched stringer"))
+        }
+        # The second one's direction is off by the rounding of its sections:
+        # the lines of the boards would meet some 20 kilometres away.
+        ahead = (1.0, 0.0)
+        turned = (math.cos(2e-6), math.sin(2e-6))
+        runs = [
+            (0, [section(x, 0, ahead) for x in (0.0, 500.0, 1000.0)]),
+            (1, [section(x, 1, turned) for x in (1000.0, 1500.0, 2000.0)]),
+        ]
+        for (_index, sections), start, end in zip(
+            _planar_stringer_runs(runs, flights, "Left", profiles), (0.0, 1000.0), (1000.0, 2000.0)
+        ):
+            self.assertAlmostEqual(sections[0].left[0], start, places=2)
+            self.assertAlmostEqual(sections[-1].left[0], end, places=2)
+
+    def test_a_board_is_sprung_over_a_bounded_number_of_pins(self):
+        paths = import_module("stairdesigner.geometry_stringer_path")
+        pins = []
+
+        def sprung(given, *_args, **_kwargs):
+            pins.append(len(given))
+            raise ValueError("sprung")
+
+        steps = [(0.0, 0.0), (250.0, 180.0), (700.0, 360.0)]
+        for length, spacing in ((10000.0, 250.0), (1.0e7, 25000.0)):
+            top = paths.FairCurve.through([*steps, (length, 540.0)])
+            with patch.object(paths, "fair_curve", sprung):
+                paths._lower_edge_under_supports(top, steps, 0.0, length, 250.0)
+            self.assertAlmostEqual(pins.pop(), length / spacing, delta=3)
 
     def test_side_entry_save_restore_preserves_stringer_overrides(self):
         stair = make_stair()

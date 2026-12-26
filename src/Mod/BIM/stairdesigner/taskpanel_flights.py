@@ -9,11 +9,13 @@ from PySide import QtCore, QtGui
 
 from .object_factory import resize_flights
 from .object_utils import (
+    StairInputs,
     get_flights,
     linked_circular_radii,
     linked_flight_side_lengths_for_difference,
     straight_turn_side_difference,
     sync_all_flight_side_lengths,
+    undo_type_change,
 )
 
 
@@ -497,6 +499,12 @@ class FlightPanelMixin:
             return
         index = self.flight_editors.index(record)
         flight_type = self._editor_flight_type(record)
+        flight = record["flight"]
+        if flight_type == str(flight.FlightType):
+            # Changed elsewhere meanwhile: the editors show it as it is.
+            self._reload_flight_trees()
+            return
+        inputs = StairInputs(self.stair)
         if flight_type.startswith("Circular") or flight_type.endswith("landing"):
             for name in ("entry_direction", "exit_direction"):
                 editor = record.get(name)
@@ -527,7 +535,15 @@ class FlightPanelMixin:
             self._sync_flight_length_editors(index - 1)
         if index + 1 < len(self.flight_editors):
             self._sync_flight_length_editors(index + 1)
-        self._apply()
+        try:
+            self._apply()
+        except Exception as error:
+            undo_type_change(inputs, flight, flight_type, error)
+            self.stair.Document.recompute()
+            self._after_rebuild()
+        self._reload_flight_trees()
+
+    def _reload_flight_trees(self):
         self._loading = True
         try:
             self._populate_flight_trees()

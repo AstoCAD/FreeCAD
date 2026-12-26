@@ -54,6 +54,10 @@ from .object_utils import (
 # and butts against it.
 CORNER_BLOCK_OWNERS = ("Lower board", "Upper board")
 
+# Two boards all but in line would meet farther than this from the nosing
+# they share: they are taken as parallel.
+SEAM_MAXIMUM_DISTANCE = 100000.0
+
 
 def _stringer_run_plane(sections, side, width):
     """Return a flat board plane and its selected side-rail line."""
@@ -199,6 +203,17 @@ def _stringer_center_line(rail_line, side, profile):
     )
 
 
+def _seam_of_lines(lines, flight_runs, run_index, side):
+    """Return where the lines of a run and the next one meet, or ``None``
+    where they are parallel, or so nearly that no board reaches there."""
+
+    seam = _line_intersection(lines[run_index], lines[run_index + 1])
+    shared = getattr(flight_runs[run_index][1][-1], side.lower())
+    if seam is None or math.dist(seam, shared) > SEAM_MAXIMUM_DISTANCE:
+        return None
+    return seam
+
+
 def _shift_line_point(point, line, distance):
     direction = line[1]
     return (
@@ -231,6 +246,7 @@ def _planar_stringer_runs(
                     side,
                     profiles[flight_index],
                 )
+    rail_lines = {run_index: plane[1] for run_index, plane in planes.items()}
     result = []
     seamed = {}
     for run_index, (flight_index, sections) in enumerate(flight_runs):
@@ -249,10 +265,7 @@ def _planar_stringer_runs(
             previous_profile = profiles.get(previous_index)
             current_profile = profiles.get(flight_index)
             if previous_profile and current_profile:
-                center_seam = _line_intersection(
-                    center_lines[run_index - 1],
-                    center_lines[run_index],
-                )
+                center_seam = _seam_of_lines(center_lines, flight_runs, run_index - 1, side)
                 if center_seam is not None:
                     start_seam = _shift_line_point(
                         center_seam,
@@ -260,19 +273,13 @@ def _planar_stringer_runs(
                         previous_profile["Thickness"] / 2.0,
                     )
             else:
-                start_seam = _line_intersection(
-                    planes[run_index - 1][1],
-                    planes[run_index][1],
-                )
+                start_seam = _seam_of_lines(rail_lines, flight_runs, run_index - 1, side)
         if butts_following:
             following_index = flight_runs[run_index + 1][0]
             current_profile = profiles.get(flight_index)
             following_profile = profiles.get(following_index)
             if current_profile and following_profile:
-                center_seam = _line_intersection(
-                    center_lines[run_index],
-                    center_lines[run_index + 1],
-                )
+                center_seam = _seam_of_lines(center_lines, flight_runs, run_index, side)
                 if center_seam is not None:
                     end_seam = _shift_line_point(
                         center_seam,
@@ -280,10 +287,7 @@ def _planar_stringer_runs(
                         following_profile["Thickness"] / 2.0,
                     )
             else:
-                end_seam = _line_intersection(
-                    planes[run_index][1],
-                    planes[run_index + 1][1],
-                )
+                end_seam = _seam_of_lines(rail_lines, flight_runs, run_index, side)
 
         # The riser shared by two boards is projected onto their seam. When
         # it really crosses this board, keep it there as a nosing as well.

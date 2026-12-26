@@ -16,9 +16,11 @@ from .object_utils import (
     _global_component_shape,
     _is_circular_flight,
     _is_landing_flight,
+    StairInputs,
     get_flights,
     sync_circular_radii,
     sync_flight_side_lengths,
+    undo_type_change,
 )
 
 class FlightProxy:
@@ -241,13 +243,50 @@ class FlightProxy:
             )
             obj.setEditorMode("ExitWidth", 0 if turned_exit else 2)
 
-    def onChanged(self, obj, prop):
-        if (
+    def _ignores_changes(self, obj):
+        return (
             getattr(self, "_updating", False)
             or FreeCAD.isRestoring()
             or obj.Document.Transacting
-        ):
+        )
+
+    def onBeforeChange(self, obj, prop):
+        if prop == "FlightType" and not self._ignores_changes(obj):
+            self._type_before = str(obj.FlightType)
+
+    def onChanged(self, obj, prop):
+        if self._ignores_changes(obj):
             return
+        if prop == "FlightType":
+            self._follow_type_change(obj)
+        else:
+            self._follow_change(obj, prop)
+
+    def _follow_type_change(self, obj):
+        """Rebuild the stair with the flight's new type, or take the stair
+        back to the type before if it cannot be built."""
+
+        flight_type = str(obj.FlightType)
+        # Only touched, the flight has none.
+        type_before = self.__dict__.pop("_type_before", flight_type)
+        if flight_type == type_before:
+            return
+        stair = obj.Document.getObject(obj.StairName)
+        if obj not in get_flights(stair):
+            self._follow_change(obj, "FlightType")
+            return
+        inputs = StairInputs(stair, (obj, "FlightType", type_before))
+        try:
+            self._follow_change(obj, "FlightType")
+        except Exception as error:
+            # Raised here it would end in the report view too: no macro
+            # setting a property gets the errors of its onChanged().
+            undo_type_change(inputs, obj, flight_type, error)
+
+    def _follow_change(self, obj, prop):
+        """Bring the flight and its neighbours in line with a changed
+        property, and rebuild the stair."""
+
         geometry_properties = {
             "FlightType",
             "LeftLength",

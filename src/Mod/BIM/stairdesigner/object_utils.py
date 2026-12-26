@@ -3,6 +3,7 @@
 """Shared Stair Designer object and flight utilities."""
 
 import math
+import traceback
 
 import FreeCAD
 import Part
@@ -404,6 +405,127 @@ def sync_all_flight_side_lengths(stair):
 
     for flight in get_flights(stair):
         sync_flight_side_lengths(stair, flight)
+
+
+_INPUT_TYPES = {
+    "App::PropertyAngle",
+    "App::PropertyBool",
+    "App::PropertyDistance",
+    "App::PropertyEnumeration",
+    "App::PropertyInteger",
+    "App::PropertyIntegerConstraint",
+    "App::PropertyLength",
+    "App::PropertyPercent",
+}
+
+
+def _input_values(obj):
+    return {
+        name: getattr(obj, name)
+        for name in obj.PropertiesList
+        if obj.getTypeIdOfProperty(name) in _INPUT_TYPES
+    }
+
+
+def _set_input_values(obj, values):
+    """Set the ``values`` that differ, and tell whether any did."""
+
+    changed = False
+    for name, value in values.items():
+        current = getattr(obj, name, None)
+        if getattr(current, "Value", current) != getattr(value, "Value", value):
+            setattr(obj, name, value)
+            changed = True
+    return changed
+
+
+class StairInputs:
+    """What a stair is built from, to take it back to after a change it
+    cannot be built with: its own settings, its flights' and those of its
+    generated parts, which a rebuild may have removed before it failed.
+
+    ``before`` is the ``(object, property, value)`` of a setting that has
+    changed already.
+    """
+
+    def __init__(self, stair, before=None):
+        self.stair = stair
+        self.values = [(obj, _input_values(obj)) for obj in (stair, *get_flights(stair))]
+        if before is not None:
+            changed, name, value = before
+            next(values for obj, values in self.values if obj == changed)[name] = value
+        self.parts = {
+            key: (part.ID, _input_values(part)) for key, part in self._generated_parts().items()
+        }
+
+    def value(self, changed, name):
+        """Return the value a setting of ``changed`` goes back to."""
+
+        return next(values for obj, values in self.values if obj == changed)[name]
+
+    def _generated_parts(self):
+        return {
+            (part.StairDesignerRole, part.Index, getattr(part, "BoardIndex", 0)): part
+            for name in ("StepsGroup", "StringersGroup", "HandrailsGroup")
+            for part in getattr(getattr(self.stair, name, None), "Group", [])
+            if getattr(part, "GeneratedBy", "") == self.stair.Name
+        }
+
+    def restore(self):
+        """Set the inputs back and rebuild the stair as it was."""
+
+        proxies = [obj.Proxy for obj, _values in self.values]
+        were_updating = [getattr(proxy, "_updating", False) for proxy in proxies]
+        try:
+            for proxy in proxies:
+                proxy._updating = True
+            for obj, values in self.values:
+                _set_input_values(obj, values)
+        finally:
+            for proxy, was_updating in zip(proxies, were_updating):
+                proxy._updating = was_updating
+        for flight, _values in self.values[1:]:
+            flight.Proxy._update_dimension_visibility(flight)
+        self.stair.Proxy.rebuild(self.stair, allow_structure_changes=True)
+        made_again = [
+            _set_input_values(part, self.parts[key][1])
+            for key, part in self._generated_parts().items()
+            if key in self.parts and part.ID != self.parts[key][0]
+        ]
+        if any(made_again):
+            self.stair.Proxy.rebuild(self.stair, allow_structure_changes=True)
+
+
+def _first_line(error):
+    """Return what an error says, on one line: the kernel's can have more."""
+
+    lines = [line.strip() for line in str(error).splitlines() if line.strip()]
+    return lines[0] if lines else type(error).__name__
+
+
+def undo_type_change(inputs, flight, flight_type, error):
+    """Take a stair back to ``inputs`` as it cannot be built with ``flight``
+    a ``flight_type``, and tell the user."""
+
+    # Called while the error is handled.
+    FreeCAD.Console.PrintLog(traceback.format_exc())
+    message = translate(
+        "BIM", "{}: the type stays '{}', the stair cannot be built with '{}': {}"
+    ).format(
+        flight.Label,
+        inputs.value(flight, "FlightType"),
+        flight_type,
+        _first_line(error),
+    )
+    try:
+        inputs.restore()
+    except Exception as error_before:
+        # The inputs are back at least.
+        FreeCAD.Console.PrintLog(traceback.format_exc())
+        message += ". " + translate(
+            "BIM", "It cannot be built with the type before either: {}"
+        ).format(_first_line(error_before))
+    FreeCAD.Console.PrintError(message + "\n")
 
 
 def _uses_native_container_placement(stair):
