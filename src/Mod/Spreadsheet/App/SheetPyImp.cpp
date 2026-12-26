@@ -531,12 +531,11 @@ PyObject* SheetPy::setStyle(PyObject* args)
                 cell->getStyle(oldStyle);
             }
 
-            for (const auto& it : oldStyle) {
-                style.insert(it);
-            }
+            // The styles of this cell must not be added to the next cells of the range
+            oldStyle.insert(style.begin(), style.end());
 
             // Set new style
-            getSheetPtr()->setStyle(*rangeIter, style);
+            getSheetPtr()->setStyle(*rangeIter, oldStyle);
         } while (rangeIter.next());
     }
     else if (strcmp(options, "remove") == 0) {

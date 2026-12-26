@@ -4578,6 +4578,15 @@ class SpreadsheetEditing(unittest.TestCase):
         self.assertEqual(sheet.getBorders("Q1"), {"top", "left"})
         self.assertEqual(sheet.getBorders("R2"), {"bottom", "right"})
 
+    def testAddStyleToRange(self):
+        """Adding a style to a range must not spread the other styles of its first cells"""
+        sheet = self.sheet
+        sheet.setStyle("A1", "italic")
+        sheet.setStyle("A1:A3", "bold", "add")
+        self.assertEqual(sheet.getStyle("A1"), {"bold", "italic"})
+        self.assertEqual(sheet.getStyle("A2"), {"bold"})
+        self.assertEqual(sheet.getStyle("A3"), {"bold"})
+
     def testBorders(self):
         sheet = self.sheet
         self.doc.UndoMode = 1
