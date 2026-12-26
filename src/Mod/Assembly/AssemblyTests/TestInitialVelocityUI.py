@@ -23,6 +23,8 @@
 
 """Initial-velocity command, task panel, and simulation-tab regressions."""
 
+import os
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -153,6 +155,19 @@ class TestInitialVelocityUI(unittest.TestCase):
             self.assertEqual(initial.Component, self.second)
         finally:
             task.form.deleteLater()
+
+    def test_label_of_the_user_is_kept_when_reopened(self):
+        initial = self.addInitial()
+        self.clickTaskButton(QtWidgets.QDialogButtonBox.Ok)
+        self.clickTaskButton(QtWidgets.QDialogButtonBox.Ok)
+        initial.Label = "Drop"
+        name = initial.Name
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "InitialVelocity.FCStd")
+            self.doc.saveAs(path)
+            App.closeDocument(self.doc.Name)
+            self.doc = App.openDocument(path)
+            self.assertEqual(self.doc.getObject(name).Label, "Drop")
 
     def test_one_linear_and_one_angular_velocity_per_component(self):
         first = self.addInitial()

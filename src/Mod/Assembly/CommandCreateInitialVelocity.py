@@ -282,8 +282,11 @@ class ViewProviderInitialVelocity:
             "LinearVelocity",
             "AngularVelocity",
         ):
-            # The label names the component and the type, nothing else.
-            if prop in ("InitialVelocityType", "Component"):
+            # The label names the component and the type, nothing else. Opening a document,
+            # undo and redo restore the label itself, which the user may have changed.
+            if prop in ("InitialVelocityType", "Component") and not (
+                App.isRestoring() or Dynamics.is_replaying(obj)
+            ):
                 self.updateLabel(obj)
             self.updateVisual(obj)
 
