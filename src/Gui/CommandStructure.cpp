@@ -258,6 +258,13 @@ void StdCmdGroup::activated(int iMsg)
         "s != o and s.hasExtension('App::GroupExtension') and s.hasObject(o, True) "
         "for s in selected_objects)]"
     );
+    // An origin stays where it is, and so do the planes, axes and the point of any coordinate
+    // system: the new group must not take them, nor be created in the origin.
+    doCommand(
+        Doc,
+        "selected_objects = [o for o in selected_objects if not o.isDerivedFrom('App::Origin') "
+        "and not any(o in getattr(p, 'OriginFeatures', []) for p in o.InList)]"
+    );
 
     std::string GroupName;
     GroupName = getUniqueObjectName("Group");

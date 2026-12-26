@@ -139,6 +139,31 @@ class TestGuiDocument(unittest.TestCase):
         self.assertCountEqual(group.Group, [first, second])
         self.assertEqual(first.getParentGeoFeatureGroup(), part)
 
+    def testGroupCommandLeavesOriginAlone(self):
+        part = self.doc.addObject("App::Part", "Part")
+        self.doc.recompute()
+        origin = part.Origin
+        features = origin.OriginFeatures
+
+        for selected in (features[3], origin):
+            with self.subTest(selected=selected.Name):
+                group = self._runGroupCommandOn([selected])
+                self.assertIsNone(group.getParent())
+                self.assertEqual(group.Group, [])
+        self.assertEqual(origin.OriginFeatures, features)
+
+        import Part  # noqa: F401, registers the type
+
+        system = self.doc.addObject("Part::LocalCoordinateSystem", "System")
+        self.doc.recompute()
+        features = system.OriginFeatures
+        group = self._runGroupCommandOn([features[3]])
+        self.assertEqual(group.Group, [])
+        self.assertEqual(system.OriginFeatures, features)
+        # the coordinate system itself can be grouped
+        group = self._runGroupCommandOn([system])
+        self.assertEqual(group.Group, [system])
+
     def testGroupCommandKeepsObjectsInTheirPart(self):
         part = self.doc.addObject("App::Part", "Part")
         inside = part.newObject("App::FeaturePython", "Inside")
