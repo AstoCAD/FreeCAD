@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 import FreeCAD
 import Part
 
+from .geometry_joinery import TENON_MAXIMUM_DEPTH
 from .stair_nesting import points_beyond
 
 translate = FreeCAD.Qt.translate
@@ -34,6 +35,19 @@ _SAME_CORNER = 1e-2
 # One side's housings outweigh the other's by at least this share of them all
 # to tell which side of a board goes up.
 _EVEN_OPENING = 0.02
+# How far (mm) the straight pieces drawn for a curved edge may leave it. A
+# listed size falls short by no more, and lists round to whole millimetres.
+_CURVE_DEVIATION = 0.09
+# Stretches a curved edge is first looked at in, to tell how closely it bends.
+_CURVE_SAMPLES = 16
+# A face reaching no further (mm) than this past an outline is not joined to
+# it, unless it lies past its box. It lies above the deviation: the faces
+# along one curved edge would else all be fused, which takes the kernel long.
+_OUTLINE_REACH = 0.15
+# How far (mm) a part may reach past the box of its outline: its listed size.
+_BOX_REACH = 0.05
+# A face covering less (mm2) is taken for one seen edge-on.
+_LEAST_SEEN = 1e-4
 # Narrowest plank treads are glued up from; narrower ones would cut a
 # tread into an absurd number of strips.
 MINIMUM_PLANK_WIDTH = 50.0
@@ -43,7 +57,8 @@ MINIMUM_STRIP_WIDTH = 40.0
 
 def _planar_faces(shape):
     for face in shape.Faces:
-        if face.Surface.TypeId != "Part::GeomPlane":
+        # A board between two curves may have flat sides that are splines.
+        if face.Surface.TypeId != "Part::GeomPlane" and not face.Surface.isPlanar(1e-4):
             continue
         u, v = face.Surface.parameter(face.CenterOfMass)
         normal = face.normalAt(u, v)
@@ -51,14 +66,82 @@ def _planar_faces(shape):
         yield face, normal
 
 
-def _outline_points(shape):
-    points = []
-    for edge in shape.Edges:
-        try:
-            points.extend(edge.discretize(QuasiDeflection=0.2))
-        except (Part.OCCError, ValueError):
-            points.extend(vertex.Point for vertex in edge.Vertexes)
+def _is_straight(edge):
+    try:
+        return edge.Curve.TypeId == "Part::GeomLine"
+    except TypeError:
+        # An edge at a point, as a cone's tip, has no curve.
+        return False
+
+
+def _sampled_points(edge):
+    """Return points evenly along ``edge``, its ends for a straight one, that
+    straight pieces between them stay well within ``_CURVE_DEVIATION`` of it.
+
+    The kernel's own ways measure in the middle of a piece only: an S-shaped
+    edge crosses its chord there, and came out as one straight line.
+    """
+
+    ends = [vertex.Point for vertex in edge.Vertexes]
+    if len(ends) == 2 and _is_straight(edge):
+        return ends
+    try:
+        edge.Curve
+    except TypeError:
+        return ends
+    begin, end = edge.ParameterRange
+
+    def sampled(count):
+        return [edge.valueAt(begin + (end - begin) * index / count) for index in range(count + 1)]
+
+    points = sampled(_CURVE_SAMPLES)
+    # Between three samples a curve bows by an eighth of how far the middle
+    # one lies from the others' mean, taken twice.
+    bow = max(
+        (before + after - point * 2.0).Length / 8.0
+        for before, point, after in zip(points, points[1:], points[2:])
+    )
+    finer = math.sqrt(bow / _CURVE_DEVIATION * 4.0)
+    if finer > 1.0:
+        points = sampled(math.ceil(_CURVE_SAMPLES * finer))
     return points
+
+
+def _thinned(points):
+    """Return as few of ``points``, sampled along an edge, as keep straight
+    pieces between them within ``_CURVE_DEVIATION`` of it."""
+
+    if len(points) == 2:
+        return points
+    # Taken the same way whichever way the edge runs, for the faces on both
+    # sides of it to get the same points.
+    if tuple(points[-1]) < tuple(points[0]):
+        points = points[::-1]
+    kept = {0, len(points) - 1}
+    spans = [(0, len(points) - 1)]
+    while spans:
+        first, last = spans.pop()
+        if last - first < 2:
+            continue
+        start = points[first]
+        chord = points[last] - start
+        length = chord.Length
+        if length > 1e-6:
+            distances = [
+                (point - start).cross(chord).Length / length for point in points[first + 1 : last]
+            ]
+        else:
+            distances = [(point - start).Length for point in points[first + 1 : last]]
+        furthest = max(distances)
+        if furthest > _CURVE_DEVIATION:
+            middle = first + 1 + distances.index(furthest)
+            kept.add(middle)
+            spans += [(first, middle), (middle, last)]
+    return [points[index] for index in sorted(kept)]
+
+
+def _outline_points(shape):
+    return [point for edge in shape.Edges for point in _thinned(_sampled_points(edge))]
 
 
 def _frame(normal):
@@ -131,12 +214,14 @@ def _minimum_rectangle(points):
     return best
 
 
-def _board_pieces(shape):
+def _board_pieces(shape, made=0.0):
     """Return ``(piece, normal)`` for each flat board of a member.
 
     Boards are told apart by the direction of their large faces. A part
     with one such direction is one board; otherwise each board is the part
     within its own faces' slab, sharing the corner where boards meet.
+    ``made`` is how thick its boards are made, when known: under a third of
+    it lies no board, but a tenon's cheek or what a groove leaves.
     """
 
     faces = list(_planar_faces(shape))
@@ -156,35 +241,15 @@ def _board_pieces(shape):
         _angle, _length, width = _minimum_rectangle(
             [(point.dot(first), point.dot(second)) for point in _outline_points(face)]
         )
-        if depth > 1e-6 and width > _BOARD_WIDTH_RATIO * depth:
+        if depth > max(made / 3.0, 1e-6) and width > _BOARD_WIDTH_RATIO * depth:
             directions.append((face, normal, depth))
     if len(directions) <= 1:
         normal = directions[0][1] if directions else max(faces, key=lambda item: item[0].Area)[1]
         return [(shape, normal)]
 
     pieces = []
-    size = shape.BoundBox.DiagonalLength * 2.0
     for face, normal, thickness in directions:
-        first, second = _frame(normal)
-        offset = face.CenterOfMass.dot(normal)
-        corner = (
-            normal * (offset - thickness)
-            - first * size / 2.0
-            - second * size / 2.0
-            + first * shape.BoundBox.Center.dot(first)
-            + second * shape.BoundBox.Center.dot(second)
-        )
-        slab = Part.Face(
-            Part.makePolygon(
-                [
-                    corner,
-                    corner + first * size,
-                    corner + first * size + second * size,
-                    corner + second * size,
-                    corner,
-                ]
-            )
-        ).extrude(normal * thickness)
+        slab = _slab(shape, normal, face.CenterOfMass.dot(normal), thickness)
         try:
             piece = shape.common(slab)
         except (Part.OCCError, ValueError):
@@ -292,7 +357,7 @@ def _grain_angle(shape, normal, first, second):
 
     best = None
     for edge in shape.Edges:
-        if edge.Curve.TypeId != "Part::GeomLine":
+        if not _is_straight(edge):
             continue
         direction = edge.Vertexes[-1].Point - edge.Vertexes[0].Point
         if direction.Length < 1e-6 or abs(direction.normalize().dot(normal)) > 1e-6:
@@ -319,6 +384,10 @@ class FlatPiece:
     their cross product, towards the part, the board shows as ``outline``.
     A board bent round an axis has no ``frame``: its outline is unrolled,
     and ``bent`` tells it is laminated or cut from a block, not from a plank.
+
+    ``size`` is the length and width of the whole board, which may reach a
+    hair past its outline. ``hulled`` tells the outline goes straight round
+    the board, over its notches, as no closer one was found to hold it all.
     """
 
     kind: str
@@ -331,21 +400,54 @@ class FlatPiece:
     source: object = None
     frame: tuple = None
     bent: bool = False
+    size: tuple = None
+    hulled: bool = False
 
     @property
     def length(self):
+        if self.size:
+            return self.size[0]
         return max(x for x, _y in self.outline) - min(x for x, _y in self.outline)
 
     @property
     def width(self):
+        if self.size:
+            return self.size[1]
         return max(y for _x, y in self.outline) - min(y for _x, y in self.outline)
 
 
+def _walked(wire):
+    """Return ``(edge, start)`` for each edge of ``wire`` in turn, ``start``
+    the point it is come to at."""
+
+    starts = [vertex.Point for vertex in wire.OrderedVertexes]
+    if len(starts) >= len(wire.Edges):
+        return list(zip(wire.OrderedEdges, starts))
+    # The kernel stops early on the way round some closed wires.
+    edges = Part.sortEdges(wire.Edges)[0]
+    ends = [(edge.Vertexes[0].Point, edge.Vertexes[-1].Point) for edge in edges]
+    start, end = ends[0]
+    if len(ends) > 1 and min(start.distanceToPoint(point) for point in ends[1]) < min(
+        end.distanceToPoint(point) for point in ends[1]
+    ):
+        start, end = end, start
+    walked = [(edges[0], start)]
+    for edge, (first, last) in zip(edges[1:], ends[1:]):
+        if first.distanceToPoint(end) > last.distanceToPoint(end):
+            first, last = last, first
+        walked.append((edge, first))
+        end = last
+    return walked
+
+
 def _wire_points(wire, project):
-    try:
-        points = wire.discretize(QuasiDeflection=0.2)
-    except (Part.OCCError, ValueError):
-        points = [vertex.Point for vertex in wire.OrderedVertexes]
+    points = []
+    for edge, start in _walked(wire):
+        along = _thinned(_sampled_points(edge))
+        if (along[0] - start).Length > (along[-1] - start).Length:
+            along.reverse()
+        # The next edge begins with this one's end.
+        points.extend(along[:-1])
     flat = [project(point) for point in points]
     if len(flat) > 1 and math.dist(flat[0], flat[-1]) < 1e-6:
         flat.pop()
@@ -358,24 +460,36 @@ def _polygon_face(points):
 
 
 def _face_outline(face):
-    return _wire_points(face.OuterWire, lambda point: (point.x, point.y))
+    """Return the corners of a flat polygon ``face``."""
+
+    return [(start.x, start.y) for _edge, start in _walked(face.OuterWire)]
 
 
 def _corners_and_middles(face):
     """Return the corners of a flat polygon ``face`` and its sides' middles."""
 
-    corners = [(vertex.X, vertex.Y) for vertex in face.OuterWire.OrderedVertexes]
+    corners = _face_outline(face)
     return corners + [
         ((x0 + x1) / 2.0, (y0 + y1) / 2.0)
         for (x0, y0), (x1, y1) in zip(corners, corners[1:] + corners[:1])
     ]
 
 
+def _past_box(points, outline):
+    """Tell whether any of ``points`` lies past the box of ``outline``."""
+
+    return any(
+        max(point[axis] for point in points) > max(point[axis] for point in outline) + _BOX_REACH
+        or min(point[axis] for point in points) < min(point[axis] for point in outline) - _BOX_REACH
+        for axis in (0, 1)
+    )
+
+
 def _along_sides(face, step=2.0):
     """Return points along the sides of a flat polygon ``face``, no more than
     ``step`` apart, its corners and the middles of its sides among them."""
 
-    corners = [(vertex.X, vertex.Y) for vertex in face.OuterWire.OrderedVertexes]
+    corners = _face_outline(face)
     points = []
     for (x0, y0), (x1, y1) in zip(corners, corners[1:] + corners[:1]):
         count = 2 * max(1, math.ceil(math.hypot(x1 - x0, y1 - y0) / step / 2.0))
@@ -414,15 +528,18 @@ def _seen_faces(piece, up, project):
         area = 0.5 * sum(
             x0 * y1 - x1 * y0 for (x0, y0), (x1, y1) in zip(points, points[1:] + points[:1])
         )
-        if abs(area) < 1.0:
+        if abs(area) < _LEAST_SEEN:
             continue
         if area < 0.0:
             # A face turned away is seen from behind.
             points.reverse()
         try:
-            seen.append(_polygon_face(points))
+            flat = _polygon_face(points)
         except (Part.OCCError, ValueError):
             continue
+        # Seen nearly edge-on, a bent face may cross itself.
+        if abs(area) >= 1.0 or flat.isValid():
+            seen.append(flat)
     return seen
 
 
@@ -475,6 +592,8 @@ def _flatten(kind, label, piece, normal, going=None):
         flat_going = going - up * going.dot(up)
         if flat_going.Length < 1e-6:
             flat_going = None
+    sampled = [_sampled_points(edge) for edge in piece.Edges]
+    reached = [point for points in sampled for point in _thinned(points)]
     if flat_going is not None:
         flat_going.normalize()
         along = flat_going.cross(up)
@@ -486,8 +605,14 @@ def _flatten(kind, label, piece, normal, going=None):
         else:
             angle = None
         if angle is None:
+            # The smallest rectangle lies along a side of the board's hull: a
+            # curve drawn with as few as its outline has may miss it by 10 mm.
             angle, _length, _width = _minimum_rectangle(
-                [(point.dot(first), point.dot(second)) for point in _outline_points(piece)]
+                [
+                    (point.dot(first), point.dot(second))
+                    for points in sampled
+                    for point in points
+                ]
             )
         along = first * math.cos(angle) + second * math.sin(angle)
         across = up.cross(along)
@@ -509,8 +634,13 @@ def _flatten(kind, label, piece, normal, going=None):
     # a board. The floor of a groove running out through the board's edge
     # has its corners on the outline, only its open side lies beyond it.
     marks = [_corners_and_middles(face) for face in faces[1:]]
-    beyond = set(points_beyond(set().union(*marks), outline, 0.5))
-    outside = [face for face, points in zip(faces[1:], marks) if not beyond.isdisjoint(points)]
+    beyond = set(points_beyond(set().union(*marks), outline, _OUTLINE_REACH))
+    outside = [
+        face
+        for face, points in zip(faces[1:], marks)
+        if not beyond.isdisjoint(points) or _past_box(points, outline)
+    ]
+    sides = []
     if outside:
         # All at once, then one by one what still reaches past the outline:
         # the kernel may make nothing of them all, as of a grooved tread with
@@ -522,21 +652,35 @@ def _flatten(kind, label, piece, normal, going=None):
         # not fuse leave the outline of the largest face.
         union = _joined(largest, outside)
         sides = [(face, _along_sides(face)) for face in outside]
-        area = 0.0
-        while union.Area > area + 1.0:
+        covered = _face_outline(union)
+        # Each pass but the last joins one of them at least.
+        for _pass in outside:
             area = union.Area
-            sides = [
-                (face, points)
-                for face, points in sides
-                if points_beyond(points, _face_outline(union), 0.5)
-            ]
-            for face, points in sides:
-                if points_beyond(points, _face_outline(union), 0.5):
+            waiting, sides = sides, []
+            for face, points in waiting:
+                if points_beyond(points, covered, _OUTLINE_REACH):
                     union = _joined(union, [face])
-        if union.Area > largest.Area + 1.0:
-            outline = _face_outline(union)
+                    covered = _face_outline(union)
+                    sides.append((face, points))
+            if union.Area <= area + 1e-6:
+                break
+        if union.Area > largest.Area + 1e-6:
+            outline = covered
+    # What lies past the outline is cut off, or another part is laid there:
+    # where the faces did not fuse, it goes round the whole part instead.
+    reached = {project(point) for point in reached}
+    hulled = bool(points_beyond(reached.difference(outline), outline, _OUTLINE_REACH)) or any(
+        points_beyond(points, outline, _OUTLINE_REACH) for _face, points in sides
+    )
+    if hulled:
+        outline = _convex_hull(reached)
     x0 = min(x for x, _y in outline)
     y0 = min(y for _x, y in outline)
+    reached.update(outline)
+    size = tuple(
+        max(point[axis] for point in reached) - min(point[axis] for point in reached)
+        for axis in (0, 1)
+    )
     outline = [(x - x0, y - y0) for x, y in outline]
     surface = max(face.CenterOfMass.dot(up) for face, _n, _l in parallel)
     underside = min(face.CenterOfMass.dot(up) for face, _n, _l in parallel)
@@ -555,7 +699,7 @@ def _flatten(kind, label, piece, normal, going=None):
     nosing_low = True
     if kind == "Tread" and flat_going is None:
         # Not told where it is walked up: taken for its longest edge.
-        lines = [edge for edge in piece.Edges if edge.Curve.TypeId == "Part::GeomLine"]
+        lines = [edge for edge in piece.Edges if _is_straight(edge)]
         if lines:
             centre = project(max(lines, key=lambda edge: edge.Length).CenterOfMass)[1] - y0
             nosing_low = centre <= (max(y for _x, y in outline)) / 2.0
@@ -568,6 +712,8 @@ def _flatten(kind, label, piece, normal, going=None):
         back_pockets,
         nosing_low,
         frame=(along * x0 + across * y0, along, across),
+        size=size,
+        hulled=hulled,
     )
 
 
@@ -711,6 +857,131 @@ def _bent_board(kind, label, shape):
     )
 
 
+def _made_thickness(part):
+    """Return how thick a stringer ``part`` is made, 0 where it does not tell."""
+
+    made = getattr(part, "Thickness", None)
+    return float(getattr(made, "Value", made or 0.0))
+
+
+def _slab(shape, normal, level, thickness):
+    """Return the ``thickness`` of space under the plane facing ``normal`` at
+    ``level``, reaching past ``shape`` all round."""
+
+    first, second = _frame(normal)
+    size = shape.BoundBox.DiagonalLength * 2.0
+    center = shape.BoundBox.Center
+    corner = (
+        normal * (level - thickness)
+        - first * size / 2.0
+        - second * size / 2.0
+        + first * center.dot(first)
+        + second * center.dot(second)
+    )
+    corners = [
+        corner,
+        corner + first * size,
+        corner + first * size + second * size,
+        corner + second * size,
+        corner,
+    ]
+    return Part.Face(Part.makePolygon(corners)).extrude(normal * thickness)
+
+
+def _tenon_stands_out(shape, normal, made):
+    """Tell whether ``shape`` is a board ``made`` thick, its sides facing
+    ``normal``, that only tenons stand out of sideways."""
+
+    if len(shape.Solids) != 1:
+        # A scrap apart from the board is no tenon.
+        return False
+    face, facing = max(
+        (item for item in _planar_faces(shape) if abs(abs(item[1].dot(normal)) - 1.0) < 1e-6),
+        key=lambda item: item[0].Area,
+    )
+    if abs(_depth_under(shape, face, facing) - made) > 0.5:
+        return False
+    try:
+        outside = shape.cut(_slab(shape, facing, face.CenterOfMass.dot(facing), made)).Solids
+    except (Part.OCCError, ValueError):
+        return False
+
+    def reach(solid, direction):
+        places = [vertex.Point.dot(direction) for vertex in solid.Vertexes]
+        return max(places) - min(places)
+
+    # No tenon is longer than this, seen from above, whichever way it runs, and
+    # none stand out of both sides.
+    longest = TENON_MAXIMUM_DEPTH + 0.5
+    level = facing.cross(FreeCAD.Vector(0.0, 0.0, 1.0))
+    return (
+        bool(outside)
+        and reach(shape, facing) <= made + longest
+        and all(reach(solid, level) <= longest for solid in outside)
+    )
+
+
+def _warnings(stair, piece):
+    """Return what to warn of about ``piece``: that it is cut without its
+    notches, or not listed as thick as its part is made."""
+
+    shape = piece.source.Shape
+    found = []
+    if piece.hulled:
+        if len(shape.Solids) > 1:
+            message = translate(
+                "BIM",
+                "{}: a piece of it lies apart from the rest. It is laid out and cut with straight"
+                " lines round them all, without any notches. Check it before cutting it.",
+            )
+        else:
+            message = translate(
+                "BIM",
+                "{}: no outline was found that holds all of it. It is laid out and cut with"
+                " straight lines round it, without any notches. Check it before cutting it.",
+            )
+        found.append(message.format(piece.label))
+    made = _made_thickness(piece.source)
+    if piece.kind != "Stringer" or made <= 0.0 or abs(piece.thickness - made) <= 0.5:
+        return found
+    # A curved board lies flat in no plane its tenons could stand out of.
+    tenon = False
+    if piece.frame is not None and getattr(stair, "StringerJoinery", True):
+        _origin, along, across = piece.frame
+        tenon = _tenon_stands_out(shape, along.cross(across), made)
+    if tenon:
+        message = translate(
+            "BIM",
+            "{}: listed {:.0f} mm long, {:.0f} mm wide and {:.0f} mm thick, as a tenon stands"
+            " out sideways from the board, which is {:.0f} mm thick. Check its size before"
+            " cutting it.",
+        )
+    else:
+        message = translate(
+            "BIM",
+            "{}: listed {:.0f} mm long, {:.0f} mm wide and {:.0f} mm thick, but it is made"
+            " {:.0f} mm thick. Check its size before cutting it.",
+        )
+    found.append(
+        message.format(piece.label, piece.length, piece.width, piece.thickness, made)
+    )
+    return found
+
+
+def _warn_once(stair, pieces):
+    """Give the warnings about ``pieces``, each once while it holds and not
+    with every list made of ``stair``."""
+
+    found = [
+        (piece.source.Name, message) for piece in pieces for message in _warnings(stair, piece)
+    ]
+    given = getattr(stair.Proxy, "_bom_warnings", ())
+    for warning in found:
+        if warning not in given:
+            FreeCAD.Console.PrintWarning(warning[1] + "\n")
+    stair.Proxy._bom_warnings = found
+
+
 def flat_pieces(stair):
     """Return the ``FlatPiece`` of every board of the stair's members.
 
@@ -726,7 +997,7 @@ def flat_pieces(stair):
             bent.source = part
             pieces.append(bent)
             continue
-        boards = _board_pieces(part.Shape)
+        boards = _board_pieces(part.Shape, _made_thickness(part))
         if kind != "Stringer":
             # Only stringers are made of several boards: the narrow strip a
             # groove for a riser leaves along a tread's nosing is not one.
@@ -739,6 +1010,7 @@ def flat_pieces(stair):
             if flat is not None:
                 flat.source = part
                 pieces.append(flat)
+    _warn_once(stair, pieces)
     pieces.extend(wedge_pieces(stair))
     return pieces
 

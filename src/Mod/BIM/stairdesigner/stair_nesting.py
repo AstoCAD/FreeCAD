@@ -226,11 +226,24 @@ def points_beyond(points, outline, reach):
     or more from it."""
 
     edges = _edges(outline)
+    # What ``point_in_outline`` asks of each side, readied once for them all.
+    sides = [
+        (min(y1, y2), max(y1, y2), x1, y1, (x2 - x1) / (y2 - y1))
+        for (x1, y1), (x2, y2) in zip(outline, outline[1:] + outline[:1])
+        if y1 != y2
+    ]
+
+    def inside(x, y):
+        found = False
+        for low, high, x1, y1, slope in sides:
+            if low <= y < high and x < x1 + (y - y1) * slope:
+                found = not found
+        return found
+
     return [
         point
         for point in points
-        if _vertex_distance((point,), edges, reach) == math.inf
-        and not point_in_outline(point, outline)
+        if not inside(*point) and _vertex_distance((point,), edges, reach) == math.inf
     ]
 
 

@@ -4306,15 +4306,309 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
                 # The outline is measured from the frame's origin, along
                 # its axes: the part reaches as far as the outline does.
                 points = [
-                    point for edge in shape.Edges for point in edge.discretize(Deflection=0.05)
+                    point for edge in shape.Edges for point in edge.discretize(Deflection=0.01)
                 ]
-                # Less than half a millimetre past the board's largest
-                # face is not told from it.
                 for axis, size in ((along, piece.length), (across, piece.width)):
                     reach = [point.dot(axis) for point in points]
-                    self.assertAlmostEqual(min(reach), origin.dot(axis), delta=0.5)
-                    self.assertAlmostEqual(max(reach) - min(reach), size, delta=0.5)
+                    self.assertAlmostEqual(min(reach), origin.dot(axis), delta=0.1)
+                    self.assertAlmostEqual(max(reach) - min(reach), size, delta=0.1)
         self.assertGreater(checked, 10)
+
+    def _check_board_sizes(self, stair, count):
+        """Hold each straight board's listed size against the exact box of
+        its part along the same axes."""
+
+        from stairdesigner.stair_bom import flat_pieces
+
+        pieces = [piece for piece in flat_pieces(stair) if piece.kind == "Stringer"]
+        self.assertEqual(len(pieces), count)
+        for piece in pieces:
+            with self.subTest(board=piece.label):
+                self.assertAlmostEqual(piece.thickness, piece.source.Thickness.Value, places=3)
+                origin, along, across = piece.frame
+                turned = FreeCAD.Matrix(
+                    *along, -origin.dot(along),
+                    *across, -origin.dot(across),
+                    *along.cross(across), 0.0,
+                )  # fmt: skip
+                box = piece.source.Shape.transformGeometry(turned).optimalBoundingBox(False, False)
+                self.assertAlmostEqual(box.XMin, 0.0, delta=0.1)
+                self.assertAlmostEqual(box.XMax, piece.length, delta=0.1)
+                self.assertAlmostEqual(box.YMin, 0.0, delta=0.1)
+                self.assertAlmostEqual(box.YMax, piece.width, delta=0.1)
+
+    def test_boards_are_listed_with_their_tenons(self):
+        # At 89 degrees a bevel 0.34 mm long links two tenons to their boards:
+        # left out as too small, it left out the tenons, 12 mm of the length.
+        boards = dict.fromkeys(("LeftStringerType", "RightStringerType"), "Housed stringer")
+        turned = {**boards, "Angle": 89.0}
+        stair = self._turning_stair(
+            boards, turned, turned, FlightLength=2300.0, StringerCornerBlock="Lower board"
+        )
+        self._check_board_sizes(stair, 6)
+
+    def test_boards_are_listed_with_the_belly_of_an_s_shaped_edge(self):
+        from stairdesigner.stair_bom import flat_pieces
+        from stairdesigner.stair_nesting import polygon_area
+
+        # Such an edge crosses its chord in the middle, where the kernel
+        # measures how far it leaves it, and was taken for a straight one.
+        boards = dict.fromkeys(("LeftStringerType", "RightStringerType"), "Notched stringer")
+        stair = self._turning_stair(boards, boards, boards, FlightLength=1500.0)
+        self._check_board_sizes(stair, 6)
+        # Their outlines still show the notches: a hull round them does not.
+        for piece in flat_pieces(stair):
+            if piece.kind == "Stringer":
+                drawn = abs(polygon_area(piece.outline)) * piece.thickness
+                self.assertLess(drawn, piece.source.Shape.Volume * 1.1, piece.label)
+
+    def test_a_board_with_spline_sides_is_not_listed_on_its_edge(self):
+        # Both flat sides of the short board beside this landing are splines:
+        # its top edge, 40 mm wide, was taken for its side.
+        stair = make_stair(floor_height=2720.0, flight_length=1890.0, width=900.0, steps=16)
+        stair.Proxy._updating = True
+        try:
+            resize_flights(stair, 3, length=1890.0, width=900.0, rotations=["Left", "Left"])
+            flights = get_flights(stair)
+            landing = flights[1]
+            landing.FlightType = "Straight landing"
+            landing.Angle = 120.0
+            landing.EntryDirection = "From left"
+            landing.ExitDirection = "To left"
+            landing.LeftLength = landing.RightLength = 2000.0
+            for flight in flights:
+                flight.LeftStringerType = flight.RightStringerType = "Housed stringer"
+            stair.StringerCornerBlock = "Upper board"
+        finally:
+            stair.Proxy._updating = False
+        stair.Proxy.rebuild(stair, allow_structure_changes=True)
+        self.document.recompute()
+        boards = stair.StringersGroup.Group
+        self.assertTrue(
+            any(
+                sum(face.Area for face in board.Shape.Faces if "BSpline" in face.Surface.TypeId)
+                > board.Shape.Area / 2.0
+                for board in boards
+            )
+        )
+        self._check_board_sizes(stair, 6)
+
+    def _list_with_board(self, shape):
+        """Return a housed stair's first board as listed when it has ``shape``,
+        and the warnings given when the list is made twice."""
+
+        from stairdesigner import stair_bom
+
+        boards = dict.fromkeys(("LeftStringerType", "RightStringerType"), "Housed stringer")
+        stair = self._turning_stair(boards)
+        with patch.object(stair_bom, "FreeCAD", wraps=FreeCAD) as console:
+            stair_bom.flat_pieces(stair)
+            console.Console.PrintWarning.assert_not_called()
+            board = stair.StringersGroup.Group[0]
+            self.assertAlmostEqual(board.Thickness.Value, 40.0)
+            board.Shape = shape
+            stair_bom.flat_pieces(stair)
+            pieces = [piece for piece in stair_bom.flat_pieces(stair) if piece.source is board]
+        messages = [call.args[0] for call in console.Console.PrintWarning.call_args_list]
+        for message in messages:
+            self.assertIn(board.Label, message)
+        self.assertEqual(len(pieces), 1)
+        return pieces[0], messages
+
+    def test_a_board_not_listed_as_thick_as_it_is_made_is_told(self):
+        from stairdesigner import stair_bom
+
+        piece, messages = self._list_with_board(Part.makeBox(900.0, 300.0, 370.0))
+        self.assertAlmostEqual(piece.thickness, 300.0)
+        self.assertEqual(len(messages), 1)
+        self.assertNotIn("tenon", messages[0])
+
+        # The board is as thick as made, only its tenon stands out.
+        tenon = Part.makeBox(30.0, 12.0, 80.0, FreeCAD.Vector(800.0, 40.0, 100.0))
+        piece, messages = self._list_with_board(Part.makeBox(900.0, 40.0, 300.0).fuse(tenon))
+        self.assertAlmostEqual(piece.thickness, 52.0)
+        self.assertEqual(len(messages), 1)
+        self.assertIn("tenon", messages[0])
+        self.assertIn("Check its size before cutting it", messages[0])
+
+        # No tenon is as long as these, out of the board or along it.
+        for length, height in ((30.0, 70.0), (200.0, 12.0)):
+            with self.subTest(length=length):
+                block = Part.makeBox(length, height, 80.0, FreeCAD.Vector(600.0, 40.0, 100.0))
+                board = Part.makeBox(900.0, 40.0, 300.0).fuse(block)
+                _piece, messages = self._list_with_board(board)
+                self.assertEqual(len(messages), 1)
+                self.assertNotIn("tenon", messages[0])
+
+        # Nor do any stand out of both sides at once, or lie apart from the board.
+        board = Part.makeBox(900.0, 40.0, 300.0)
+        blocks = [
+            Part.makeBox(50.0, 60.0, 300.0, FreeCAD.Vector(400.0, y, 0.0)) for y in (-60.0, 40.0)
+        ]
+        scrap = Part.makeBox(30.0, 12.0, 80.0, FreeCAD.Vector(800.0, 55.0, 100.0))
+        for shape, thickness in (
+            (board.fuse(blocks), 160.0),
+            (Part.makeCompound([board, scrap]), 67.0),
+        ):
+            with self.subTest(thickness=thickness):
+                piece, messages = self._list_with_board(shape)
+                self.assertAlmostEqual(piece.thickness, thickness)
+                self.assertEqual(len(messages), 1)
+                self.assertNotIn("tenon", messages[0])
+        self.assertFalse(stair_bom._tenon_stands_out(board, FreeCAD.Vector(0.0, 1.0, 0.0), 40.0))
+
+    def test_a_curved_board_not_listed_as_thick_as_it_is_made_is_told(self):
+        from stairdesigner import stair_bom
+
+        boards = dict.fromkeys(("LeftStringerType", "RightStringerType"), "Housed stringer")
+        stair = self._turning_stair({**self._CIRCULAR_FLIGHT, **boards})
+        board = stair.StringersGroup.Group[0]
+        board.Thickness = board.Thickness.Value + 10.0
+        with patch.object(stair_bom, "FreeCAD", wraps=FreeCAD) as console:
+            pieces = [piece for piece in stair_bom.flat_pieces(stair) if piece.source is board]
+        self.assertEqual([piece.bent for piece in pieces], [True])
+        messages = [call.args[0] for call in console.Console.PrintWarning.call_args_list]
+        self.assertEqual(len(messages), 1)
+        self.assertIn(board.Label, messages[0])
+        self.assertIn("Check its size before cutting it", messages[0])
+        self.assertNotIn("tenon", messages[0])
+
+    def test_a_warning_about_a_board_comes_again_once_it_has_gone(self):
+        from stairdesigner import stair_bom
+
+        boards = dict.fromkeys(("LeftStringerType", "RightStringerType"), "Housed stringer")
+        stair = self._turning_stair(boards)
+        board = stair.StringersGroup.Group[0]
+        right, wrong = board.Shape.copy(), Part.makeBox(900.0, 300.0, 370.0)
+        counts = []
+        for shape in (wrong, wrong, right, wrong):
+            board.Shape = shape
+            with patch.object(stair_bom, "FreeCAD", wraps=FreeCAD) as console:
+                stair_bom.flat_pieces(stair)
+            counts.append(console.Console.PrintWarning.call_count)
+        self.assertEqual(counts, [1, 0, 0, 1])
+
+    def test_boards_are_cut_whole_and_with_their_notches(self):
+        from stairdesigner import stair_bom
+        from stairdesigner.stair_nesting import points_beyond, polygon_area
+
+        notched = Part.makeBox(900.0, 300.0, 40.0).cut(
+            Part.makeBox(200.0, 100.0, 40.0, FreeCAD.Vector(300.0, 200.0, 0.0))
+        )
+        piece, messages = self._list_with_board(notched)
+        self.assertEqual(messages, [])
+        self.assertAlmostEqual(abs(polygon_area(piece.outline)), 250000.0, delta=1.0)
+
+        # So does one with bits standing out, too small to add a square
+        # millimetre together, in neither of its two large faces.
+        board = notched
+        for x, wide, out in ((50.0, 4.0, 0.2), (100.0, 1.5, 0.5), (150.0, 0.1, 0.3)):
+            corners = ((x, 300.0), (x + wide, 300.0), (x + wide / 2.0, 300.0 + out), (x, 300.0))
+            plan = Part.makePolygon([FreeCAD.Vector(*corner, 10.0) for corner in corners])
+            board = board.fuse(Part.Face(plan).extrude(FreeCAD.Vector(0.0, 0.0, 20.0)))
+        self.assertEqual(len(board.Solids), 1)
+        piece, messages = self._list_with_board(board)
+        self.assertEqual(messages, [])
+        self.assertAlmostEqual(abs(polygon_area(piece.outline)), 250000.8, delta=0.1)
+        self.assertAlmostEqual(piece.width, 300.5, places=3)
+
+        # And one with a bit on top of a smaller one, where the kernel makes
+        # nothing of them all at once.
+        board = notched
+        for y, height in ((300.0, 0.3), (300.3, 0.7)):
+            board = board.fuse(Part.makeBox(1.0, height, 20.0, FreeCAD.Vector(600.0, y, 10.0)))
+        self.assertEqual(len(board.Solids), 1)
+        joined = stair_bom._joined
+        with patch.object(
+            stair_bom,
+            "_joined",
+            lambda face, others: joined(face, others) if len(others) == 1 else face,
+        ):
+            piece, messages = self._list_with_board(board)
+        self.assertEqual(messages, [])
+        self.assertAlmostEqual(abs(polygon_area(piece.outline)), 250001.0, delta=0.1)
+        self.assertAlmostEqual(piece.width, 301.0, places=3)
+
+        # A tenon apart from its board joins no outline: left out, it was cut
+        # off, and another part could be laid over it.
+        tenon = Part.makeBox(50.0, 100.0, 40.0, FreeCAD.Vector(910.0, 100.0, 0.0))
+        piece, messages = self._list_with_board(Part.makeCompound([notched, tenon]))
+        self.assertEqual(len(messages), 1)
+        self.assertAlmostEqual(piece.length, 960.0, places=3)
+        origin, along, across = piece.frame
+        corners = [
+            ((point - origin).dot(along), (point - origin).dot(across))
+            for point in (vertex.Point for vertex in piece.source.Shape.Vertexes)
+        ]
+        self.assertEqual(points_beyond(corners, piece.outline, 0.01), [])
+
+    def test_a_board_with_slanted_ends_is_listed_from_tip_to_tip(self):
+        # Its two sides are as long, one 0.1 mm further along than the other.
+        side = Part.makePolygon(
+            [
+                FreeCAD.Vector(*point)
+                for point in (
+                    (0.0, 0.0, 0.0),
+                    (900.0, 0.0, 0.0),
+                    (900.1, 0.0, 40.0),
+                    (0.1, 0.0, 40.0),
+                    (0.0, 0.0, 0.0),
+                )
+            ]
+        )
+        board = Part.Face(side).extrude(FreeCAD.Vector(0.0, 300.0, 0.0))
+        piece, messages = self._list_with_board(board)
+        self.assertEqual(messages, [])
+        self.assertAlmostEqual(max(x for x, _y in piece.outline), 900.1, places=3)
+        self.assertAlmostEqual(piece.length, 900.1, places=3)
+
+        # What the outline is a hair short of is still listed.
+        chip = Part.makeBox(0.08, 300.0, 40.0, FreeCAD.Vector(900.02, 0.0, 0.0))
+        whole = Part.makeCompound([Part.makeBox(900.0, 300.0, 40.0), chip])
+        piece, messages = self._list_with_board(whole)
+        self.assertEqual(messages, [])
+        self.assertAlmostEqual(max(x for x, _y in piece.outline), 900.0, places=3)
+        self.assertAlmostEqual(piece.length, 900.1, places=3)
+
+    def test_a_thin_cheek_across_a_board_is_not_a_board(self):
+        cheek = Part.makeBox(5.0, 300.0, 140.0, FreeCAD.Vector(400.0, 0.0, 40.0))
+        piece, _messages = self._list_with_board(Part.makeBox(900.0, 300.0, 40.0).fuse(cheek))
+        self.assertAlmostEqual(piece.length, 900.0, places=3)
+
+    def test_a_board_with_an_edge_without_a_curve_is_listed(self):
+        ball = Part.makeSphere(15.0, FreeCAD.Vector(450.0, 150.0, 40.0))
+        shape = Part.makeBox(900.0, 300.0, 40.0).fuse(ball)
+
+        def has_curve(edge):
+            try:
+                return bool(edge.Curve)
+            except TypeError:
+                return False
+
+        self.assertFalse(all(has_curve(edge) for edge in shape.Edges))
+        piece, _messages = self._list_with_board(shape)
+        self.assertAlmostEqual(piece.length, 900.0, places=3)
+
+    def test_treads_with_many_edges_keep_their_outline(self):
+        # The kernel walks two of the 82 edges of a face of theirs, and stops.
+        from stairdesigner import stair_bom
+        from stairdesigner.stair_nesting import polygon_area
+
+        stair = self._turning_stair(
+            self._CIRCULAR_FLIGHT,
+            StairType="Concrete",
+            StepsEnabled=True,
+            RiserUpperOffset=-8.0,
+            RiserLowerOffset=-6.0,
+        )
+        treads = [piece for piece in stair_bom.flat_pieces(stair) if piece.kind == "Tread"]
+        self.assertGreater(len(treads), 12)
+        for piece in treads[1:13]:
+            with self.subTest(tread=piece.label):
+                self.assertFalse(piece.hulled)
+                hull = stair_bom._convex_hull(piece.outline)
+                hollow = abs(polygon_area(hull)) - abs(polygon_area(piece.outline))
+                self.assertGreater(hollow, 500.0)
 
     def _drawn(self, page):
         view = next(view for view in page.Views if view.TypeId == "TechDraw::DrawViewPart")
