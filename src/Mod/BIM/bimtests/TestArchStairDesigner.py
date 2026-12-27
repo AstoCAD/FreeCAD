@@ -56,6 +56,7 @@ from stairdesigner.object_factory import make_stair, resize_flights
 from stairdesigner.object_proxies import ViewProviderComponentGroup
 from stairdesigner.object_stair import StairProxy
 from stairdesigner.object_utils import (
+    _flight_path_specs,
     flight_side_length_difference,
     get_flights,
     sync_all_flight_side_lengths,
@@ -10833,6 +10834,139 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
                 self._assert_no_part_overlaps(stair)
                 if stringer_type != "None":
                     self._assert_treads_carried(stair)
+
+    @staticmethod
+    def _stair_outline(stair):
+        """The plan of a stair with a straight landing, its corners filled."""
+
+        flights = get_flights(stair)
+        return make_tangent_stair_footprint(
+            _flight_path_specs(flights), [str(flight.TurnType) for flight in flights[1:]]
+        )
+
+    def _uncovered_floor(self, stair):
+        """What no finished tread covers of the stair's outline, in mm2."""
+
+        steps = []
+        for tread in self._steps_by_index(stair, "Tread").values():
+            middle = (tread.BoundBox.ZMin + tread.BoundBox.ZMax) / 2.0
+            for wire in tread.slice(FreeCAD.Vector(0.0, 0.0, 1.0), middle):
+                face = Part.Face(wire)
+                face.translate(FreeCAD.Vector(0.0, 0.0, -middle))
+                steps.append(face)
+        return self._stair_outline(stair).cut(steps).Area
+
+    def test_steps_beside_a_landing_fill_a_mitred_corner_once(self):
+        tangent = import_module("stairdesigner.geometry_tangent")
+        flight, landing = ("Straight", "Straight landing")
+        for angle, rotation, widths, turn in itertools.product(
+            (45.0, 60.0, 90.0, 120.0, 135.0),
+            ("Left", "Right"),
+            ((900.0, 900.0), (1000.0, 800.0)),
+            ("Landing", "Herse balancing"),
+        ):
+            with self.subTest(angle=angle, rotation=rotation, widths=widths, turn=turn):
+                first, second = widths
+                specs = (
+                    (flight, 1890.0, first, 0.0, "Left"),
+                    (flight, 1890.0, second, angle, rotation),
+                    (landing, 1000.0, second, 90.0, "Left", "Straight", "Straight"),
+                    (flight, 1890.0, second, 0.0, "Left"),
+                )
+                turns = [turn, "Landing", "Landing"]
+                outline = make_tangent_stair_footprint(specs, turns)
+                # The landing goes straight on: flights alone have this outline.
+                heading = angle if rotation == "Left" else -angle
+                plain = make_stair_footprint(((1890.0, first, 0.0), (4780.0, second, heading)))
+                self.assertAlmostEqual(
+                    outline.Area, 1890.0 * first + 4780.0 * second, delta=1.0
+                )
+                self.assertLess(outline.cut(plain).Area + plain.cut(outline).Area, 1.0)
+
+                sections, _going = tangent.tangent_flight_sections(specs, 16, 1.0, turns)
+                sections = fit_tangent_sections_to_footprint(sections, outline)
+                steps = tangent_tread_faces(sections, specs, turns)
+                self.assertEqual(len(steps), len(sections) - 1)
+                self.assertAlmostEqual(
+                    sum(step.Area for step in steps), outline.Area, delta=1.0
+                )
+                self.assertLess(outline.cut(steps).Area, 1.0)
+
+    def test_a_short_flight_between_corners_keeps_its_steps(self):
+        # The mitres of the two corners cross on its inside.
+        for length in (60.0, 300.0, 800.0):
+            for angle in (60.0, 90.0):
+                with self.subTest(length=length, angle=angle):
+                    specs = (
+                        ("Straight", 1890.0, 900.0, 0.0, "Left"),
+                        ("Straight", length, 900.0, angle, "Left"),
+                        ("Straight", 1890.0, 900.0, angle, "Left"),
+                        ("Straight landing", 1000.0, 900.0, 90.0, "Left", "Straight", "Straight"),
+                    )
+                    outline = make_tangent_stair_footprint(specs, ["Landing"] * 3)
+                    self.assertEqual(len(outline.Faces), 1)
+                    for x, y in ((1000.0, 100.0), (1800.0, 440.0), (2000.0, 100.0)):
+                        self.assertTrue(
+                            outline.isInside(FreeCAD.Vector(x, y, 0.0), 1e-3, True)
+                        )
+
+    def test_corner_steps_cover_the_corner_on_a_stair_with_a_landing(self):
+        landing = {"FlightType": "Straight landing", "LeftLength": 1000.0}
+        bare = self._both_stringers("None")
+        for turn, angle, flights in (
+            ("Landing", 90.0, lambda corner: ({}, corner, landing, {})),
+            ("Herse balancing", 90.0, lambda corner: ({}, corner, landing, {})),
+            ("Landing", 60.0, lambda corner: ({}, corner, landing, {})),
+            ("Herse balancing", 45.0, lambda corner: ({}, corner, landing, {})),
+            ("Herse balancing", 120.0, lambda corner: ({}, corner, landing, {})),
+            ("Landing", 120.0, lambda corner: ({"Width": 1000.0}, corner, landing, {})),
+            # The landing first, and the corner behind the last landing.
+            ("Landing", 90.0, lambda corner: (landing, {}, corner)),
+            ("Herse balancing", 90.0, lambda corner: ({}, landing, {}, corner)),
+        ):
+            for stair_type in ("Wood", "Concrete"):
+                with self.subTest(turn=turn, angle=angle, stair_type=stair_type):
+                    corner = {"TurnType": turn, "Angle": angle}
+                    parts = [{**bare, **values} for values in flights(corner)]
+                    if stair_type == "Concrete" and parts[0].get("FlightType"):
+                        # A landing on the floor has no concrete.
+                        continue
+                    stair = self._turning_stair(*parts, StairType=stair_type)
+                    self.assertNotIn("outline open", stair.GeometryStatus)
+                    if stair_type == "Wood":
+                        self.assertLess(self._uncovered_floor(stair), 100.0)
+                        for tread in self._steps_by_index(stair, "Tread").values():
+                            self.assertEqual(len(tread.Solids), 1)
+                        continue
+                    # Seen from above the concrete reaches into every corner.
+                    outline = self._stair_outline(stair)
+                    for vertex, x, y in itertools.product(
+                        outline.OuterWire.Vertexes, (-60.0, 60.0), (-60.0, 60.0)
+                    ):
+                        foot = vertex.Point + FreeCAD.Vector(x, y, 0.0)
+                        if outline.isInside(foot, 1e-3, False):
+                            column = Part.makeLine(foot, foot + FreeCAD.Vector(0.0, 0.0, 4000.0))
+                            self.assertLess(
+                                stair.ConcreteGeometry.Shape.distToShape(column)[0], 1e-6
+                            )
+
+    def test_an_open_floor_is_named_in_the_status(self):
+        def half_a_step(*args):
+            faces = tangent_tread_faces(*args)
+            box = faces[2].BoundBox
+            faces[2] = faces[2].common(
+                Part.makePlane(box.XLength / 2.0, box.YLength, FreeCAD.Vector(box.XMin, box.YMin, 0.0))
+            ).Faces[0]
+            return faces
+
+        landing = {"FlightType": "Straight landing", "LeftLength": 1000.0}
+        with patch(
+            "stairdesigner.object_stair_base.tangent_tread_faces", side_effect=half_a_step
+        ):
+            stair = self._turning_stair({}, landing, {})
+            self.assertIn("outline open", stair.GeometryStatus)
+        stair.Proxy.rebuild(stair, allow_structure_changes=True)
+        self.assertNotIn("outline open", stair.GeometryStatus)
 
     def _stair_with_a_length_formula(self, sides=("LeftLength",), index=0):
         """A stair as in an older document: the sides of a flight differ for

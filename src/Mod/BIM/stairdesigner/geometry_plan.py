@@ -12,6 +12,7 @@ import Part
 from .geometry_core import (
     BalancedSection,
     _cross,
+    _dot,
     _shifted,
 )
 
@@ -1680,6 +1681,14 @@ def make_tangent_stair_footprint(
 
     if not flight_specs:
         return Part.Shape()
+    faces, _modes = _tangent_flight_faces(flight_specs, turn_types, start_angle, end_angle)
+    return _fuse_plan_faces(faces)
+
+
+def _tangent_flight_faces(flight_specs, turn_types=None, start_angle=0.0, end_angle=0.0):
+    """Return the plan face of each flight of a mixed path, mitred with the next
+    one at the corner they share, and how the flights join there."""
+
     specs, primitives = _tangent_path_primitives(flight_specs)
     corner_types = list(turn_types or [])
     corner_types.extend(
@@ -1688,147 +1697,166 @@ def make_tangent_stair_footprint(
     modes = _tangent_junction_modes(
         primitives, corner_types[: len(specs) - 1]
     )
-    start_extensions = [0.0] * len(primitives)
-    end_extensions = [0.0] * len(primitives)
+
+    def side_point(primitive, point, side, offset=0.0):
+        direction = primitive["tangent"]
+        across = side * primitive["width"] / 2.0
+        along = side * offset
+        return (
+            point[0] - direction[1] * across + direction[0] * along,
+            point[1] + direction[0] * across + direction[1] * along,
+        )
+
+    # The start and end of each flight's left and right side.
+    sides = []
+    for index, primitive in enumerate(primitives):
+        half_width = primitive["width"] / 2.0
+        start_offset = end_offset = 0.0
+        if index == 0:
+            start_offset = half_width * _safe_angle_tangent(start_angle)
+        if index == len(primitives) - 1:
+            end_offset = half_width * _safe_angle_tangent(end_angle)
+        start = primitive.get("face_start", primitive["start"])
+        end = primitive.get("face_end", primitive["end"])
+        sides.append(
+            [
+                [
+                    side_point(primitive, start, side, start_offset),
+                    side_point(primitive, end, side, end_offset),
+                ]
+                for side in (1.0, -1.0)
+            ]
+        )
+    mitred = [[list(points) for points in flight] for flight in sides]
     for index, mode in enumerate(modes):
         if mode == "Tangent":
             continue
-        incoming = primitives[index]
-        outgoing = primitives[index + 1]
-        turn_sine = abs(_cross(incoming["end_tangent"], outgoing["tangent"]))
-        end_extensions[index] = outgoing["width"] / (2.0 * turn_sine)
-        start_extensions[index + 1] = incoming["width"] / (2.0 * turn_sine)
+        incoming = primitives[index]["tangent"]
+        outgoing = primitives[index + 1]["tangent"]
+        for side in (0, 1):
+            corner = _line_intersection(
+                sides[index][side][1], incoming, sides[index + 1][side][0], outgoing
+            )
+            if corner is not None:
+                mitred[index][side][1] = corner
+                mitred[index + 1][side][0] = corner
 
     faces = []
-    for index, primitive in enumerate(primitives):
+    for primitive, plain, (left, right) in zip(primitives, sides, mitred):
         if primitive["type"] == "Circular":
             faces.append(_circular_primitive_face(primitive))
-        else:
-            direction = primitive["tangent"]
-            normal = (-direction[1], direction[0])
-            primitive_start = primitive.get(
-                "face_start", primitive["start"]
+            continue
+        direction = primitive["tangent"]
+        # On the inside of two corners close together the mitres cross: the
+        # flights beside it cover what its plain side leaves there.
+        left, right = (
+            points
+            if _dot(
+                (points[1][0] - points[0][0], points[1][1] - points[0][1]), direction
             )
-            primitive_end = primitive.get("face_end", primitive["end"])
-            start = (
-                primitive_start[0] - direction[0] * start_extensions[index],
-                primitive_start[1] - direction[1] * start_extensions[index],
-            )
-            end = (
-                primitive_end[0] + direction[0] * end_extensions[index],
-                primitive_end[1] + direction[1] * end_extensions[index],
-            )
-            half_width = primitive["width"] / 2.0
-            start_offset = 0.0
-            end_offset = 0.0
-            if index == 0:
-                start_offset = half_width * _safe_angle_tangent(start_angle)
-            if index == len(primitives) - 1:
-                end_offset = half_width * _safe_angle_tangent(end_angle)
-            faces.append(
-                _horizontal_face(
-                    (
-                        (
-                            start[0]
-                            + normal[0] * half_width
-                            + direction[0] * start_offset,
-                            start[1]
-                            + normal[1] * half_width
-                            + direction[1] * start_offset,
-                        ),
-                        (
-                            end[0]
-                            + normal[0] * half_width
-                            + direction[0] * end_offset,
-                            end[1]
-                            + normal[1] * half_width
-                            + direction[1] * end_offset,
-                        ),
-                        (
-                            end[0]
-                            - normal[0] * half_width
-                            - direction[0] * end_offset,
-                            end[1]
-                            - normal[1] * half_width
-                            - direction[1] * end_offset,
-                        ),
-                        (
-                            start[0]
-                            - normal[0] * half_width
-                            - direction[0] * start_offset,
-                            start[1]
-                            - normal[1] * half_width
-                            - direction[1] * start_offset,
-                        ),
-                    ),
-                    0.0,
-                )
-            )
-    return _fuse_plan_faces(faces)
+            > 1e-6
+            else straight
+            for points, straight in zip((left, right), plain)
+        )
+        faces.append(_horizontal_face((left[0], left[1], right[1], right[0]), 0.0))
+    return faces, modes
 
 
-def tangent_tread_faces(sections, flight_specs):
-    """Return tread cells clipped to their own tangent-path primitive.
+def tangent_tread_faces(
+    sections, flight_specs, turn_types=None, start_angle=0.0, end_angle=0.0
+):
+    """Return tread cells clipped to their own flight.
 
     Explicit landing flights introduce internal plan seams, so their cells
     cannot be recovered by walking only the outer wire of the stair union.
+    Those of plain flights round a corner can, by walking theirs.
     """
 
-    _specs, primitives = _tangent_path_primitives(flight_specs)
-    primitive_faces = [
-        _circular_primitive_face(primitive)
-        if primitive["type"] == "Circular"
-        else _straight_primitive_face(primitive)
-        for primitive in primitives
+    primitive_faces, modes = _tangent_flight_faces(
+        flight_specs, turn_types, start_angle, end_angle
+    )
+    steps = list(zip(sections, sections[1:]))
+    owners = [
+        rear.flight_index
+        if rear.flight_index != front.flight_index
+        and not front.level_to_next
+        and not rear.level_to_next
+        else front.flight_index
+        for front, rear in steps
     ]
-    result = []
-    for front, rear in zip(sections, sections[1:]):
-        if front.level_to_next:
-            result.append(primitive_faces[front.flight_index])
+    result = [None] * len(steps)
+    first = 0
+    for last in range(len(primitive_faces)):
+        if last < len(modes) and modes[last] != "Tangent":
             continue
-        primitive_index = (
-            rear.flight_index
-            if rear.flight_index != front.flight_index
-            and not rear.level_to_next
-            else front.flight_index
-        )
-        primitive_face = primitive_faces[primitive_index]
-        faces = _balanced_step_faces(front, rear, primitive_face)
+        if last > first:
+            _fill_corner_cells(
+                result, sections, owners, primitive_faces, first, last
+            )
+        first = last + 1
+
+    for index, (front, rear) in enumerate(steps):
+        if result[index] is not None:
+            continue
+        if front.level_to_next:
+            result[index] = primitive_faces[owners[index]]
+            continue
+        faces = _balanced_step_faces(front, rear, primitive_faces[owners[index]])
         if not faces:
             return []
-        result.append(
-            faces[0] if len(faces) == 1 else _fuse_plan_faces(faces)
-        )
+        result[index] = faces[0] if len(faces) == 1 else _fuse_plan_faces(faces)
     return result
 
 
-def _straight_primitive_face(primitive):
-    direction = primitive["tangent"]
-    normal = (-direction[1], direction[0])
-    half_width = primitive["width"] / 2.0
-    start = primitive.get("face_start", primitive["start"])
-    end = primitive.get("face_end", primitive["end"])
-    return _horizontal_face(
-        (
-            (
-                start[0] + normal[0] * half_width,
-                start[1] + normal[1] * half_width,
-            ),
-            (
-                end[0] + normal[0] * half_width,
-                end[1] + normal[1] * half_width,
-            ),
-            (
-                end[0] - normal[0] * half_width,
-                end[1] - normal[1] * half_width,
-            ),
-            (
-                start[0] - normal[0] * half_width,
-                start[1] - normal[1] * half_width,
-            ),
-        ),
-        0.0,
-    )
+def _fill_corner_cells(result, sections, owners, primitive_faces, first, last):
+    """Put the cells of the plain flights from ``first`` to ``last``, joined
+    at corners, into ``result``."""
+
+    cells = [index for index, owner in enumerate(owners) if first <= owner <= last]
+    if not cells:
+        return
+    outline = _fuse_plan_faces(primitive_faces[first : last + 1])
+    try:
+        faces = balanced_tread_faces(sections[cells[0] : cells[-1] + 2], outline)
+    except Part.OCCError:
+        faces = []
+    if balanced_partition_is_valid(faces, outline, len(cells)):
+        result[cells[0] : cells[-1] + 1] = faces
+        return
+    # Past 90 degrees risers cross beside the inner corner. Each step stays on
+    # its own flight's side of the mitre, but for the one that crosses it.
+    faces = []
+    for index in cells:
+        owner = owners[index]
+        front, rear = sections[index], sections[index + 1]
+        around = primitive_faces[owner]
+        if front.flight_index != rear.flight_index:
+            around = _fuse_plan_faces(
+                primitive_faces[max(front.flight_index, first) : min(rear.flight_index, last) + 1]
+            )
+        cell = _balanced_step_faces(front, rear, around)
+        if not cell:
+            return
+        faces.append(cell[0] if len(cell) == 1 else _fuse_plan_faces(cell))
+    # What is left there goes to the step it has the longest edge with.
+    for rest in outline.cut(faces).Faces:
+        joined = []
+        for index, face in enumerate(faces):
+            whole = _fuse_plan_faces([face, rest])
+            if len(whole.Faces) == 1 and abs(whole.Area - face.Area - rest.Area) < 1e-2:
+                joined.append((face.Length - whole.Length, index, whole))
+        if joined:
+            _shared, index, whole = max(joined, key=lambda item: item[0])
+            faces[index] = whole
+    result[cells[0] : cells[-1] + 1] = faces
+
+
+def uncovered_area(faces, footprint):
+    """Return how much of a stair's ``footprint`` none of its tread ``faces``
+    covers."""
+
+    # All at once: cut away one by one, the kernel stops at some valid stairs.
+    return footprint.cut(list(faces)).Area
 
 
 def _circular_primitive_face(primitive):

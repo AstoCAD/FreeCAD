@@ -36,6 +36,7 @@ from .geometry_plan import (
     shift_section_ends,
     tangent_tread_faces,
     translated_plan,
+    uncovered_area,
     walking_line_treads,
 )
 from .geometry_profiles import MEMBER_SHAPES, POST_CAPS, RAIL_PROFILES
@@ -46,6 +47,9 @@ from .geometry_winders import balanced_winder_sections
 
 QT_TRANSLATE_NOOP = FreeCAD.Qt.QT_TRANSLATE_NOOP
 translate = FreeCAD.Qt.translate
+
+# Less of the outline than this, in mm2, is not worth a word.
+OPEN_FLOOR_TOLERANCE = 100.0
 
 from .object_components import (
     _claim_components,
@@ -1392,6 +1396,7 @@ class StairBaseMixin:
             step_footprint = None
             step_plan_shapes = None
             winding_geometry_valid = True
+            floor_complete = True
             # What the walking line runs round and the steps' widths, and
             # how far the nosings it measures between stand in front of
             # their risers.
@@ -1476,11 +1481,16 @@ class StairBaseMixin:
                 )
                 if has_landing_flight:
                     partition_faces = tangent_tread_faces(
-                        balanced_sections, flight_specs
+                        balanced_sections, flight_specs, turn_types, start_angle, end_angle
                     )
                     winding_geometry_valid = (
                         len(partition_faces) == len(balanced_sections) - 1
                         and all(face.isValid() for face in partition_faces)
+                    )
+                    # The other plans are checked as a partition; here a
+                    # landing at an angle may lie over a flight.
+                    floor_complete = not winding_geometry_valid or (
+                        uncovered_area(partition_faces, balanced_footprint) <= OPEN_FLOOR_TOLERANCE
                     )
                 else:
                     partition_faces = balanced_tread_faces(balanced_sections, balanced_footprint)
@@ -1895,6 +1905,10 @@ class StairBaseMixin:
                 riser_height,
                 allow_structure_changes,
             )
+            if not floor_complete:
+                obj.GeometryStatus = translate(
+                    "BIM", "{}; the steps leave part of its outline open"
+                ).format(obj.GeometryStatus)
             if self._shortened_picket_feet:
                 obj.GeometryStatus = translate(
                     "BIM", "{}; picket feet stop short of the step housings"
