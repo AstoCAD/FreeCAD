@@ -627,6 +627,21 @@ def make_balanced_concrete_shape(
         plan_shapes,
         structure_width_offset,
     )
+    bottom_cut_level = -max(float(bottom_cut_distance), 0.0)
+    finish_thickness = max(float(finish_thickness), 0.0)
+    top_elevations = [
+        balanced_section_top(section, index, riser_height)
+        - finish_thickness
+        for index, section in enumerate(sections)
+    ]
+    # A landing the stair begins with lies on the floor: the concrete begins
+    # behind it, as on a stair without one.
+    while sections[0].landing_to_next and top_elevations[0] - bottom_cut_level < 1e-7:
+        sections, plan_shapes = sections[1:], plan_shapes[1:]
+        top_elevations = top_elevations[1:]
+        if len(sections) < 2:
+            return Part.Shape()
+
     going = max(sections[1].station - sections[0].station, 0.01)
     slope = math.atan(riser_height / going)
     slope_cosine = max(math.cos(slope), 0.01)
@@ -634,14 +649,7 @@ def make_balanced_concrete_shape(
     concrete_thickness = max(float(thickness), 0.01)
     effective_waist = minimum_waist + concrete_thickness
     vertical_waist = effective_waist / slope_cosine
-    bottom_cut_level = -max(float(bottom_cut_distance), 0.0)
 
-    finish_thickness = max(float(finish_thickness), 0.0)
-    top_elevations = [
-        balanced_section_top(section, index, riser_height)
-        - finish_thickness
-        for index, section in enumerate(sections)
-    ]
     bottom_elevations = [
         max(top - vertical_waist, bottom_cut_level)
         for top in top_elevations

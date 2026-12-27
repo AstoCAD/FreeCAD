@@ -11183,6 +11183,36 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
                         msg=f"step {index} {bound}",
                     )
 
+    def test_a_concrete_stair_begins_with_a_landing_on_the_floor(self):
+        landing = self._landing_flight("Straight", "Straight", "None", width=900.0)
+        for steps in (False, True):
+            with self.subTest(steps=steps):
+                stair = self._turning_stair(
+                    landing, {}, StairType="Concrete", StepsEnabled=steps
+                )
+                shape = stair.ConcreteGeometry.Shape
+                self.assertTrue(shape.isValid())
+                self.assertEqual(len(shape.Solids), 1)
+                self.assertAlmostEqual(shape.BoundBox.XMin, 1200.0, delta=1e-3)
+                self.assertAlmostEqual(shape.BoundBox.ZMin, 0.0, delta=1e-3)
+
+        # Behind the landing the flight is cast as it is without one.
+        from stairdesigner.geometry_core import assign_section_elevations
+
+        tangent = import_module("stairdesigner.geometry_tangent")
+        flight = ("Straight", 2700.0, 900.0, 0.0, "Left")
+        level = ("Straight landing", 1200.0, 900.0, 90.0, "Left", "Straight", "Straight")
+        cast = []
+        for specs, count in (((flight,), 14), ((level, flight), 15)):
+            sections, _going = tangent.tangent_flight_sections(specs, count, 1.0)
+            outline = make_tangent_stair_footprint(specs)
+            steps = tangent_tread_faces(sections, specs)
+            # The landing lies on the floor: the first riser stands behind it.
+            tops = [180.0 * max(rise + 1 - len(specs), 0) for rise in range(17)]
+            sections = assign_section_elevations(sections, tops)
+            cast.append(make_balanced_concrete_shape(sections, outline, 180.0, 150.0, steps))
+        self.assertAlmostEqual(cast[0].Volume, cast[1].Volume, delta=1e3)
+
     def _landing_flight(self, entry, exit_, stringers, width=1000.0, length=1200.0, **more):
         return {
             **self._both_stringers(stringers),
