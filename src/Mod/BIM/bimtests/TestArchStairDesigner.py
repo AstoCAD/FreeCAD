@@ -4132,6 +4132,43 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
         self.assertEqual(sum(len(stock.placed) for stock in layouts[0].stocks), 2)
         self.assertEqual(distinct_parts(pieces), [])
 
+    def test_curved_stringers_are_listed_with_their_tenons(self):
+        # Between newels a tenon on either end reaches past the board's sides,
+        # of which one alone was unrolled: up to 62 mm of its length.
+        from stairdesigner.stair_bom import _minimum_rectangle, flat_pieces
+
+        for kind in ("Housed stringer", "Notched stringer"):
+            boards = dict.fromkeys(("LeftStringerType", "RightStringerType"), kind)
+            stair = self._turning_stair({**self._CIRCULAR_FLIGHT, **self._RAILS, **boards})
+            pieces = [piece for piece in flat_pieces(stair) if piece.bent]
+            self.assertEqual(len(pieces), 2)
+            for piece in pieces:
+                with self.subTest(board=piece.label):
+                    shape = piece.source.Shape
+                    side = max(
+                        (f for f in shape.Faces if f.Surface.TypeId == "Part::GeomCylinder"),
+                        key=lambda face: face.Surface.Radius,
+                    ).Surface
+                    points = [
+                        point - side.Center
+                        for edge in shape.Edges
+                        for point in edge.discretize(Number=50)
+                    ]
+                    # Turned for the quarter the board leaves open to lie
+                    # where the angles jump.
+                    middle = sum(points, FreeCAD.Vector())
+                    start = math.atan2(middle.y, middle.x)
+                    unrolled = []
+                    for point in points:
+                        angle = math.atan2(point.y, point.x) - start
+                        angle = (angle + math.pi) % (2.0 * math.pi) - math.pi
+                        unrolled.append((angle * side.Radius, point.z))
+                    _angle, length, width = _minimum_rectangle(unrolled)
+                    self.assertAlmostEqual(piece.length, length, delta=0.2)
+                    self.assertAlmostEqual(piece.width, width, delta=0.2)
+                    # Its tenons show in the outline, which is no rectangle.
+                    self.assertGreater(len(piece.outline), 8)
+
     def test_curved_stringers_of_any_sweep_are_one_board(self):
         # Most of the way round, a housed board was taken for one too short to
         # build, and a notched one was built of ruled patches.
@@ -4314,6 +4351,23 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
                     self.assertAlmostEqual(max(reach) - min(reach), size, delta=0.1)
         self.assertGreater(checked, 10)
 
+    def test_a_sliver_of_a_riser_is_listed_as_thick_as_risers_are(self):
+        # The cut that left it is larger than either of its faces.
+        from stairdesigner import stair_bom
+
+        stair = self._turning_stair({})
+        riser = next(
+            part for part in stair.StepsGroup.Group if part.StairDesignerRole == "Riser"
+        )
+        thickness = stair.RiserThickness.Value
+        corners = ((0.0, 0.0), (thickness, 0.0), (thickness, 30.0), (0.0, 0.0))
+        plan = Part.makePolygon([FreeCAD.Vector(x, y, 0.0) for x, y in corners])
+        riser.Shape = Part.Face(plan).extrude(FreeCAD.Vector(0.0, 0.0, 130.0))
+        (piece,) = [piece for piece in stair_bom.flat_pieces(stair) if piece.source is riser]
+        self.assertAlmostEqual(piece.thickness, thickness, places=3)
+        self.assertAlmostEqual(piece.length, 130.0, places=3)
+        self.assertAlmostEqual(piece.width, 30.0, places=3)
+
     def _check_board_sizes(self, stair, count):
         """Hold each straight board's listed size against the exact box of
         its part along the same axes."""
@@ -4472,6 +4526,23 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
         self.assertIn(board.Label, messages[0])
         self.assertIn("Check its size before cutting it", messages[0])
         self.assertNotIn("tenon", messages[0])
+
+    def test_a_curved_board_whose_side_crosses_itself_is_told(self):
+        from stairdesigner import stair_bom
+
+        boards = dict.fromkeys(("LeftStringerType", "RightStringerType"), "Housed stringer")
+        stair = self._turning_stair({**self._CIRCULAR_FLIGHT, **boards})
+        crossing = [(0.0, 0.0), (3.0, 2000.0), (3.0, 0.0), (0.0, 500.0)]
+        for sides, warned in (([crossing], True), ([[crossing[i] for i in (0, 2, 1, 3)]], False)):
+            with (
+                self.subTest(warned=warned),
+                patch.object(stair_bom, "_unrolled_faces", return_value=sides),
+                patch.object(stair_bom, "_unrolled_past", return_value=[]),
+                patch.object(stair_bom, "FreeCAD", wraps=FreeCAD) as console,
+            ):
+                pieces = [piece for piece in stair_bom.flat_pieces(stair) if piece.bent]
+                self.assertEqual([piece.hulled for piece in pieces], [warned] * 2)
+                self.assertEqual(console.Console.PrintWarning.call_count, 2 * warned)
 
     def test_a_warning_about_a_board_comes_again_once_it_has_gone(self):
         from stairdesigner import stair_bom

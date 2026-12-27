@@ -18,7 +18,7 @@ import FreeCAD
 import Part
 
 from .geometry_joinery import TENON_MAXIMUM_DEPTH
-from .stair_nesting import points_beyond
+from .stair_nesting import points_beyond, polygon_area
 
 translate = FreeCAD.Qt.translate
 
@@ -569,6 +569,10 @@ def _flatten(kind, label, piece, normal, going=None):
         return None
     levels = [level for _face, _normal, level in parallel]
     top, bottom = max(levels), min(levels)
+    if top - bottom < 1e-6:
+        # A sliver, with no face opposite this one.
+        levels = [vertex.Point.dot(normal) for vertex in piece.Vertexes]
+        top, bottom = max(levels), min(levels)
     # Housing floors lie between the faces; they face the side the
     # housings open on, which goes up.
     floors = [item for item in parallel if bottom + 0.5 < item[2] < top - 0.5]
@@ -794,13 +798,81 @@ def _unrolled_faces(faces, bearing):
     ]
 
 
+def _unrolled_past(shape, outlines, bearing, radius):
+    """Return the outline of each face of ``shape`` reaching past a board's
+    side, unrolled at ``radius`` as ``outlines``, laid out beside it."""
+
+    around = 2.0 * math.pi * radius
+    known = [point for outline in outlines for point in outline]
+    (low, foot), (high, head) = min(known), max(known)
+    slope = (head - foot) / (high - low)
+
+    def unrolled(points):
+        """Lay ``points`` out as many turns on as the board, which climbs
+        steadily, is at their height."""
+
+        found = []
+        for px, py, pz in points:
+            x = bearing(px, py) * radius
+            if found:
+                x += round((found[-1][0] - x) / around) * around
+            found.append((x, pz))
+        x, y = found[0]
+
+        def apart(turn):
+            along = x + turn * around
+            return abs(y - foot - slope * (along - low)) + max(low - along, along - high, 0.0)
+
+        turned = min(range(-2, 3), key=apart) * around
+        return [(x + turned, y) for x, y in found]
+
+    # Corners at either end of an edge towards the axis lie at one point.
+    laid = {
+        place: unrolled([place])[0] for place in {tuple(v.Point) for v in shape.Vertexes}
+    }
+    left = set(laid.values())
+    for outline in outlines:
+        left = set(points_beyond(left, outline, _BOX_REACH))
+    places = {place for place, point in laid.items() if point in left}
+    return [
+        unrolled(_wire_points(face.OuterWire, tuple))
+        for face in shape.Faces
+        if any(tuple(vertex.Point) in places for vertex in face.Vertexes)
+    ]
+
+
+def _joined_outline(sides, others):
+    """Return the outline of the one face the ``sides`` of a board and the
+    ``others`` beside them make together, ``None`` where they do not."""
+
+    faces = []
+    for index, corners in enumerate([*sides, *others]):
+        # Seen edge-on, a face shows no area to join.
+        if polygon_area(corners) > 1.0:
+            face = _polygon_face(corners)
+            if not face.isValid():
+                if index < len(sides):
+                    # Straightened, it would lose its notches.
+                    return None
+                # An end hollowed for a round post crosses itself seen so.
+                corners = _convex_hull(corners)
+                face = _polygon_face(corners)
+            # Faces facing opposite ways do not become one.
+            if face.normalAt(0.0, 0.0).z < 0.0:
+                face = _polygon_face(corners[::-1])
+            faces.append(face)
+    whole = faces[0].fuse(faces[1:]).removeSplitter() if len(faces) > 1 else faces[0]
+    return _face_outline(whole.Faces[0]) if len(whole.Faces) == 1 else None
+
+
 def _bent_board(kind, label, shape):
     """Return the ``FlatPiece`` of a board bent round an upright axis, as a
     circular flight's housed stringer is; ``None`` for any other shape.
 
     It lies flat in no plane. Its outline is its side unrolled at its outer
     radius, the size of the outermost layer it is laminated from, and its
-    thickness what lies between its two sides. Its housings are not drawn.
+    thickness what lies between its two sides. The tenons on its ends belong
+    to it; its housings are not drawn.
     """
 
     def area(faces):
@@ -835,25 +907,30 @@ def _bent_board(kind, label, shape):
         [(angle * outer[0], height) for angle, height in outline]
         for outline in _unrolled_faces(side, bearing)
     ]
-    points = [point for outline in outlines for point in outline]
+    # Its flat ends do not run towards the axis, and carry tenons.
+    ends = _unrolled_past(shape, outlines, bearing, outer[0])
+    points = [point for outline in outlines + ends for point in outline]
     angle, length, width = _minimum_rectangle(points)
-    # Its size stands even where its faces do not join into one outline.
+    # Its size, and all of it, stands where its faces do not join.
     outline = [(0.0, 0.0), (length, 0.0), (length, width), (0.0, width)]
     try:
-        faces = [_polygon_face(points) for points in outlines]
-        whole = faces[0].fuse(faces[1:]).removeSplitter() if len(faces) > 1 else faces[0]
-        if len(whole.Faces) == 1:
-            cosine, sine = math.cos(angle), math.sin(angle)
-            outline = [
-                (px * cosine + py * sine, py * cosine - px * sine)
-                for px, py in _face_outline(whole.Faces[0])
-            ]
+        joined = _joined_outline(outlines, ends)
     except (Part.OCCError, ValueError):
-        pass
+        joined = None
+    hulled = joined is None or bool(points_beyond(set(points), joined, _OUTLINE_REACH))
+    if not hulled:
+        cosine, sine = math.cos(angle), math.sin(angle)
+        outline = [(px * cosine + py * sine, py * cosine - px * sine) for px, py in joined]
     x0 = min(px for px, _py in outline)
     y0 = min(py for _px, py in outline)
     return FlatPiece(
-        kind, label, thickness, [(px - x0, py - y0) for px, py in outline], bent=True
+        kind,
+        label,
+        thickness,
+        [(px - x0, py - y0) for px, py in outline],
+        bent=True,
+        size=(length, width),
+        hulled=hulled,
     )
 
 
@@ -862,6 +939,24 @@ def _made_thickness(part):
 
     made = getattr(part, "Thickness", None)
     return float(getattr(made, "Value", made or 0.0))
+
+
+def _riser_normal(shape, normal, made):
+    """Return the direction the riser ``shape`` is ``made`` thick along:
+    ``normal``, or that of another face where it is not. Beside a landing a
+    riser may be cut to a sliver, the cut larger than what is left of its
+    faces."""
+
+    corners = [vertex.Point for vertex in shape.Vertexes]
+
+    def is_made(direction):
+        levels = [corner.dot(direction) for corner in corners]
+        return abs(max(levels) - min(levels) - made) < 0.01
+
+    if is_made(normal):
+        return normal
+    faces = sorted(_planar_faces(shape), key=lambda item: item[0].Area, reverse=True)
+    return next((other for _face, other in faces if is_made(other)), normal)
 
 
 def _slab(shape, normal, level, thickness):
@@ -1002,6 +1097,9 @@ def flat_pieces(stair):
             # Only stringers are made of several boards: the narrow strip a
             # groove for a riser leaves along a tread's nosing is not one.
             boards = [(part.Shape, normal) for _piece, normal in boards[:1]]
+        if kind == "Riser":
+            made = stair.RiserThickness.Value
+            boards = [(shape, _riser_normal(shape, normal, made)) for shape, normal in boards]
         for index, (piece, normal) in enumerate(boards):
             name = f"{part.Label} ({index + 1}/{len(boards)})" if len(boards) > 1 else part.Label
             flat = _flatten(
