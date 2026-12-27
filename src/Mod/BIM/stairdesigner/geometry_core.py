@@ -8,6 +8,57 @@ import math
 BLONDEL_MINIMUM = 620.0
 BLONDEL_MAXIMUM = 640.0
 
+# How far from 90 degrees a landing's turns count as square.
+SQUARE_TURN_TOLERANCE = 1e-3
+
+
+def landings_turn_square(flights):
+    """Tell whether every straight landing among ``(type, angle)`` flights
+    turns by 90 degrees: only there do the flights beside it end square at
+    its edges."""
+
+    return all(
+        abs(abs(float(angle)) - 90.0) <= SQUARE_TURN_TOLERANCE
+        for flight_type, angle in flights
+        if str(flight_type) == "Straight landing"
+    )
+
+
+def flights_meet_landings_square(flight_specs):
+    """Tell whether the flights beside straight landings end square at their
+    edges: every landing turns by 90 degrees, and is as long as a flight
+    turned onto it is wide. Past a shorter one that flight would stand out.
+    Two on one side of it need room beside each other.
+
+    A flight is ``(type, length, width, angle, rotation, entry, exit)``.
+    """
+
+    specs = list(flight_specs)
+    if not landings_turn_square((spec[0], spec[3]) for spec in specs):
+        return False
+    for index, spec in enumerate(specs):
+        if str(spec[0]) != "Straight landing" or len(spec) < 7:
+            continue
+        length, depth = float(spec[1]), float(spec[2])
+        turned = []
+        for neighbour, direction in ((index - 1, spec[5]), (index + 1, spec[6])):
+            if str(direction) == "Straight":
+                continue
+            beside = 0 <= neighbour < len(specs)
+            # At the stair's own end the landing is open as wide as it is deep.
+            width = float(specs[neighbour][2]) if beside else min(depth, length)
+            if length < width - 1e-6:
+                return False
+            turned.append((str(direction).split()[-1], width))
+        if (
+            len(turned) == 2
+            and turned[0][0] == turned[1][0]
+            and length < turned[0][1] + turned[1][1] - 1e-6
+        ):
+            return False
+    return True
+
+
 @dataclass(frozen=True)
 class StraightStairMetrics:
     """Computed dimensions for one straight flight."""

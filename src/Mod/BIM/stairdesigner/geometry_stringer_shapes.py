@@ -1387,8 +1387,9 @@ def _planar_notched_stringer_shape(
         append(point(sections[0], first_top, start_clearance))
     else:
         append(point(sections[0], first_cell_top))
-        if start_clearance > 1e-9:
-            lower_top = min(first_top - float(riser_height), first_cell_top)
+        lower_top = min(first_top - float(riser_height), first_cell_top)
+        # On the first step there is no riser below to make room for.
+        if start_clearance > 1e-9 and (lower_top > 0.0 or not begins_on_step):
             points[-1] = point(sections[0], lower_top)
             append(point(sections[0], lower_top, start_clearance))
             append(point(sections[0], first_cell_top, start_clearance))

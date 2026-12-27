@@ -9,7 +9,9 @@ import math
 import FreeCAD
 import Part
 
+from .geometry_core import landings_turn_square
 from .geometry_stringer_path import (
+    PROFILE_MAXIMUM_PITCH,
     _circular_stringer_data,
     boundary_stringer_runs,
     notched_stringer_throat,
@@ -41,11 +43,14 @@ from .object_utils import (
     _add_property,
     _child_placement,
     _has_endpoint_angle,
+    _is_landing_flight,
     _quantity_value,
     _set_global_shape,
     _turned_opening,
     first_step_rounded,
+    flights_end_square,
     get_flights,
+    has_landings_met_square,
 )
 
 # Which of two housed stringers turning a corner keeps the level block
@@ -58,9 +63,18 @@ CORNER_BLOCK_OWNERS = ("Lower board", "Upper board")
 # they share: they are taken as parallel.
 SEAM_MAXIMUM_DISTANCE = 100000.0
 
+# A handrail span shorter than this at either end of a side is not built: two
+# posts that close are one newel. The neighbouring span's post serves it.
+HANDRAIL_MINIMUM_END_SPAN = 200.0
 
-def _stringer_run_plane(sections, side, width):
-    """Return a flat board plane and its selected side-rail line."""
+
+def _stringer_run_plane(sections, side, width, on_most=False):
+    """Return a flat board plane and its selected side-rail line.
+
+    ``on_most`` takes the line most of the sections across the board end on,
+    not the first one's: beside a sharp corner some end past it, on the far
+    side of the stair's outline.
+    """
 
     candidates = [
         section for section in sections if section.locked_to_flight
@@ -86,6 +100,17 @@ def _stringer_run_plane(sections, side, width):
         tangent_key[1] / max(length, 1e-9),
     )
     normal = (-direction[1], direction[0])
+    if on_most:
+        along = [
+            section for section in candidates if math.dist(section.tangent, direction) < 1e-4
+        ] or [reference]
+        lines = [
+            normal[0] * point[0] + normal[1] * point[1]
+            for point in (getattr(section, side.lower()) for section in along)
+        ]
+        reference = max(
+            zip(along, lines), key=lambda item: sum(abs(item[1] - line) < 1.0 for line in lines)
+        )[0]
     selected_origin = (
         reference.left if side == "Left" else reference.right
     )
@@ -120,9 +145,75 @@ def _straight_flight_plane(flights, flight_index, layouts, sections, side):
         )
     ):
         return _layout_stringer_run_plane(layouts[flight_index], side)
-    return _stringer_run_plane(
-        sections, side, _steps_width(flights, flight_index, layouts)
+    width = _steps_width(flights, flight_index, layouts)
+    if str(flight.FlightType) == "Straight landing" and flights_end_square(flights):
+        return _square_landing_plane(flight, sections, side, width)
+    return _stringer_run_plane(sections, side, width, has_landings_met_square(flights))
+
+
+def _landing_direction(flight, sections):
+    """Return the direction a straight landing runs in, from its first
+    section, which a flight beside it gives when it is entered from a side.
+
+    It is rounded as ``_stringer_run_plane`` does: the lines of a board in
+    line with it would meet anywhere along them otherwise.
+    """
+
+    ahead = sections[0].tangent
+    angle = {"From left": 1.0, "From right": -1.0}.get(str(flight.EntryDirection), 0.0)
+    angle *= math.radians(abs(_quantity_value(flight.Angle)))
+    direction = (
+        round(ahead[0] * math.cos(angle) - ahead[1] * math.sin(angle), 6),
+        round(ahead[0] * math.sin(angle) + ahead[1] * math.cos(angle), 6),
     )
+    length = max(math.hypot(*direction), 1e-9)
+    return (direction[0] / length, direction[1] / length)
+
+
+def _square_landing_plane(flight, sections, side, depth):
+    """Return what ``_stringer_run_plane`` does for a straight landing
+    ``depth`` across whose turns are square.
+
+    Its first section stands across it, or lies along its near edge where it
+    is entered from a side: the flight before it stops there. The last one
+    may lie along an edge as well.
+    """
+
+    direction = _landing_direction(flight, sections)
+    # Where the stair enters it: on its near edge, its left line, where it
+    # turns left, else on the middle line. It need not be as wide as a flight.
+    entry = sections[0].center
+    to_left = {"From left": 0.0, "From right": depth}.get(str(flight.EntryDirection), depth / 2.0)
+    left, right = (
+        (entry[0] - direction[1] * across, entry[1] + direction[0] * across)
+        for across in (to_left, to_left - depth)
+    )
+    return (right, direction), (left if side == "Left" else right, direction)
+
+
+def _turned_side(flights, index):
+    """Return the side the stair turns to where the flight at ``index``
+    begins, ``None`` where it goes straight on or begins itself.
+
+    A square landing's entry and exit say it for its ends, a flight's
+    rotation for any other corner.
+    """
+
+    if not 0 < index < len(flights):
+        return None
+    before, flight = flights[index - 1], flights[index]
+    if not flights_end_square(flights):
+        turn = str(flight.Rotation)
+    elif "Straight landing" in (str(before.FlightType), str(flight.FlightType)):
+        # Of two landings in a row, either may turn there.
+        turn = " ".join(
+            str(getattr(landing, direction))
+            for landing, direction in ((before, "ExitDirection"), (flight, "EntryDirection"))
+            if str(landing.FlightType) == "Straight landing"
+        )
+    else:
+        turn = str(flight.Rotation)
+    return next((side for side in ("Left", "Right") if side.lower() in turn.lower()), None)
 
 
 def _steps_width(flights, flight_index, layouts):
@@ -178,6 +269,18 @@ def _line_intersection(first, second):
     )
 
 
+def _stringer_center_offset(profile):
+    """Return how far a board's centre line lies in from its rail line."""
+
+    thickness = max(float(profile["Thickness"]), 0.01)
+    overlap = float(profile["StepOverlap"])
+    return (
+        overlap - thickness / 2.0
+        if profile["StringerType"] == "Housed stringer"
+        else overlap + thickness / 2.0
+    )
+
+
 def _stringer_center_line(rail_line, side, profile):
     """Return the plan centerline of a straight stringer board."""
 
@@ -187,13 +290,7 @@ def _stringer_center_line(rail_line, side, profile):
         if side == "Left"
         else (-direction[1], direction[0])
     )
-    thickness = max(float(profile["Thickness"]), 0.01)
-    overlap = float(profile["StepOverlap"])
-    center_offset = (
-        overlap - thickness / 2.0
-        if profile["StringerType"] == "Housed stringer"
-        else overlap + thickness / 2.0
-    )
+    center_offset = _stringer_center_offset(profile)
     return (
         (
             origin[0] + inward[0] * center_offset,
@@ -247,8 +344,10 @@ def _planar_stringer_runs(
                     profiles[flight_index],
                 )
     rail_lines = {run_index: plane[1] for run_index, plane in planes.items()}
+    square_landings = flights_end_square(flights)
     result = []
     seamed = {}
+    landings = {}
     for run_index, (flight_index, sections) in enumerate(flight_runs):
         flight = flights[flight_index]
         if not str(flight.FlightType).startswith("Straight"):
@@ -274,6 +373,14 @@ def _planar_stringer_runs(
                     )
             else:
                 start_seam = _seam_of_lines(rail_lines, flight_runs, run_index - 1, side)
+                if start_seam is not None:
+                    start_seam = _shift_line_point(
+                        start_seam,
+                        planes[run_index][1],
+                        -_bearing_under_landing(
+                            flights, flight_index, previous_index, side, profiles
+                        ),
+                    )
         if butts_following:
             following_index = flight_runs[run_index + 1][0]
             current_profile = profiles.get(flight_index)
@@ -288,6 +395,14 @@ def _planar_stringer_runs(
                     )
             else:
                 end_seam = _seam_of_lines(rail_lines, flight_runs, run_index, side)
+                if end_seam is not None:
+                    end_seam = _shift_line_point(
+                        end_seam,
+                        planes[run_index][1],
+                        _bearing_under_landing(
+                            flights, flight_index, following_index, side, profiles
+                        ),
+                    )
 
         # The riser shared by two boards is projected onto their seam. When
         # it really crosses this board, keep it there as a nosing as well.
@@ -295,7 +410,26 @@ def _planar_stringer_runs(
         if end_seam is not None and _section_on_rail(
             sections[-1], side, planes[run_index][1]
         ):
-            sections.append(sections[-1])
+            edge = sections[-1]
+            start, direction = getattr(edge, side.lower()), planes[run_index][1][1]
+            beside_landing = square_landings and any(
+                _is_landing_flight(flights[index])
+                for index in (flight_index, flight_runs[run_index + 1][0])
+            )
+            if beside_landing and (
+                (end_seam[0] - start[0]) * direction[0] + (end_seam[1] - start[1]) * direction[1]
+            ) > 1.0:
+                # Beside a landing the board climbs on to the seam, past the
+                # edge the flight stops at.
+                sections[-1] = replace(edge, level_to_next=False)
+                sections.append(edge)
+            elif (
+                not beside_landing
+                or not _is_landing_flight(flight)
+                or profiles.get(flight_index, {}).get("StringerType") != "Notched stringer"
+            ):
+                # A landing's own notched board ends there, without a riser.
+                sections.append(edge)
         # The top of the step the board begins on: behind that riser when it
         # crosses this board too, else the riser's own.
         start_step = sections[0].top_elevation
@@ -329,8 +463,39 @@ def _planar_stringer_runs(
             )
         )
         seamed[len(result) - 1] = (start_seam is not None, end_seam is not None, start_step)
-    _blend_stringer_seams(result, seamed, side)
+        if square_landings and _is_landing_flight(flight):
+            landings[len(result) - 1] = flight_runs[run_index][1][0].top_elevation
+    _blend_stringer_seams(result, seamed, landings, side)
     return result
+
+
+def _bearing_under_landing(flights, flight_index, landing_index, side, profiles):
+    """Return how far a flight's notched board runs on under the landing
+    beside it, a square one which has no board of its own there to lie on.
+
+    Only on the side the stair turns to, and without a newel at the corner:
+    the other side's board runs under the whole landing.
+    """
+
+    landing = flights[landing_index]
+    profile = profiles.get(flight_index)
+    if (
+        profile is None
+        or landing_index in profiles
+        or profile["StringerType"] != "Notched stringer"
+        or str(landing.FlightType) != "Straight landing"
+        or not flights_end_square(flights)
+        or _turned_side(flights, max(flight_index, landing_index)) != side
+        or any(
+            bool(getattr(flights[index], f"{side}HandrailEnabled", False))
+            for index in (flight_index, landing_index)
+        )
+    ):
+        return 0.0
+    return min(
+        max(profile["StepOverlap"], 0.0) + profile["Thickness"],
+        _quantity_value(landing.Width) / 2.0,
+    )
 
 
 def _run_butts_neighbours(flight_runs, flights, run_index):
@@ -403,8 +568,11 @@ def _section_on_rail(section, side, rail_line):
     ) < 1.0
 
 
-def _blend_stringer_seams(runs, seamed, side):
-    """Give two boards meeting at a seam one common, interpolated height.
+def _blend_stringer_seams(runs, seamed, landings, side):
+    """Give two boards meeting at a seam one common, interpolated height, or
+    beside a landing its own: ``landings`` has it for the runs that are one.
+    Between two landings it is the second one's where the first one's board
+    runs on past the edge they share, else the first one's.
 
     The seam lies between the last nosing of one board and the first nosing
     of the next. Using the elevation of the shared riser there instead would
@@ -431,7 +599,12 @@ def _blend_stringer_seams(runs, seamed, side):
             continue
         low = before[-2].top_elevation
         high = after[1].top_elevation
-        elevation = low + (high - low) * incoming / (incoming + outgoing)
+        following = landings.get(index + 1)
+        elevation = landings.get(index, following)
+        if following is not None and low > following - 1e-6:
+            elevation = following
+        if elevation is None:
+            elevation = low + (high - low) * incoming / (incoming + outgoing)
         before[-1] = replace(
             before[-1], top_elevation=elevation, profile_nosing_aligned=True
         )
@@ -873,7 +1046,100 @@ def _board_length(sections, side):
     return math.dist(points[0], points[-1])
 
 
-def _too_short_to_house(stair, flight, sections, side):
+def _side_length(flights, flight_index, sections, side):
+    """Return the length of a flight's side, a square landing's along it:
+    turned to one side and back to the other, the flights end at opposite
+    edges of the landing."""
+
+    flight = flights[flight_index]
+    if str(flight.FlightType) != "Straight landing" or not flights_end_square(flights):
+        return _board_length(sections, side)
+    start, end = (getattr(section, side.lower()) for section in (sections[0], sections[-1]))
+    along = _landing_direction(flight, sections)
+    return abs((end[0] - start[0]) * along[0] + (end[1] - start[1]) * along[1])
+
+
+def _shorter_than_a_going(stair, flights, flight_index, sections, side):
+    """Tell whether a flight side with a housed board, or a square landing's
+    with any, is shorter than one going of the stair.
+
+    Notched, a landing's short side needs no board where the stair turns to
+    it: those of the flights run on under it. Elsewhere it has one, unless it
+    has no length.
+    """
+
+    flight = flights[flight_index]
+    square_landing = str(flight.FlightType) == "Straight landing" and flights_end_square(flights)
+    stringer_type = str(getattr(flight, f"{side}StringerType"))
+    if stringer_type != "Housed stringer" and not (
+        stringer_type == "Notched stringer" and square_landing
+    ):
+        return False
+    length = _side_length(flights, flight_index, sections, side)
+    if stringer_type == "Notched stringer" and side not in (
+        _turned_side(flights, flight_index),
+        _turned_side(flights, flight_index + 1),
+    ):
+        return length < _quantity_value(stair.StringerThickness)
+    return length < _quantity_value(stair.TreadWidth)
+
+
+def _beside_square_landing(flights, flight_index):
+    """Tell whether a flight begins or ends at a landing, all of the stair's
+    turning square."""
+
+    def is_landing(corner):
+        if not 0 < corner < len(flights):
+            return False
+        before, flight = flights[corner - 1], flights[corner]
+        if str(before.FlightType) == str(flight.FlightType) == "Straight":
+            return str(flight.TurnType) == "Landing" and landings_turn_square(
+                [("Straight landing", _quantity_value(flight.Angle))]
+            )
+        return "Straight landing" in (str(before.FlightType), str(flight.FlightType))
+
+    return flights_end_square(flights) and (
+        is_landing(flight_index) or is_landing(flight_index + 1)
+    )
+
+
+def _climbs_square_to_its_risers(stair, sections, side):
+    """Tell whether each step of ``sections``, landings aside, runs along
+    ``side`` square to both its risers, no steeper than a board can."""
+
+    steps = [
+        (front, rear) for front, rear in zip(sections, sections[1:]) if not front.landing_to_next
+    ]
+    for front, rear in steps:
+        start = getattr(front, side.lower())
+        end = getattr(rear, side.lower())
+        going = math.dist(start, end)
+        if going * PROFILE_MAXIMUM_PITCH < _quantity_value(stair.RiserHeight):
+            return False
+        along = ((end[0] - start[0]) / going, (end[1] - start[1]) / going)
+        if any(
+            math.dist(along, section.tangent) > 1e-4 for section in (front, rear)
+        ):
+            return False
+    return bool(steps)
+
+
+def _within_joined_newel(flights, flight_index, sections, side):
+    """Tell whether the handrail posts at both ends of a flight's side are
+    one newel, reaching over the whole side: so short a span between two
+    others takes no rail."""
+
+    return (
+        0 < flight_index < len(flights) - 1
+        and all(
+            bool(getattr(flights[index], f"{side}HandrailEnabled", False))
+            for index in (flight_index - 1, flight_index, flight_index + 1)
+        )
+        and _board_length(sections, side) < HANDRAIL_MINIMUM_END_SPAN
+    )
+
+
+def _too_short_to_house(stair, flights, flight_index, sections, side):
     """Tell whether a flight side is too short for a regular housed board.
 
     A side shorter than one going runs from the first riser to a corner
@@ -883,12 +1149,20 @@ def _too_short_to_house(stair, flight, sections, side):
     board standing on the floor there, see
     ``make_short_housed_stringer_shape``; elsewhere the newels at both ends
     of the side carry those steps.
+
+    Beside a square landing the steps can lie square to such a side: no
+    newel is near them, and a regular board carries them, unless the side's
+    two newels are one. Behind a rounded first step, that one does not count.
     """
 
-    return str(
-        getattr(flight, f"{side}StringerType")
-    ) == "Housed stringer" and _board_length(sections, side) < _quantity_value(
-        stair.TreadWidth
+    if not _shorter_than_a_going(stair, flights, flight_index, sections, side):
+        return False
+    if not _beside_square_landing(flights, flight_index):
+        return True
+    if flight_index == 0 and first_step_rounded(stair, side):
+        sections = sections[1:]
+    return not _climbs_square_to_its_risers(stair, sections, side) or _within_joined_newel(
+        flights, flight_index, sections, side
     )
 
 
@@ -1151,7 +1425,7 @@ class StairStringerMixin:
                 flight = flights[flight_index]
                 if str(getattr(flight, f"{side}StringerType")) == "None":
                     continue
-                if _too_short_to_house(stair, flight, sections, side):
+                if _too_short_to_house(stair, flights, flight_index, sections, side):
                     if (
                         flight_index != first_flight_index
                         or rounded
@@ -1310,7 +1584,7 @@ class StairStringerMixin:
                     # exit opening on this side has its newel there too.
                     newel_at_start
                     and (
-                        (flight_index > 0 and str(flight.Rotation) == side)
+                        _turned_side(flights, flight_index) == side
                         or (
                             flight_index == 0
                             and side.lower() in str(flight.EntryDirection).lower()
@@ -1318,10 +1592,7 @@ class StairStringerMixin:
                     ),
                     newel_at_end
                     and (
-                        (
-                            flight_index + 1 < len(flights)
-                            and str(flights[flight_index + 1].Rotation) == side
-                        )
+                        _turned_side(flights, flight_index + 1) == side
                         or (
                             flight_index == len(flights) - 1
                             and side.lower() in str(flight.ExitDirection).lower()

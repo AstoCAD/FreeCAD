@@ -44,16 +44,19 @@ from .object_components import (
 )
 
 from .object_stringers import (
-    _board_length,
+    HANDRAIL_MINIMUM_END_SPAN,
     _endpoint_boundary_boards,
     _flight_side_stringers,
     _housed_end_extension,
     _housed_start_extension,
     _line_intersection,
     _planar_stringer_runs,
-    _too_short_to_house,
+    _seam_of_lines,
+    _shorter_than_a_going,
+    _side_length,
     _straight_flight_plane,
     _stringer_center_line,
+    _stringer_center_offset,
 )
 
 from .object_utils import (
@@ -64,13 +67,9 @@ from .object_utils import (
     _set_global_shape,
     first_step_rounded,
     get_flights,
+    has_landings_met_square,
     upper_floor_elevation,
 )
-
-# A handrail span shorter than this at either end of a side is not built: two
-# posts that close are one newel. The neighbouring span's post serves it.
-HANDRAIL_MINIMUM_END_SPAN = 200.0
-
 
 def _newel_overhang_shift(sample, side, stringer, offset, width):
     """Return the plan vector from a post's outer face to the step ends.
@@ -696,8 +695,11 @@ class StairHandrailMixin:
                         ),
                     )
                 )
+        end_square = has_landings_met_square(flights)
         prepared_handrail_runs = {}
         corner_post_points = {}
+        # How far in the rails of landings without a board of their own run.
+        in_line_offsets = {}
         # Where these corners were with the rails on the boards' own lines.
         corner_board_points = {}
         for prepared_side in ("Left", "Right"):
@@ -737,14 +739,27 @@ class StairHandrailMixin:
                     plane = _straight_flight_plane(
                         flights, flight_index, layouts, sections, prepared_side
                     )
+                    profile = side_profiles.get(flight_index)
+                    if (
+                        profile is None
+                        and end_square
+                        and str(flights[flight_index].FlightType) == "Straight landing"
+                    ):
+                        # The rail of a flight in line with it goes on over it.
+                        for neighbour, turn in (
+                            (flight_index - 1, flights[flight_index].EntryDirection),
+                            (flight_index + 1, flights[flight_index].ExitDirection),
+                        ):
+                            if str(turn) == "Straight" and neighbour in side_profiles:
+                                profile = side_profiles[neighbour]
+                                in_line_offsets[prepared_side, flight_index] = (
+                                    _stringer_center_offset(profile)
+                                )
+                                break
                     # Without a board, the rail runs on the steps' side.
                     center_line = (
-                        _stringer_center_line(
-                            plane[1],
-                            prepared_side,
-                            side_profiles[flight_index],
-                        )
-                        if flight_index in side_profiles
+                        _stringer_center_line(plane[1], prepared_side, profile)
+                        if profile is not None
                         else plane[1]
                     )
                     board_lines[run_index] = center_line
@@ -771,15 +786,12 @@ class StairHandrailMixin:
                     outgoing_index = flight_runs[run_index + 1][0]
                     if incoming_index + 1 != outgoing_index:
                         continue
-                    junction = _line_intersection(
-                        center_lines[run_index],
-                        center_lines[run_index + 1],
+                    junction = _seam_of_lines(center_lines, flight_runs, run_index, prepared_side)
+                    board_junction = _seam_of_lines(
+                        board_lines, flight_runs, run_index, prepared_side
                     )
-                    if junction is None:
+                    if junction is None or board_junction is None:
                         continue
-                    board_junction = _line_intersection(
-                        board_lines[run_index], board_lines[run_index + 1]
-                    )
                     for key in (
                         (prepared_side, incoming_index, 1),
                         (prepared_side, outgoing_index, 0),
@@ -827,8 +839,8 @@ class StairHandrailMixin:
             # A side too short for a regular board is measured from its
             # first riser to its corner, whatever stands there.
             short_span = (
-                _board_length(sections, side)
-                if not endpoint and _too_short_to_house(stair, flight, sections, side)
+                _side_length(flights, flight_index, sections, side)
+                if not endpoint and _shorter_than_a_going(stair, flights, flight_index, sections, side)
                 else None
             )
             if (
@@ -841,7 +853,7 @@ class StairHandrailMixin:
                 sections = sections[1:]
                 prepared_sections = prepared_sections[1:]
             stringer = next(iter(_flight_side_stringers(stringers, flight, side)), None)
-            center_offset = 0.0
+            center_offset = in_line_offsets.get((side, flight_index), 0.0)
             if stringer is not None:
                 thickness = _quantity_value(stringer.Thickness)
                 overlap = _quantity_value(stringer.StepOverlap)
@@ -965,7 +977,45 @@ class StairHandrailMixin:
                         shared_post_shifts.append((ends[-1], shift))
                 joined_newels.append(tuple(ends))
                 dropped.add(index)
+            if end_square:
+                # Alone on a landing's side that has no length, a rail has
+                # nothing to guard.
+                alone = [
+                    index
+                    for index in indices
+                    if index not in dropped
+                    and str(flights[prepared_runs[index][0]].FlightType) == "Straight landing"
+                    and prepared_runs[index][-1]["span"] < post_path_size
+                    and not any(
+                        abs(prepared_runs[other][0] - prepared_runs[index][0]) == 1
+                        for other in indices
+                        if other not in dropped
+                    )
+                ]
+                dropped.update(alone)
             kept = [index for index in indices if index not in dropped]
+            # A landing as long as the flights are wide has no length on the
+            # side it is turned to: the rails beside it end at one newel, though
+            # it has no span to drop, or no board to say where that would end.
+            for index, following in zip(kept, kept[1:]) if end_square else ():
+                between = prepared_runs[index][0] + 1
+                if prepared_runs[following][0] != between + 1:
+                    continue
+                ends = tuple(
+                    tuple(
+                        corner_post_points.get(
+                            (side, prepared_runs[run][0], end),
+                            sample_handrail_path(prepared_runs[run][-1], float(end))["point"],
+                        )[:2]
+                    )
+                    for run, end in ((index, 1), (following, 0))
+                )
+                if math.dist(*ends) < (
+                    HANDRAIL_MINIMUM_END_SPAN
+                    if bool(getattr(flights[between], f"{side}HandrailEnabled", False))
+                    else post_path_size
+                ):
+                    joined_newels.append(ends)
             if kept and kept[0] != indices[0]:
                 # The first kept span starts at the stair's first post.
                 floor_flights[side] = prepared_runs[kept[0]][0]

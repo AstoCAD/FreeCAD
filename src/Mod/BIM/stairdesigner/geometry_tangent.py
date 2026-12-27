@@ -8,6 +8,7 @@ from .geometry_core import (
     BalancedSection,
     _cross,
     distribute_treads,
+    flights_meet_landings_square,
     tread_stations,
 )
 
@@ -246,6 +247,7 @@ def tangent_flight_sections(
         chunk_tread_counts[index] = count
     extras = list(extra_widths or [])[:tread_count]
     extras.extend([0.0] * (tread_count - len(extras)))
+    square_landings = flights_meet_landings_square(flight_specs)
     sampled = []
     extra_cursor = 0
     for index, (chunk, count) in enumerate(zip(chunks, chunk_tread_counts)):
@@ -259,6 +261,27 @@ def tangent_flight_sections(
         chunk_extras = extras[extra_cursor : extra_cursor + count]
         chunk_sections = _sample_dense_path(chunk, count, chunk_extras)
         extra_cursor += count
+        primitive = primitives[chunk[0][3]] if chunk else None
+        if square_landings and chunk_is_landing[index] and primitive["type"] == "Straight":
+            # The path from one side of a landing to another runs askew. The
+            # stair crosses its edges square, also where no flight beside it
+            # says so: at the stair's ends and before another landing. Behind
+            # a curve the flight's own end is only that of its last chord.
+            ahead = primitive["tangent"]
+            side = _endpoint_side(primitive["entry_direction"])
+            chunk_sections[0]["tangent"] = (side * ahead[1], -side * ahead[0]) if side else ahead
+            chunk_sections[-1]["tangent"] = primitive["end_tangent"]
+            if sampled:
+                sampled[-1]["tangent"] = chunk_sections[0]["tangent"]
+            # Open at the stair's own end, a side is no wider than it is long.
+            open_width = max(math.dist(primitive["face_start"], primitive["face_end"]) - 0.01, 0.0)
+            for end, position, turned in (
+                (0, 0, side),
+                (len(primitives) - 1, -1, _endpoint_side(primitive["exit_direction"])),
+            ):
+                if turned and chunk[0][3] == end:
+                    section = chunk_sections[position]
+                    section["width"] = min(section["width"], open_width)
         if chunk_is_landing[index]:
             if sampled:
                 sampled[-1]["flight_index"] = chunk_sections[0][
@@ -420,6 +443,7 @@ def _tangent_path_primitives(flight_specs):
             }
         )
 
+    square_landings = flights_meet_landings_square(flight_specs)
     center = (0.0, specs[0]["width"] / 2.0)
     heading = 0.0
     primitives = []
@@ -466,17 +490,25 @@ def _tangent_path_primitives(flight_specs):
             half_width = spec["width"] / 2.0
             entry_side = _endpoint_side(spec["entry_direction"])
             exit_side = _endpoint_side(spec["exit_direction"])
-            side_port_offset = min(
-                half_width, max((spec["length"] - 0.01) / 2.0, 0.0)
-            )
+
+            def port_offset(neighbour, turned):
+                # A flight beside a square landing lies along its end: its
+                # middle is half its own width in, however deep that is.
+                if not turned:
+                    return 0.0
+                beside = (
+                    specs[neighbour]["width"]
+                    if square_landings and 0 <= neighbour < len(specs)
+                    else spec["width"]
+                )
+                return min(beside / 2.0, max((spec["length"] - 0.01) / 2.0, 0.0))
+
+            entry_offset = port_offset(index - 1, entry_side)
+            exit_offset = port_offset(index + 1, exit_side)
             entry_port = center
             face_start = (
-                entry_port[0]
-                - tangent[0] * side_port_offset * abs(entry_side)
-                - normal[0] * half_width * entry_side,
-                entry_port[1]
-                - tangent[1] * side_port_offset * abs(entry_side)
-                - normal[1] * half_width * entry_side,
+                entry_port[0] - tangent[0] * entry_offset - normal[0] * half_width * entry_side,
+                entry_port[1] - tangent[1] * entry_offset - normal[1] * half_width * entry_side,
             )
             face_end = (
                 face_start[0] + tangent[0] * spec["length"],
@@ -484,10 +516,10 @@ def _tangent_path_primitives(flight_specs):
             )
             exit_port = (
                 face_end[0]
-                - tangent[0] * side_port_offset * abs(exit_side)
+                - tangent[0] * exit_offset
                 + normal[0] * half_width * exit_side,
                 face_end[1]
-                - tangent[1] * side_port_offset * abs(exit_side)
+                - tangent[1] * exit_offset
                 + normal[1] * half_width * exit_side,
             )
             primitive["face_start"] = face_start

@@ -11,15 +11,20 @@ import FreeCAD
 QT_TRANSLATE_NOOP = FreeCAD.Qt.QT_TRANSLATE_NOOP
 translate = FreeCAD.Qt.translate
 
+from .geometry_core import landings_turn_square
 from .object_utils import (
     _add_property,
     _global_component_shape,
     _is_circular_flight,
     _is_landing_flight,
+    _quantity_value,
     StairInputs,
     get_flights,
+    has_square_landings,
+    link_unlinked_side_lengths,
     sync_circular_radii,
     sync_flight_side_lengths,
+    turns_at_flight,
     undo_type_change,
 )
 
@@ -251,8 +256,11 @@ class FlightProxy:
         )
 
     def onBeforeChange(self, obj, prop):
-        if prop == "FlightType" and not self._ignores_changes(obj):
-            self._type_before = str(obj.FlightType)
+        if prop in {"FlightType", "Angle"} and not self._ignores_changes(obj):
+            if prop == "FlightType":
+                self._type_before = str(obj.FlightType)
+            stair = obj.Document.getObject(getattr(obj, "StairName", ""))
+            self._square_before = has_square_landings(get_flights(stair)) if stair else True
 
     def onChanged(self, obj, prop):
         if self._ignores_changes(obj):
@@ -273,19 +281,20 @@ class FlightProxy:
             return
         stair = obj.Document.getObject(obj.StairName)
         if obj not in get_flights(stair):
-            self._follow_change(obj, "FlightType")
+            self._follow_change(obj, "FlightType", type_before)
             return
         inputs = StairInputs(stair, (obj, "FlightType", type_before))
         try:
-            self._follow_change(obj, "FlightType")
+            self._follow_change(obj, "FlightType", type_before)
         except Exception as error:
             # Raised here it would end in the report view too: no macro
             # setting a property gets the errors of its onChanged().
             undo_type_change(inputs, obj, flight_type, error)
 
-    def _follow_change(self, obj, prop):
+    def _follow_change(self, obj, prop, type_before=None):
         """Bring the flight and its neighbours in line with a changed
-        property, and rebuild the stair."""
+        property, and rebuild the stair. ``type_before`` is the type the
+        flight had when that is what changed."""
 
         geometry_properties = {
             "FlightType",
@@ -326,13 +335,31 @@ class FlightProxy:
                 if prop in geometry_properties and prop == "FlightType":
                     self._update_dimension_visibility(obj)
                     if _is_circular_flight(obj) or _is_landing_flight(obj):
+                        directions = ("Straight", "Straight")
+                        if (
+                            type_before == "Straight"
+                            and str(obj.FlightType) == "Straight landing"
+                            and obj in flights
+                        ):
+                            directions = turns_at_flight(stair, obj)
                         self._updating = True
                         try:
                             obj.Angle = 90.0
                             obj.StartAngle = 0.0
                             obj.EndAngle = 0.0
-                            obj.EntryDirection = "Straight"
-                            obj.ExitDirection = "Straight"
+                            obj.EntryDirection, obj.ExitDirection = directions
+                        finally:
+                            self._updating = False
+                    elif (
+                        type_before == "Straight landing"
+                        and landings_turn_square([(type_before, _quantity_value(obj.Angle))])
+                        and has_square_landings(flights)
+                    ):
+                        # Those were the landing's; the flights' rotations
+                        # say the turns again.
+                        self._updating = True
+                        try:
+                            obj.EntryDirection = obj.ExitDirection = "Straight"
                         finally:
                             self._updating = False
                 if prop in geometry_properties and prop in {
@@ -374,6 +401,11 @@ class FlightProxy:
                         sync_flight_side_lengths(stair, flights[index - 1])
                     if index + 1 < len(flights):
                         sync_flight_side_lengths(stair, flights[index + 1])
+                    if prop in {"FlightType", "Angle"} and has_square_landings(
+                        flights
+                    ) != getattr(self, "_square_before", True):
+                        # That concerns the flights beside every landing.
+                        link_unlinked_side_lengths(stair, flights)
                 stair.Proxy.rebuild(stair, allow_structure_changes=True)
 
     def onDocumentRestored(self, obj):

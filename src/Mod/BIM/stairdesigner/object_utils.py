@@ -8,6 +8,7 @@ import traceback
 import FreeCAD
 import Part
 
+from .geometry_core import flights_meet_landings_square, landings_turn_square
 from .geometry_joinery import MORTISE_WALL
 
 
@@ -189,6 +190,14 @@ def _is_landing_flight(flight):
     return str(flight.FlightType).endswith("landing")
 
 
+def has_square_landings(flights):
+    """Tell whether all straight landings among ``flights`` turn square."""
+
+    return landings_turn_square(
+        (flight.FlightType, _quantity_value(flight.Angle)) for flight in flights
+    )
+
+
 def _has_endpoint_angle(flight):
     return (
         abs(_quantity_value(flight.StartAngle)) > 1e-7
@@ -215,6 +224,40 @@ def _flight_path_dimension(flight):
     if _is_circular_flight(flight):
         return _quantity_value(flight.InnerRadius)
     return _flight_length(flight)
+
+
+def _flight_path_specs(flights):
+    """Return the flights as the path geometry takes them."""
+
+    return [
+        (
+            str(flight.FlightType),
+            _flight_path_dimension(flight),
+            _quantity_value(flight.Width),
+            _quantity_value(flight.Angle),
+            str(flight.Rotation),
+            str(flight.EntryDirection),
+            str(flight.ExitDirection),
+        )
+        for flight in flights
+    ]
+
+
+def flights_end_square(flights):
+    """Tell whether the ``flights`` beside landings end square at them. The
+    side lengths are linked where the landings only turn square: they need
+    not change with a landing's length."""
+
+    return flights_meet_landings_square(_flight_path_specs(flights))
+
+
+def has_landings_met_square(flights):
+    """Tell whether there are straight landings among ``flights`` and the
+    flights beside all of them end square at them."""
+
+    return any(
+        str(flight.FlightType) == "Straight landing" for flight in flights
+    ) and flights_end_square(flights)
 
 
 def linked_flight_side_lengths(
@@ -281,8 +324,28 @@ def straight_turn_side_difference(current_width, next_width, angle):
     ) / sine
 
 
+def has_side_length_formula(flights):
+    """Tell whether a formula sets a rail length of one of the ``flights``.
+
+    It puts its length back, and the other side after it: in such a stair the
+    turns at square landings go on counting for how the sides differ. Linked
+    otherwise, a stair of an older document would get shorter.
+    """
+
+    return any(
+        path.lstrip(".") in {"LeftLength", "RightLength"}
+        for flight in flights
+        for path, *_ in flight.ExpressionEngine
+    )
+
+
 def flight_side_length_difference(stair, flight):
-    """Return the required signed right-minus-left rail length."""
+    """Return the required signed right-minus-left rail length.
+
+    The flights beside a square landing stop square at its edges, whichever
+    way the stair turns there: neither they nor the landing differ for it,
+    but with a formula on a rail length.
+    """
 
     if _is_circular_flight(flight):
         return 0.0
@@ -291,11 +354,17 @@ def flight_side_length_difference(stair, flight):
         index = flights.index(flight)
     except ValueError:
         return 0.0
+    square_landings = has_square_landings(flights) and not has_side_length_formula(flights)
+
+    def beside_landing(neighbour):
+        return square_landings and (_is_landing_flight(neighbour) or _is_landing_flight(flight))
+
     difference = 0.0
     previous_flight = flights[index - 1] if index > 0 else None
     if (
         previous_flight
         and not _is_circular_flight(previous_flight)
+        and not beside_landing(previous_flight)
         and abs(_quantity_value(flight.Angle)) > 1e-7
     ):
         turn_difference = straight_turn_side_difference(
@@ -310,6 +379,7 @@ def flight_side_length_difference(stair, flight):
     if (
         next_flight
         and not _is_circular_flight(next_flight)
+        and not beside_landing(next_flight)
         and abs(_quantity_value(next_flight.Angle)) > 1e-7
     ):
         turn_difference = straight_turn_side_difference(
@@ -398,6 +468,98 @@ def sync_flight_side_lengths(stair, flight, driver=None):
     finally:
         if proxy:
             proxy._updating = was_updating
+
+
+def link_unlinked_side_lengths(stair, flights):
+    """Link the rail lengths of those straight ``flights`` that are not. They
+    keep their center lengths, which are what is built: one too short for
+    that is left as it is, and so are all with a formula on one. Return
+    whether any was changed."""
+
+    if has_side_length_formula(get_flights(stair)):
+        return False
+    changed = False
+    for flight in flights:
+        if _is_circular_flight(flight):
+            continue
+        lengths = _quantity_value(flight.LeftLength), _quantity_value(flight.RightLength)
+        difference = flight_side_length_difference(stair, flight)
+        linked = linked_flight_side_lengths_for_difference(*lengths, difference)
+        if (
+            abs(lengths[1] - lengths[0] - difference) > 1e-6
+            and abs(sum(linked) - sum(lengths)) <= 1e-6
+        ):
+            sync_flight_side_lengths(stair, flight)
+            changed = True
+    return changed
+
+
+def link_lengths_beside_landings(stair):
+    """Link the rail lengths of landings the flights beside them meet square,
+    and of those flights, in a document where they differed for the turns
+    there. The stair stays the same, so no flight is left touched for it."""
+
+    flights = get_flights(stair)
+    if any("FlightType" not in flight.PropertiesList for flight in flights):
+        return
+    if not has_landings_met_square(flights):
+        return
+    untouched = [flight for flight in flights if "Touched" not in flight.State]
+    changed = link_unlinked_side_lengths(
+        stair,
+        [
+            flight
+            for index, flight in enumerate(flights)
+            if any(
+                str(near.FlightType) == "Straight landing"
+                for near in flights[max(index - 1, 0) : index + 2]
+            )
+        ],
+    )
+    for flight in untouched:
+        flight.purgeTouched()
+    if changed:
+        FreeCAD.Console.PrintMessage(
+            translate(
+                "BIM",
+                "{}: the side lengths beside its landing were adjusted, "
+                "the middle lengths were kept.",
+            ).format(stair.Label)
+            + "\n"
+        )
+
+
+def turns_at_flight(stair, flight):
+    """Return the ``(EntryDirection, ExitDirection)`` for a landing put in
+    the place of a straight ``flight``, which keeps the stair's turns there
+    where they are square."""
+
+    flights = get_flights(stair)
+    index = flights.index(flight)
+    # Its own angle is still that of the turn before it.
+    if not has_square_landings([other for other in flights if other != flight]):
+        return "Straight", "Straight"
+
+    def turned(corner, neighbour):
+        if (
+            not 0 < corner < len(flights)
+            or str(flights[neighbour].FlightType) != "Straight"
+            or abs(_quantity_value(flights[corner].Angle)) <= 1e-7
+        ):
+            return None
+        return str(flights[corner].Rotation).lower()
+
+    entry, leaving = turned(index, index - 1), turned(index + 1, index + 1)
+    if not landings_turn_square(
+        ("Straight landing", _quantity_value(flights[corner].Angle))
+        for corner, turns in ((index, entry), (index + 1, leaving))
+        if turns
+    ):
+        return "Straight", "Straight"
+    return (
+        f"From {entry}" if entry else "Straight",
+        f"To {leaving}" if leaving else "Straight",
+    )
 
 
 def sync_all_flight_side_lengths(stair):

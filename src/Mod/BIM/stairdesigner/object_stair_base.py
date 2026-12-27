@@ -61,13 +61,14 @@ from .object_utils import (
     _add_property,
     _flight_length,
     _side_insets,
-    _flight_path_dimension,
+    _flight_path_specs,
     _global_component_shape,
     _is_circular_flight,
     _is_landing_flight,
     _quantity_value,
     _uses_native_container_placement,
     get_flights,
+    link_lengths_beside_landings,
     tread_back_extension,
 )
 
@@ -1100,6 +1101,7 @@ class StairBaseMixin:
         self.set_properties(obj)
         # Also called on a copy, which has got a name of its own.
         _claim_components(obj)
+        link_lengths_beside_landings(obj)
         self._updating = False
 
     @staticmethod
@@ -1446,18 +1448,7 @@ class StairBaseMixin:
                 for flight in flights[1:]
             ]
             if has_tangent_geometry:
-                flight_specs = [
-                    (
-                        str(flight.FlightType),
-                        _flight_path_dimension(flight),
-                        _quantity_value(flight.Width),
-                        _quantity_value(flight.Angle),
-                        str(flight.Rotation),
-                        str(flight.EntryDirection),
-                        str(flight.ExitDirection),
-                    )
-                    for flight in flights
-                ]
+                flight_specs = _flight_path_specs(flights)
                 turn_types = [str(flight.TurnType) for flight in flights[1:]]
                 balanced_sections, average_going = (
                     tangent_flight_sections(

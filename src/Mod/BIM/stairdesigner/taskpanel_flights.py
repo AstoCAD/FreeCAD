@@ -7,15 +7,19 @@ import math
 import FreeCAD
 from PySide import QtCore, QtGui
 
+from .geometry_core import landings_turn_square
 from .object_factory import resize_flights
 from .object_utils import (
     StairInputs,
     _is_landing_flight,
     get_flights,
+    has_side_length_formula,
+    has_square_landings,
     linked_circular_radii,
     linked_flight_side_lengths_for_difference,
     straight_turn_side_difference,
     sync_all_flight_side_lengths,
+    turns_at_flight,
     undo_type_change,
 )
 
@@ -520,10 +524,7 @@ class FlightPanelMixin:
             self._sync_flight_radius_editors(index)
         else:
             self._sync_flight_length_editors(index)
-        if index:
-            self._sync_flight_length_editors(index - 1)
-        if index + 1 < len(self.flight_editors):
-            self._sync_flight_length_editors(index + 1)
+        self._sync_neighbour_length_editors(index)
         self._apply()
 
     def _turn_type_changed(self, record):
@@ -556,12 +557,29 @@ class FlightPanelMixin:
             self._reload_flight_trees()
             return
         inputs = StairInputs(self.stair)
-        if flight_type.startswith("Circular") or flight_type.endswith("landing"):
-            for name in ("entry_direction", "exit_direction"):
+        type_before = str(flight.FlightType)
+        if (
+            flight_type.startswith("Circular")
+            or flight_type.endswith("landing")
+            or (
+                type_before == "Straight landing"
+                and has_square_landings(get_flights(self.stair))
+            )
+        ):
+            directions = ("Straight", "Straight")
+            if type_before == "Straight" and flight_type == "Straight landing":
+                directions = turns_at_flight(self.stair, flight)
+            was_updating = getattr(flight.Proxy, "_updating", False)
+            flight.Proxy._updating = True
+            try:
+                flight.EntryDirection, flight.ExitDirection = directions
+            finally:
+                flight.Proxy._updating = was_updating
+            for name, direction in zip(("entry_direction", "exit_direction"), directions):
                 editor = record.get(name)
                 if editor is not None:
                     blocked = editor.blockSignals(True)
-                    self._select_data(editor, "Straight")
+                    self._select_data(editor, direction)
                     editor.blockSignals(blocked)
             for name in ("start_angle", "end_angle"):
                 editor = record.get(name)
@@ -582,10 +600,7 @@ class FlightPanelMixin:
                 record["angle"].setValue(90.0)
                 record["angle"].blockSignals(blocked)
             self._sync_flight_length_editors(index)
-        if index:
-            self._sync_flight_length_editors(index - 1)
-        if index + 1 < len(self.flight_editors):
-            self._sync_flight_length_editors(index + 1)
+        self._sync_neighbour_length_editors(index)
         try:
             self._apply()
         except Exception as error:
@@ -606,6 +621,27 @@ class FlightPanelMixin:
         editor = record["flight_type"]
         return str(editor.itemData(editor.currentIndex()))
 
+    def _editors_turn_landings_square(self):
+        return landings_turn_square(
+            (self._editor_flight_type(record), record["angle"].value())
+            for record in self.flight_editors
+        )
+
+    def _sync_neighbour_length_editors(self, index):
+        """Link the lengths beside a flight whose type or turn changed, and
+        beside every landing when whether they turn square did."""
+
+        neighbours = {index - 1, index + 1}
+        flights = get_flights(self.stair)
+        if (
+            self._editors_turn_landings_square() != has_square_landings(flights)
+            and not has_side_length_formula(flights)
+        ):
+            neighbours.update(range(len(self.flight_editors)))
+        for neighbour in sorted(neighbours):
+            if neighbour != index and 0 <= neighbour < len(self.flight_editors):
+                self._sync_flight_length_editors(neighbour)
+
     def _sync_flight_length_editors(self, index, driver=None):
         record = self.flight_editors[index]
         if self._editor_flight_type(record).startswith("Circular"):
@@ -619,8 +655,19 @@ class FlightPanelMixin:
         previous_record = (
             self.flight_editors[index - 1] if index > 0 else None
         )
+        square_landings = self._editors_turn_landings_square() and not has_side_length_formula(
+            get_flights(self.stair)
+        )
+
+        def beside_landing(neighbour):
+            # The flights beside a square landing stop square at its edges.
+            return square_landings and any(
+                self._editor_flight_type(item).endswith("landing") for item in (record, neighbour)
+            )
+
         incoming_straight_turn = (
             previous_record
+            and not beside_landing(previous_record)
             and not self._editor_flight_type(previous_record).startswith(
                 "Circular"
             )
@@ -628,6 +675,7 @@ class FlightPanelMixin:
         )
         straight_turn = (
             next_record
+            and not beside_landing(next_record)
             and not self._editor_flight_type(next_record).startswith("Circular")
             and abs(next_record["angle"].value()) > 1e-7
         )
