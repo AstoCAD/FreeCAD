@@ -157,40 +157,18 @@ set -x
 curl -LO https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-$(uname -m).AppImage
 chmod a+x appimagetool-$(uname -m).AppImage
 
-if [ "${UPLOAD_RELEASE}" == "true" ]; then
-    case "${BUILD_TAG}" in
-        *weekly*)
-            GH_UPDATE_TAG="weeklies"
-            ;;
-        *rc*)
-            GH_UPDATE_TAG="${BUILD_TAG}"
-            ;;
-        *)
-            GH_UPDATE_TAG="latest"
-            ;;
-    esac
-fi
-
 echo -e "\nCreate the appimage"
 # export GPG_TTY=$(tty)
 chmod a+x ./AppDir/AppRun
 export VERSION="${BUILD_TAG}"
+# No update information (-u): the images are on the AstoCAD server, not on GitHub releases.
 ./appimagetool-$(uname -m).AppImage \
   --comp zstd \
   --mksquashfs-opt -Xcompression-level \
   --mksquashfs-opt 22 \
-  -u "gh-releases-zsync|FreeCAD|FreeCAD|${GH_UPDATE_TAG}|FreeCAD*$(uname -m)*.AppImage.zsync" \
   AppDir ${version_name}.AppImage
   # -s --sign-key ${GPG_KEY_ID} \
 
 if [ "${UPLOAD_RELEASE}" == "true" ]; then
-    gh release upload --clobber ${BUILD_TAG} "${version_name}.AppImage" "${version_name}.AppImage.zsync"
-    if [ "${GH_UPDATE_TAG}" == "weeklies" ]; then
-        generic_name="FreeCAD_weekly-Linux-$(uname -m)"
-        mv "${version_name}.AppImage" "${generic_name}.AppImage"
-        mv "${version_name}.AppImage.zsync" "${generic_name}.AppImage.zsync"
-        sed -i "s/URL: ${version_name}/URL: ${generic_name}/g" "${generic_name}.AppImage.zsync"
-        gh release create weeklies --prerelease | true
-        gh release upload --clobber weeklies "${generic_name}.AppImage" "${generic_name}.AppImage.zsync"
-    fi
+    gh release upload --clobber ${BUILD_TAG} "${version_name}.AppImage"
 fi
