@@ -280,6 +280,10 @@ class ObjectDressup:
 
 
 class TaskPanel:
+    # True while editing a dressup that was just created: cancelling the
+    # panel then means the user changed their mind about creating it.
+    deleteOnReject = False
+
     def __init__(self, obj):
         self.obj = obj
         self.form = FreeCADGui.PySideUic.loadUi(":/panels/ZCorrectEdit.ui")
@@ -296,11 +300,17 @@ class TaskPanel:
         FreeCAD.ActiveDocument.abortTransaction()
         FreeCADGui.Control.closeDialog()
         FreeCAD.ActiveDocument.recompute()
+        self.uncreate()
+
+    def uncreate(self):
+        if self.deleteOnReject:
+            self.deleteOnReject = False
+            PathDressup.uncreate(self.obj)
 
     def accept(self):
         self.getFields()
-        FreeCAD.ActiveDocument.commitTransaction()
         FreeCAD.ActiveDocument.removeObject(self.interpshape.Name)
+        FreeCAD.ActiveDocument.commitTransaction()
         FreeCADGui.ActiveDocument.resetEdit()
         FreeCADGui.Control.closeDialog()
         FreeCAD.ActiveDocument.recompute()
@@ -383,6 +393,8 @@ class ViewProviderDressup:
         elif mode == 0:
             FreeCADGui.Control.closeDialog()
             panel = TaskPanel(vobj.Object)
+            panel.deleteOnReject = getattr(self, "deleteOnReject", False)
+            self.deleteOnReject = False
             FreeCADGui.Control.showDialog(panel)
             panel.setupUi()
         return True
@@ -439,11 +451,16 @@ class CommandPathDressup:
             'obj = FreeCAD.ActiveDocument.addObject("Path::FeaturePython", "ZCorrectDressup")'
         )
         FreeCADGui.doCommand("Path.Dressup.Gui.ZCorrect.ObjectDressup(obj)")
-        FreeCADGui.doCommand(f"obj.Base = FreeCAD.ActiveDocument.getObject('{op.Name}')")
+        FreeCADGui.doCommand(f"base = FreeCAD.ActiveDocument.getObject('{op.Name}')")
+        FreeCADGui.doCommand("job = PathScripts.PathUtils.findParentJob(base)")
+        FreeCADGui.doCommand("obj.Base = base")
+        FreeCADGui.doCommand("job.Proxy.addOperation(obj, base)")
         FreeCADGui.doCommand("Path.Dressup.Gui.ZCorrect.ViewProviderDressup(obj.ViewObject)")
-        FreeCADGui.doCommand("PathScripts.PathUtils.addToJob(obj)")
         FreeCADGui.doCommand("obj.Base.Visibility = False")
+        # Cancelling the first edit session removes the new dressup again.
+        FreeCADGui.doCommand("obj.ViewObject.Proxy.deleteOnReject = True")
         FreeCADGui.doCommand("obj.ViewObject.Document.setEdit(obj.ViewObject, 0)")
+        FreeCADGui.doCommand("obj.ViewObject.Proxy.deleteOnReject = False")
         # FreeCAD.ActiveDocument.commitTransaction()  # Final `commitTransaction()` called via TaskPanel.accept()
         FreeCAD.ActiveDocument.recompute()
 

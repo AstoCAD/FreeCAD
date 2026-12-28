@@ -49,6 +49,9 @@ class PathDressupTagTaskPanel:
     DataY = QtCore.Qt.ItemDataRole.UserRole + 1
     DataZ = QtCore.Qt.ItemDataRole.UserRole + 2
     DataID = QtCore.Qt.ItemDataRole.UserRole + 3
+    # True while editing a dressup that was just created: cancelling the
+    # panel then means the user changed their mind about creating it.
+    deleteOnReject = False
 
     def __init__(self, obj, viewProvider, jvoVisibility=None):
         self.obj = obj
@@ -96,6 +99,12 @@ class PathDressupTagTaskPanel:
     def reject(self):
         FreeCAD.ActiveDocument.abortTransaction()
         self.cleanup(True)
+        self.uncreate()
+
+    def uncreate(self):
+        if self.deleteOnReject:
+            self.deleteOnReject = False
+            PathDressup.uncreate(self.obj)
 
     def accept(self):
         FreeCAD.ActiveDocument.commitTransaction()
@@ -506,6 +515,8 @@ class PathDressupTagViewProvider:
 
     def setEdit(self, vobj, mode=0):
         panel = PathDressupTagTaskPanel(vobj.Object, self)
+        panel.deleteOnReject = getattr(self, "deleteOnReject", False)
+        self.deleteOnReject = False
         self.setupTaskPanel(panel)
         return True
 
@@ -572,7 +583,10 @@ def Create(baseObject, name="DressupTag"):
     obj = PathDressupTag.Create(baseObject, name)
     obj.ViewObject.Proxy = PathDressupTagViewProvider(obj.ViewObject)
     FreeCAD.ActiveDocument.commitTransaction()
+    # Cancelling the first edit session removes the new dressup again.
+    obj.ViewObject.Proxy.deleteOnReject = True
     obj.ViewObject.Document.setEdit(obj.ViewObject, 0)
+    obj.ViewObject.Proxy.deleteOnReject = False
     return obj
 
 

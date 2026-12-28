@@ -86,6 +86,17 @@ def placeWithBase(obj):
         obj.setEditorMode("Placement", 1)  # derived from the base operation
 
 
+def uncreate(obj):
+    """uncreate(obj) ... remove a dressup whose first edit was cancelled and put
+    its base operation back into the job. Call it once the panel is closed."""
+    doc = obj.Document
+    doc.openTransaction("Uncreate Dress-up")
+    obj.ViewObject.Proxy.onDelete(obj.ViewObject, ())
+    doc.removeObject(obj.Name)
+    doc.commitTransaction()
+    doc.recompute()
+
+
 def toolController(path, default=None):
     """toolController(path) ... return the tool controller from the base op."""
     return getattr(baseOp(path), "ToolController", default)

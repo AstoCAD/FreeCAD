@@ -195,6 +195,22 @@ class ObjectDressup:
 class TaskPanel(SimpleEditPanel):
     _transaction_name = "Edit DressupAxisMap"
     _ui_file = ":/panels/AxisMapEdit.ui"
+    # True while editing a dressup that was just created: cancelling the
+    # panel then means the user changed their mind about creating it.
+    deleteOnReject = False
+
+    def abort(self):
+        super().abort()
+        self.uncreate()
+
+    def reject(self):
+        super().reject()
+        self.uncreate()
+
+    def uncreate(self):
+        if self.deleteOnReject:
+            self.deleteOnReject = False
+            PathDressup.uncreate(self.obj)
 
     def setupUi(self):
         self.setupSpinBoxes()
@@ -246,6 +262,8 @@ class ViewProviderDressup:
         elif mode == 0:
             FreeCADGui.Control.closeDialog()
             panel = TaskPanel(vobj.Object, self)
+            panel.deleteOnReject = getattr(self, "deleteOnReject", False)
+            self.deleteOnReject = False
             FreeCADGui.Control.showDialog(panel)
         return True
 
@@ -311,7 +329,10 @@ class CommandPathDressup:
         FreeCADGui.doCommand("obj.Base = base")
         FreeCADGui.doCommand("Path.Dressup.Gui.AxisMap.ViewProviderDressup(obj.ViewObject)")
         FreeCADGui.doCommand("base.Visibility = False")
+        # Cancelling the first edit session removes the new dressup again.
+        FreeCADGui.doCommand("obj.ViewObject.Proxy.deleteOnReject = True")
         FreeCADGui.doCommand("obj.ViewObject.Document.setEdit(obj.ViewObject, 0)")
+        FreeCADGui.doCommand("obj.ViewObject.Proxy.deleteOnReject = False")
         # FreeCAD.ActiveDocument.commitTransaction()  # Final `commitTransaction()` called via TaskPanel.accept()
         FreeCAD.ActiveDocument.recompute()
 

@@ -492,6 +492,10 @@ class ObjectDressup:
 
 
 class TaskPanel:
+    # True while editing a dressup that was just created: cancelling the
+    # panel then means the user changed their mind about creating it.
+    deleteOnReject = False
+
     def __init__(self, obj):
         self.obj = obj
         self.form = FreeCADGui.PySideUic.loadUi(":/panels/DragKnifeEdit.ui")
@@ -505,6 +509,12 @@ class TaskPanel:
         FreeCAD.ActiveDocument.abortTransaction()
         FreeCADGui.Control.closeDialog()
         FreeCAD.ActiveDocument.recompute()
+        self.uncreate()
+
+    def uncreate(self):
+        if self.deleteOnReject:
+            self.deleteOnReject = False
+            PathDressup.uncreate(self.obj)
 
     def accept(self):
         self.getFields()
@@ -563,6 +573,8 @@ class ViewProviderDressup:
     def setEdit(self, vobj, mode=0):
         FreeCADGui.Control.closeDialog()
         panel = TaskPanel(vobj.Object)
+        panel.deleteOnReject = getattr(self, "deleteOnReject", False)
+        self.deleteOnReject = False
         FreeCADGui.Control.showDialog(panel)
         panel.setupUi()
         return True
@@ -633,7 +645,10 @@ class CommandDressupDragknife:
         FreeCADGui.doCommand("obj.filterAngle = 20")
         FreeCADGui.doCommand("obj.offset = 2")
         FreeCADGui.doCommand("obj.pivotheight = 4")
+        # Cancelling the first edit session removes the new dressup again.
+        FreeCADGui.doCommand("obj.ViewObject.Proxy.deleteOnReject = True")
         FreeCADGui.doCommand("obj.ViewObject.Document.setEdit(obj.ViewObject, 0)")
+        FreeCADGui.doCommand("obj.ViewObject.Proxy.deleteOnReject = False")
 
         # FreeCAD.ActiveDocument.commitTransaction()  # Final `commitTransaction()` called via TaskPanel.accept()
         FreeCAD.ActiveDocument.recompute()
