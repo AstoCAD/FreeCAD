@@ -292,6 +292,13 @@ void ViewProviderAssembly::updateData(const App::Property* prop)
 bool ViewProviderAssembly::setEdit(int mode)
 {
     if (mode == ViewProvider::Default) {
+        // The active object is set per view and the panels work in the 3D view. If another view is
+        // in front, like a drawing page or a spreadsheet, the 3D view has to come forward first.
+        if (!dynamic_cast<Gui::View3DInventor*>(getDocument()->getActiveView())
+            && !getDocument()->openEditingView3D(this)) {
+            return false;
+        }
+
         // Ask that this edit mode be restored. For example if it is quit to edit a sketch.
         getDocument()->setEditRestore(true);
         autoCollapseOnDeactivation = false;

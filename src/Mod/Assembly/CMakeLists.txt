@@ -87,6 +87,7 @@ SET(AssemblyTests_SRCS
     AssemblyTests/TestInitialVelocityUI.py
     AssemblyTests/TestMassProperties.py
     AssemblyTests/TestCommandCreateView.py
+    AssemblyTests/TestEditFromOtherViewGui.py
     AssemblyTests/TestExplodedViewReentryGui.py
     AssemblyTests/TestExplodedViewAlignHoverGui.py
     AssemblyTests/TestCommandCreateJoint.py

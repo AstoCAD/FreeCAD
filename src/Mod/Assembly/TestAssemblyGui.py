@@ -10,6 +10,7 @@ from AssemblyTests.TestInsertFastenerGui import TestInsertFastenerGui
 from AssemblyTests.TestInsertNewPartGui import TestInsertNewPartGui
 from AssemblyTests.TestBomRestoredColumnsGui import TestBomRestoredColumns
 from AssemblyTests.TestCommandCreateView import TestCommandCreateView
+from AssemblyTests.TestEditFromOtherViewGui import TestEditFromOtherViewGui
 from AssemblyTests.TestExplodedViewReentryGui import TestExplodedViewReentryGui
 from AssemblyTests.TestExplodedViewAlignHoverGui import TestExplodedViewAlignHoverGui
 from AssemblyTests.TestCommandCreateJoint import TestCommandCreateJoint
@@ -31,6 +32,7 @@ True if TestInsertFastenerGui else False
 True if TestInsertNewPartGui else False
 True if TestBomRestoredColumns else False
 True if TestCommandCreateView else False
+True if TestEditFromOtherViewGui else False
 True if TestExplodedViewReentryGui else False
 True if TestExplodedViewAlignHoverGui else False
 True if TestCommandCreateJoint else False
