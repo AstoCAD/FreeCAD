@@ -3008,6 +3008,43 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
         self.assertEqual(table[0][0], "Part")
         self.assertEqual(len(table), len(rows) + 3 + len(stock_totals(rows)))
 
+    def test_stock_list_tells_materials_and_shapes(self):
+        # The pieces of a row share their size, not always their shape: the
+        # list gives how many shapes, as many as the drawings, and the
+        # materials chosen for the kind.
+        import csv
+        import io
+
+        from stairdesigner.stair_bom import flat_pieces, stair_stock, stock_csv
+        from stairdesigner.stair_drawing import distinct_parts
+
+        stair, _flights = self._short_inner_side_stair("Notched stringer", handrails=False)
+        pieces = flat_pieces(stair)
+        rows = stair_stock(stair, pieces=pieces)
+
+        def table(*args):
+            found = list(csv.reader(io.StringIO(stock_csv(*args))))
+            return [dict(zip(found[0], line)) for line in found[1 : len(rows) + 1]]
+
+        plain = table(rows)
+        self.assertEqual({line["Material"] for line in plain}, {""})
+        listed = table(rows, {"Tread": ["Oak", "Beech"], "Stringer": "Pine"})
+        materials = {line["Part"]: line["Material"] for line in listed}
+        self.assertEqual(materials["Tread"], "Oak, Beech")
+        self.assertEqual(materials["Stringer"], "Pine")
+        shapes = {}
+        for line in listed:
+            self.assertLessEqual(1, int(line["Shapes"]))
+            self.assertLessEqual(int(line["Shapes"]), int(line["Quantity"]))
+            shapes[line["Part"]] = shapes.get(line["Part"], 0) + int(line["Shapes"])
+        self.assertEqual(shapes["Tread"], len(distinct_parts(pieces, ("Tread",))))
+        # Strips are cut from their tread's material.
+        strips = stair_stock(stair, 200.0, pieces)
+        text = stock_csv(strips, {"Tread": ["Oak"]})
+        self.assertTrue(
+            any(line.startswith("Tread strip,") and ",Oak," in line for line in text.splitlines())
+        )
+
     def test_board_depth_is_probed_under_its_face(self):
         # A board's thickness is the depth of material under its face,
         # probed at several points, all in one section of the board.

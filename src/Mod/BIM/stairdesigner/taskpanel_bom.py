@@ -845,7 +845,8 @@ class BomPanelMixin:
         )
         if not path:
             return
-        self._write_bom_file(path, stock_csv(self.bom_rows))
+        _materials, assignment = stair_materials(self.stair)
+        self._write_bom_file(path, stock_csv(self.bom_rows, assignment))
 
     def _export_bom_drawings(self, *args):
         if self.bom_pieces is None or self.bom_signature != self._bom_signature():

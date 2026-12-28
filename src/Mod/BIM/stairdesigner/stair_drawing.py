@@ -133,6 +133,18 @@ def _right_way_up(piece):
     )
 
 
+def shape_count(pieces):
+    """Return how many different shapes there are among the ``pieces``."""
+
+    return len(
+        {
+            _shape_key(piece if piece.frame is None else _right_way_up(piece))
+            for piece in pieces
+            if piece.outline
+        }
+    )
+
+
 def _shown_side(piece, treads):
     """Return the side of the ``piece`` its drawing shows, ``None`` when it
     cannot be told. ``treads`` are the stair's."""

@@ -1439,6 +1439,7 @@ def stair_stock(stair, plank_width=0.0, pieces=None):
                 "length": length,
                 "width": width,
                 "quantity": len(found),
+                "pieces": found,
                 "parts": [piece.label for piece in found],
                 "sources": sources,
                 "stock_width": stock_width(kind, width),
@@ -1467,12 +1468,35 @@ def stock_totals(rows):
     ]
 
 
-def stock_csv(rows):
-    """Return the stock rows as CSV text."""
+def stock_csv(rows, assignment=None):
+    """Return the stock rows as CSV text.
+
+    ``assignment`` gives the names of the materials each kind of member may
+    be cut from, see ``stair_materials``. The pieces of a row share their
+    size, not always their shape: ``Shapes`` tells how many there are.
+    """
+
+    from .stair_drawing import shape_count
+
+    assignment = assignment or {}
+
+    def materials(kind):
+        return material_names(assignment.get("Tread" if kind == "Tread strip" else kind))
 
     buffer = io.StringIO()
     writer = csv.writer(buffer)
-    writer.writerow(["Part", "Quantity", "Thickness (mm)", "Length (mm)", "Width (mm)", "Items"])
+    writer.writerow(
+        [
+            "Part",
+            "Quantity",
+            "Thickness (mm)",
+            "Length (mm)",
+            "Width (mm)",
+            "Items",
+            "Material",
+            "Shapes",
+        ]
+    )
     for row in rows:
         writer.writerow(
             [
@@ -1482,6 +1506,8 @@ def stock_csv(rows):
                 f"{row['length']:.0f}",
                 f"{row['width']:.0f}",
                 ", ".join(row["parts"]),
+                ", ".join(materials(row["kind"])),
+                shape_count(row["pieces"]),
             ]
         )
     writer.writerow([])
