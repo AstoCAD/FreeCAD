@@ -13,6 +13,7 @@ from .geometry_core import landings_turn_square
 from .geometry_stringer_path import (
     PROFILE_MAXIMUM_PITCH,
     _circular_stringer_data,
+    _stringer_elevations,
     boundary_stringer_runs,
     notched_stringer_throat,
     planar_stringer_sections,
@@ -978,7 +979,7 @@ def _bear_fans_without_newels(boards, side, at_start, at_end, between):
     ]
 
 
-def _carry_inner_corner_fans(boards, side, at_start, at_end, reach):
+def _carry_inner_corner_fans(boards, side, at_start, at_end, reach, rise):
     """Hand the fan treads at an inner corner to the newel standing there.
 
     On the inner side of a turn the winders converge on the corner. Where a
@@ -987,7 +988,22 @@ def _carry_inner_corner_fans(boards, side, at_start, at_end, reach):
     newel's size, are carried by it as at a flight's end newel: they do not
     bend the board's upper edge, nor sink its lower one. Without a newel the
     boards carry those treads themselves, and meet at the corner.
+
+    A short board between two newels may be left with a few winders' nosings
+    close together, a ``rise`` each apart. Following those alone it would
+    climb to metres above the stair, so it keeps them all.
     """
+
+    def climbs_too_steeply(sections):
+        left = [
+            (getattr(section, side.lower()), top)
+            for section, top in zip(sections, _stringer_elevations(sections, rise))
+            if not section.profile_at_newel
+        ]
+        if len(left) < 2:
+            return False
+        run = max(math.dist(left[0][0], point) for point, _top in left)
+        return left[-1][1] - left[0][1] > 2.0 * PROFILE_MAXIMUM_PITCH * run
 
     def carry(sections, from_end):
         if not sections:
@@ -1001,12 +1017,14 @@ def _carry_inner_corner_fans(boards, side, at_start, at_end, reach):
             for section, point in zip(sections, points)
         ]
 
-    boards = list(boards)
-    if at_start and boards:
-        boards[0] = carry(boards[0], False)
-    if at_end and boards:
-        boards[-1] = carry(boards[-1], True)
-    return boards
+    carried = list(boards)
+    if at_start and carried:
+        carried[0] = carry(carried[0], False)
+    if at_end and carried:
+        carried[-1] = carry(carried[-1], True)
+    return [
+        whole if climbs_too_steeply(board) else board for whole, board in zip(boards, carried)
+    ]
 
 
 def _main_board_index(boards, sections, side):
@@ -1602,6 +1620,7 @@ class StairStringerMixin:
                         _quantity_value(stair.HandrailPostWidth),
                         _quantity_value(stair.HandrailPostThickness),
                     ),
+                    _quantity_value(stair.RiserHeight),
                 )
 
                 def board_shape(

@@ -10772,6 +10772,87 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
                 self.assertEqual(self._boards_of(stair, short, "Left"), [])
                 self._assert_no_part_overlaps(stair)
 
+    def _narrow_u_stair(self, width, well, turns, stringer_type, rails=(), mirror=False):
+        """A stair of three flights about a well ``well`` wide, with the given
+        ``turns`` at its two corners and a handrail on the ``rails`` of its
+        "inner" and "outer" sides. It turns left, its ``mirror`` right."""
+
+        inner, outer = ("Right", "Left") if mirror else ("Left", "Right")
+        steps = round((3200.0 + well + 2.0 * width) / 265.0) + 1
+        stair = make_stair(
+            floor_height=steps * 175.0,
+            flight_length=1600.0,
+            width=width,
+            steps=steps,
+            stair_type="Wood",
+        )
+        stair.Proxy._updating = True
+        try:
+            flights = resize_flights(stair, 3, width=width, rotations=[inner] * 2)
+            for index, (flight, length, corners) in enumerate(
+                zip(flights, (1600.0, well, 1600.0), (1, 2, 1))
+            ):
+                flight.Proxy._updating = True
+                setattr(flight, f"{inner}Length", length)
+                setattr(flight, f"{outer}Length", length + corners * width)
+                if index:
+                    flight.TurnType = turns[index - 1]
+                for side, name in ((inner, "inner"), (outer, "outer")):
+                    setattr(flight, f"{side}StringerType", stringer_type)
+                    setattr(flight, f"{side}HandrailEnabled", name in rails)
+                flight.Proxy._updating = False
+        finally:
+            stair.Proxy._updating = False
+        stair.Proxy.rebuild(stair, allow_structure_changes=True)
+        self.document.recompute()
+        return stair
+
+    def _assert_boards_beside_their_steps(self, stair, above, below):
+        """Every side board reaches under the lowest step it touches, but not
+        further than ``below``, nor further ``above`` the highest one."""
+
+        treads = self._steps_by_index(stair, "Tread").values()
+        for part in stair.StringersGroup.Group:
+            board = part.Shape
+            self.assertTrue(board.isValid(), part.Label)
+            self.assertEqual(len(board.Solids), 1, part.Label)
+            carried = [
+                tread.BoundBox for tread in treads if tread.distToShape(board)[0] < 0.01
+            ]
+            self.assertTrue(carried, part.Label)
+            self.assertLess(
+                board.BoundBox.ZMax - max(box.ZMax for box in carried), above, part.Label
+            )
+            under = min(box.ZMin for box in carried) - board.BoundBox.ZMin
+            self.assertGreater(under, 0.0, part.Label)
+            self.assertLess(under, below, part.Label)
+
+    def test_a_short_board_between_two_newels_stays_beside_its_steps(self):
+        # The newels at both its ends take the nosings beside them: those left
+        # between them, a few winders', lie within some 10 mm. Following them
+        # alone, a housed board climbed to twice the stair's height, and a
+        # notched one hung above its lowest step.
+        winders = ("Landing", "Herse balancing")
+        for stringer_type in ("Housed stringer", "Notched stringer"):
+            housed = stringer_type == "Housed stringer"
+            for rails in ((), ("inner",), ("outer",), ("inner", "outer")):
+                for mirror in (False, True) if rails == ("inner",) and housed else (False,):
+                    with self.subTest(type=stringer_type, rails=rails, mirror=mirror):
+                        stair = self._narrow_u_stair(
+                            900.0, 200.0, winders, stringer_type, rails, mirror
+                        )
+                        self.assertEqual(
+                            len(self._boards_of(stair, 2, "Right" if mirror else "Left")), 1
+                        )
+                        self._assert_boards_beside_their_steps(stair, 700.0, 550.0)
+                        self._assert_treads_carried(stair)
+                        self._assert_no_part_overlaps(stair)
+        for width in (800.0, 1000.0):
+            with self.subTest(width=width):
+                stair = self._narrow_u_stair(width, 200.0, winders, "Housed stringer", ("inner",))
+                self.assertEqual(len(self._boards_of(stair, 2, "Left")), 1)
+                self._assert_boards_beside_their_steps(stair, 700.0, 550.0)
+
     def _stair_over_a_landing(
         self, turns=("Left", "Left"), length=1900.0, depth=900.0, each=None, **settings
     ):
