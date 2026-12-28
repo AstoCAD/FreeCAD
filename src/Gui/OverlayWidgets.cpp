@@ -1264,13 +1264,28 @@ void OverlayTabWidget::setState(State state)
     }
 }
 
+bool OverlayTabWidget::hasOpenTask() const
+{
+    auto taskPanel = Control().taskPanel();
+    if (!taskPanel || taskPanel->isEmpty(false)) {
+        return false;
+    }
+    for (QWidget* widget = taskPanel; widget; widget = widget->parentWidget()) {
+        if (auto dock = qobject_cast<QDockWidget*>(widget)) {
+            return dockWidgetIndex(dock) >= 0;
+        }
+    }
+    return false;
+}
+
 bool OverlayTabWidget::checkAutoHide() const
 {
     if (autoMode == AutoMode::AutoHide) {
         return true;
     }
 
-    if (OverlayParams::getDockOverlayAutoView()) {
+    // An open task waits for the user, so its panel stays reachable in every view
+    if (OverlayParams::getDockOverlayAutoView() && !hasOpenTask()) {
         auto view = getMainWindow()->activeWindow();
 
         if (!view) {

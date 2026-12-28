@@ -97,6 +97,7 @@ SET(Test_SRCS
     TestCornerAxisCrossVisual.py
     TestViewProviderLink.py
     TestTaskDialogGate.py
+    TestTaskPanelOverlayGui.py
     TestViewCallbackRemovalGui.py
     TestGuiPythonApiGui.py
     TestUserEditModeGui.py

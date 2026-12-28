@@ -1769,8 +1769,13 @@ void OverlayManager::onTaskViewUpdate()
     }
     if (dock) {
         auto it = d->_overlayMap.find(dock);
-        if (it == d->_overlayMap.end() || it->second->tabWidget->count() < 2
+        if (it == d->_overlayMap.end()) {
+            return;
+        }
+        if (it->second->tabWidget->count() < 2
             || it->second->tabWidget->getAutoMode() != OverlayTabWidget::AutoMode::TaskShow) {
+            // An open task decides whether the panel hides, see OverlayTabWidget::checkAutoHide()
+            d->refresh();
             return;
         }
         d->onToggleDockWidget(dock, taskview->isEmpty(false) ? -2 : 2);

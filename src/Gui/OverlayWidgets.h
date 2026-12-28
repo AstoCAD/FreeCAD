@@ -198,9 +198,11 @@ public:
      * (queried through MdiView::hasMsg("CanPan")). The user can explicitly
      * disable this auto hide if no pan by setting user parameter
      * View/DockOverlayAutoView, or preference option Display -> UI -> Auto
-     * hide in non 3D view.
+     * hide in non 3D view. The tab widget that holds an open task stays visible.
      */
     bool checkAutoHide() const;
+    /// Check if this tab widget holds the task panel while a task is open
+    bool hasOpenTask() const;
     /** Obtain geometry of auto hiding tab widget
      * @param rect: output geometry of the tab widget
      * @return Return true if the tab widget should be auto hiding
