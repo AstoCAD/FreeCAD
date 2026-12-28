@@ -51,7 +51,7 @@
    <item row="2" column="0">
     <widget class="Gui::PrefCheckBox" name="addInNewFile">
      <property name="text">
-      <string>In new file (recommanded)</string>
+      <string>In new file (recommended)</string>
      </property>
      <property name="toolTip">
       <string>If checked, the object will be created in a new document. We advise to keep one Assembly or Part per document.</string>
