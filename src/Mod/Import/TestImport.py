@@ -25,3 +25,5 @@ Imports the CLI test classes from the `importtests` package, so the test runner 
 """
 
 from importtests.TestImportDXF import TestImportDXF
+from importtests.TestImportGltf import TestImportGltf
+from TestGltfUniformScale import TestGltfUniformScale

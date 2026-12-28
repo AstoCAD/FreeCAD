@@ -59,13 +59,14 @@ if(BUILD_GUI)
     list (APPEND Import_Scripts TestImportGui.py)
 endif(BUILD_GUI)
 
-list(APPEND Import_Scripts TestImport.py)
+list(APPEND Import_Scripts TestImport.py TestGltfUniformScale.py)
 
 # Test package, installed into its own subdirectory
 set(importtests_SRCS
     importtests/__init__.py
     importtests/TestImportBase.py
     importtests/TestImportDXF.py
+    importtests/TestImportGltf.py
 )
 
 if(BUILD_GUI)
