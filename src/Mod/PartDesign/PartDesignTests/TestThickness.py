@@ -298,6 +298,44 @@ class TestThickness(unittest.TestCase):
                         status,
                     )
 
+    def testThicknessKeepsUsableWall(self):
+        """A wall whose form is right is kept with a warning if only its description is not valid.
+
+        OCC 8.0 describes an edge of this wall wrongly.
+        """
+        square = Part.makePolygon(
+            [FreeCAD.Vector(x, y) for x, y in ((0, 0), (20, 0), (20, 20), (0, 20), (0, 0))]
+        )
+        circle = Part.Wire(Part.makeCircle(6, FreeCAD.Vector(10, 10, 25)))
+        shape = Part.makeLoft([square, circle], True)
+        top = max(range(len(shape.Faces)), key=lambda i: shape.Faces[i].CenterOfMass.z)
+        body = self.Doc.addObject("PartDesign::Body", "Body")
+        base = self.Doc.addObject("PartDesign::Feature", "Base")
+        body.addObject(base)
+        base.Shape = shape
+        thickness = self.Doc.addObject("PartDesign::Thickness", "Thickness")
+        body.addObject(thickness)
+        thickness.Base = (base, ["Face" + str(top + 1)])
+        thickness.Value = 1.0
+        thickness.Reversed = False
+        thickness.Join = "Intersection"
+        self.Doc.recompute()
+        self.assertTrue(thickness.isValid(), thickness.getStatusString())
+        self.assertEqual(len(thickness.Shape.Solids), 1)
+        for z, inside in ((-1.5, False), (-0.5, True), (0.5, False), (12, False)):
+            point = FreeCAD.Vector(10, 10, z)
+            self.assertEqual(thickness.Shape.isInside(point, 1e-6, True), inside)
+
+        # Refining this wall could change its form, so the setting leaves it alone
+        volume = thickness.Shape.Volume
+        faces = len(thickness.Shape.Faces)
+        for refine in (not thickness.Refine, thickness.Refine):
+            thickness.Refine = refine
+            self.Doc.recompute()
+            self.assertTrue(thickness.isValid(), thickness.getStatusString())
+            self.assertEqual(len(thickness.Shape.Faces), faces)
+            self.assertAlmostEqual(thickness.Shape.Volume, volume, places=6)
+
     def tearDown(self):
         FreeCAD.closeDocument("PartDesignTestThickness")
 

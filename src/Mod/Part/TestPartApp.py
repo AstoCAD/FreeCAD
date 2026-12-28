@@ -295,6 +295,28 @@ class PartTestCases(unittest.TestCase):
                 else:
                     self.assertNotEqual(thickness.getStatusString(), "Valid")
 
+    def testThicknessKeepsUsableWall(self):
+        # OCC 8.0 describes an edge of this wall wrongly, so that the solid is not valid, but its
+        # form is right. That is a warning, not an error.
+        square = Part.makePolygon(
+            [App.Vector(x, y) for x, y in ((0, 0), (20, 0), (20, 20), (0, 20), (0, 0))]
+        )
+        circle = Part.Wire(Part.makeCircle(6, App.Vector(10, 10, 25)))
+        source = self.Doc.addObject("Part::Feature", "Source")
+        source.Shape = Part.makeLoft([square, circle], True)
+        top = max(
+            range(len(source.Shape.Faces)), key=lambda i: source.Shape.Faces[i].CenterOfMass.z
+        )
+        thickness = self.Doc.addObject("Part::Thickness", "Thickness")
+        thickness.Faces = (source, ["Face" + str(top + 1)])
+        thickness.Value = 1.0
+        thickness.Join = "Intersection"
+        self.Doc.recompute()
+        self.assertTrue(thickness.isValid(), thickness.getStatusString())
+        self.assertEqual(len(thickness.Shape.Solids), 1)
+        for z, inside in ((-1.5, False), (-0.5, True), (0.5, False), (12, False)):
+            self.assertEqual(thickness.Shape.isInside(App.Vector(10, 10, z), 1e-6, True), inside)
+
     def testDeprecatedInsertWarningDoesNotCreateDocument(self):
         document_name = "DeprecatedPartInsertTest"
         try:

@@ -33,7 +33,9 @@
 #include <TopoDS.hxx>
 
 
+#include <Base/Console.h>
 #include <Base/Exception.h>
+#include <Mod/Part/App/PartFeatures.h>
 #include "FeatureThickness.h"
 
 FC_LOG_LEVEL_INIT("PartDesign", true, true)
@@ -274,15 +276,31 @@ App::DocumentObjectExecReturn* Thickness::execute()
     }
     // OCC can report success yet return a broken thick solid (for instance an
     // inside-out one with negative volume). Refuse to store it.
+    bool isRefinable = true;
     if (!shapes.empty()
         && (result.isNull() || !result.countSubShapes(TopAbs_SOLID) || !result.isValid())) {
-        return new App::DocumentObjectExecReturn(
-            QT_TRANSLATE_NOOP("Exception", "Thickness operation produced an invalid solid")
+        if (count != 1 || !Part::Thickness::isUsableWall(TopShape, closeFaces[1], thickness, result)) {
+            return new App::DocumentObjectExecReturn(
+                QT_TRANSLATE_NOOP("Exception", "Thickness operation produced an invalid solid")
+            );
+        }
+        Base::Console().warning(
+            this->getFullLabel(),
+            QT_TRANSLATE_NOOP(
+                "Notifications",
+                "The result of this thickness is not a valid solid. Later features, exports and 3D "
+                "prints can fail.\n"
+            )
         );
+        // Refining a solid that is not valid could change the form that was just checked
+        isRefinable = false;
     }
-    // store shape before refinement
-    this->rawShape = result;
-    result = refineShapeIfActive(result);
+    // Store the shape before refinement. Without it, switching Refine calculates
+    // the feature again instead of refining the stored shape.
+    this->rawShape = isRefinable ? result : TopoShape();
+    if (isRefinable) {
+        result = refineShapeIfActive(result);
+    }
     this->Shape.setValue(getSolid(result));
     return App::DocumentObject::StdReturn;
 }

@@ -7,6 +7,13 @@
 
 #include "PartTestHelpers.h"
 
+#include <BRep_Builder.hxx>
+#include <BRepAlgoAPI_Cut.hxx>
+#include <BRepPrimAPI_MakeBox.hxx>
+#include <Precision.hxx>
+#include <TopExp_Explorer.hxx>
+#include <TopoDS_Solid.hxx>
+
 using namespace Part;
 using namespace PartTestHelpers;
 
@@ -142,6 +149,55 @@ TEST_F(PartFeaturesTest, testThickness)
     EXPECT_TRUE(boxesMatch(bb, Base::BoundBox3d(0, -0.25, -0.25, 1.25, 2.25, 3.25)));
     // Assert element map is correct
     EXPECT_EQ(51, elementMap.size());
+}
+
+TEST_F(PartFeaturesTest, testThicknessUsableWall)
+{
+    const TopoShape box = _boxes[0]->Shape.getShape();  // 1 x 2 x 3
+    const std::vector<TopoShape> open {box.getSubTopoShape("Face1")};
+    for (double thickness : {-0.25, 0.25}) {
+        SCOPED_TRACE(thickness);
+        const TopoShape wall = box.makeElementThickSolid(
+            open,
+            thickness,
+            Precision::Confusion(),
+            false,
+            false,
+            0,
+            JoinType::intersection
+        );
+        EXPECT_TRUE(Thickness::isUsableWall(box, open, thickness, wall));
+        // On the other side, thinner, thicker
+        EXPECT_FALSE(Thickness::isUsableWall(box, open, -thickness, wall));
+        EXPECT_FALSE(Thickness::isUsableWall(box, open, thickness / 2.0, wall));
+        EXPECT_FALSE(Thickness::isUsableWall(box, open, thickness * 2.0, wall));
+        // No wall at the open face
+        EXPECT_FALSE(Thickness::isUsableWall(box, {}, thickness, wall));
+        // Never made hollow, inside out, not a solid
+        EXPECT_FALSE(Thickness::isUsableWall(box, open, thickness, box));
+        const TopoShape reversed(wall.getShape().Reversed());
+        EXPECT_FALSE(Thickness::isUsableWall(box, open, thickness, reversed));
+        EXPECT_FALSE(Thickness::isUsableWall(box, open, thickness, wall.getSubTopoShape("Shell1")));
+        EXPECT_FALSE(Thickness::isUsableWall(box, open, thickness, TopoShape()));
+    }
+
+    // A cavity without the opening
+    const TopoDS_Shape cavity = BRepPrimAPI_MakeBox(gp_Pnt(0.25, 0.25, 0.25), 0.5, 1.5, 2.5).Shape();
+    const TopoShape closed(BRepAlgoAPI_Cut(box.getShape(), cavity).Shape());
+    EXPECT_TRUE(Thickness::isUsableWall(box, {}, -0.25, closed));
+    EXPECT_FALSE(Thickness::isUsableWall(box, open, -0.25, closed));
+
+    // The cavity reaches the removed face, which is still there as a lid of next to no thickness.
+    // With none at all the repair would already refuse it, and the point on the lid stay untested
+    const double lid = 1e-5;
+    const TopoDS_Shape reaching
+        = BRepPrimAPI_MakeBox(gp_Pnt(lid, 0.25, 0.25), 0.75 - lid, 1.5, 2.5).Shape();
+    BRep_Builder builder;
+    TopoDS_Solid lidded;
+    builder.MakeSolid(lidded);
+    builder.Add(lidded, TopExp_Explorer(box.getShape(), TopAbs_SHELL).Current());
+    builder.Add(lidded, TopExp_Explorer(reaching, TopAbs_SHELL).Current().Reversed());
+    EXPECT_FALSE(Thickness::isUsableWall(box, open, -0.25, TopoShape(lidded)));
 }
 
 TEST_F(PartFeaturesTest, testRefine)

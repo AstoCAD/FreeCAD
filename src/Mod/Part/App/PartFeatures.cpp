@@ -22,21 +22,37 @@
  *                                                                         *
  ***************************************************************************/
 
+#include <algorithm>
 #include <cmath>
 #include <memory>
+#include <utility>
+#include <vector>
+#include <BOPTools_AlgoTools3D.hxx>
+#include <BRep_Builder.hxx>
+#include <BRep_Tool.hxx>
 #include <BRepAdaptor_CompCurve.hxx>
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepBuilderAPI_Copy.hxx>
+#include <BRepBuilderAPI_MakeVertex.hxx>
 #include <BRepBuilderAPI_MakeWire.hxx>
+#include <BRepCheck_Analyzer.hxx>
+#include <BRepClass3d_SolidClassifier.hxx>
+#include <BRepExtrema_DistShapeShape.hxx>
 #include <BRepFill.hxx>
+#include <BRepGProp.hxx>
+#include <BRepGProp_Face.hxx>
 #include <BRepLib_MakeWire.hxx>
 #include <BRepOffsetAPI_MakePipeShell.hxx>
+#include <GProp_GProps.hxx>
 #include <Geom_BSplineSurface.hxx>
+#include <IntTools_Context.hxx>
 #include <Precision.hxx>
 #include <ShapeAnalysis.hxx>
 #include <ShapeAnalysis_FreeBounds.hxx>
+#include <ShapeFix_Shape.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopoDS.hxx>
+#include <TopoDS_Compound.hxx>
 #include <TopoDS_Face.hxx>
 #include <TopoDS_Iterator.hxx>
 #include <TopoDS_Shell.hxx>
@@ -47,6 +63,7 @@
 #include <App/Link.h>
 
 #include <App/Document.h>
+#include <Base/Console.h>
 #include "PartFeatures.h"
 #include "TopoShapeOpCode.h"
 
@@ -430,6 +447,126 @@ void Thickness::handleChangedPropertyType(
     }
 }
 
+bool Thickness::isUsableWall(
+    const TopoShape& source,
+    const std::vector<TopoShape>& openFaces,
+    double thickness,
+    const TopoShape& wall
+)
+{
+    const auto volumeOf = [](const TopoDS_Shape& shape) {
+        GProp_GProps properties;
+        BRepGProp::VolumeProperties(shape, properties);
+        return properties.Mass();
+    };
+
+    try {
+        // One closed solid that is not inside out
+        if (wall.isNull() || wall.countSubShapes(TopAbs_SOLID) != 1) {
+            return false;
+        }
+        const TopoDS_Shape solid = wall.getSubShape(TopAbs_SOLID, 1);
+        for (TopExp_Explorer it(solid, TopAbs_SHELL); it.More(); it.Next()) {
+            if (!BRep_Tool::IsClosed(it.Current())) {
+                return false;
+            }
+        }
+        const double volume = volumeOf(solid);
+        if (volume <= 0.0) {
+            return false;
+        }
+
+        // Repairing a copy makes it valid and leaves its form as it is
+        ShapeFix_Shape fix(BRepBuilderAPI_Copy(solid).Shape());
+        fix.Perform();
+        const TopoDS_Shape repaired = fix.Shape();
+        constexpr double relativeTolerance = 1e-4;
+        if (repaired.IsNull() || !BRepCheck_Analyzer(repaired).IsValid()
+            || std::abs(volumeOf(repaired) - volume) > relativeTolerance * volume) {
+            return false;
+        }
+
+        // The wall lies along each face that is kept, and is open at the others
+        std::vector<std::pair<TopoDS_Face, bool>> faces;
+        TopoDS_Compound skin;
+        BRep_Builder builder;
+        builder.MakeCompound(skin);
+        for (TopExp_Explorer it(source.getShape(), TopAbs_FACE); it.More(); it.Next()) {
+            const auto isOpen = [&it](const TopoShape& face) {
+                return face.getShape().IsSame(it.Current());
+            };
+            const bool isKept = std::ranges::none_of(openFaces, isOpen);
+            faces.emplace_back(TopoDS::Face(it.Current()), isKept);
+            if (isKept) {
+                builder.Add(skin, it.Current());
+            }
+        }
+
+        const double size = std::abs(thickness);
+        const double step = size / 100.0;
+        const Handle(IntTools_Context) context = new IntTools_Context();
+        bool isHollow = false;
+        bool hasOpening = openFaces.empty();
+        for (const auto& [face, isKept] : faces) {
+            gp_Pnt point;
+            gp_Pnt2d parameters;
+            if (BOPTools_AlgoTools3D::PointInFace(face, point, parameters, context) != 0) {
+                return false;
+            }
+            gp_Vec direction;
+            BRepGProp_Face(face).Normal(parameters.X(), parameters.Y(), point, direction);
+            if (direction.Magnitude() <= gp::Resolution()) {
+                return false;
+            }
+            direction.Normalize();
+            if (thickness < 0.0) {
+                direction.Reverse();
+            }
+
+            const auto stateAt = [&](double distance) {
+                const gp_Pnt position = point.Translated(direction * distance);
+                return BRepClass3d_SolidClassifier(solid, position, Precision::Confusion()).State();
+            };
+            const auto isInside = [&](double distance) { return stateAt(distance) == TopAbs_IN; };
+            // Further away from the kept faces than the wall is thick
+            const auto isFree = [&](double distance) {
+                const gp_Pnt position = point.Translated(direction * distance);
+                const TopoDS_Shape vertex = BRepBuilderAPI_MakeVertex(position).Shape();
+                return BRepExtrema_DistShapeShape(vertex, skin).Value() > size + step / 2.0;
+            };
+
+            if (isKept) {
+                if (isInside(-step) || !isInside(step) || !isInside(size / 2.0)
+                    || !isInside(size - step)) {
+                    return false;
+                }
+                if (isFree(size + step)) {
+                    if (isInside(size + step)) {
+                        return false;
+                    }
+                    isHollow = true;
+                }
+            }
+            else {
+                // A cavity that ends at the removed face leaves a lid without thickness: the point on
+                // the face itself is then on the boundary of the wall and not outside
+                for (const double distance : {-step, 0.0, step, size / 2.0}) {
+                    if (isFree(distance)) {
+                        if (stateAt(distance) != TopAbs_OUT) {
+                            return false;
+                        }
+                        hasOpening = true;
+                    }
+                }
+            }
+        }
+        return isHollow && hasOpening;
+    }
+    catch (const Standard_Failure&) {
+        return false;
+    }
+}
+
 App::DocumentObjectExecReturn* Thickness::execute()
 {
     std::vector<TopoShape> shapes;
@@ -460,7 +597,19 @@ App::DocumentObjectExecReturn* Thickness::execute()
     // within tolerance returns the source unchanged, which is not checked.
     if (std::abs(thickness) > 2 * tol
         && (result.isNull() || !result.countSubShapes(TopAbs_SOLID) || !result.isValid())) {
-        return new App::DocumentObjectExecReturn("Thickness operation produced an invalid solid");
+        if (!isUsableWall(base, shapes, thickness, result)) {
+            return new App::DocumentObjectExecReturn(
+                "Thickness operation produced an invalid solid"
+            );
+        }
+        Base::Console().warning(
+            this->getFullLabel(),
+            QT_TRANSLATE_NOOP(
+                "Notifications",
+                "The result of this thickness is not a valid solid. Later features, exports and 3D "
+                "prints can fail.\n"
+            )
+        );
     }
     this->Shape.setValue(result);
     return Part::Feature::execute();

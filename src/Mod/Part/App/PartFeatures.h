@@ -24,6 +24,8 @@
 
 #pragma once
 
+#include <vector>
+
 #include <App/PropertyStandard.h>
 #include <App/PropertyUnits.h>
 
@@ -155,6 +157,26 @@ public:
         return "PartGui::ViewProviderThickness";
     }
     //@}
+
+    /** Tells whether a thick solid that is not valid is still the wall that was asked for.
+     *
+     * This holds if the only defect is in the description of the shape, for example an edge that
+     * is a little off its curve, and not in its form: it is one closed solid that repairing makes
+     * valid without changing its volume, beside each face of the source that is kept there is
+     * material over the thickness, and none before or behind it, and there is none at the faces that
+     * were removed.
+     *
+     * @param source     the solid that was made hollow
+     * @param openFaces  the faces of the source that were removed
+     * @param thickness  the thickness, positive to the outside of the source
+     * @param wall       the result to check
+     */
+    static bool isUsableWall(
+        const TopoShape& source,
+        const std::vector<TopoShape>& openFaces,
+        double thickness,
+        const TopoShape& wall
+    );
 
 protected:
     void handleChangedPropertyType(
