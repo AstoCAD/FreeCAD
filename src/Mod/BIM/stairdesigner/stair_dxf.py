@@ -7,7 +7,10 @@ above the other, in millimetres, on these layers: ``STOCK`` its outline,
 ``CUT`` the parts' outlines, ``POCKET_<depth>`` the housings to clear to
 that depth from the upper face, ``BACK_POCKET_<depth>`` those to clear
 from the underside with the part turned over, drawn as seen from above,
-``LABEL`` the parts' names. A part laid on its other face to save stock is
+``EDGE_SLOT_<near>_TO_<far>`` the slots to cut into a part's edge, between
+these two depths from its upper face, with timber left above and below them,
+``LABEL`` the parts' names. A depth's decimals follow an underscore: 13.33 mm
+is written ``13_33``. A part laid on its other face to save stock is
 drawn as it lies, its name followed by ``FLIPPED_MARK``. A letter the
 drawing's code page lacks is written by its number, as ``\\U+0159``.
 """
@@ -36,8 +39,12 @@ def placed_label(placed):
     return label
 
 
+def _layer_number(depth):
+    return f"{depth:.2f}".rstrip("0").rstrip(".").replace(".", "_")
+
+
 def _pocket_layer(depth, prefix="POCKET_"):
-    return prefix + f"{depth:.2f}".rstrip("0").rstrip(".").replace(".", "_")
+    return prefix + _layer_number(depth)
 
 
 def _pairs(*items):
@@ -112,6 +119,10 @@ def stock_dxf(stocks):
                     entities += _polyline(
                         layer, [(x, y + base) for x, y in placed.map(outline)]
                     )
+            for near, far, outline in getattr(placed.part, "edge_slots", ()):
+                layer = f"EDGE_SLOT_{_layer_number(near)}_TO_{_layer_number(far)}"
+                layers.setdefault(layer, 1 + len(layers) % 6)
+                entities += _polyline(layer, [(x, y + base) for x, y in placed.map(outline)])
             xs = [x for x, _y in placed.outline]
             ys = [y for _x, y in placed.outline]
             entities += _text(

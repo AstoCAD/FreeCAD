@@ -18,7 +18,7 @@ import FreeCAD
 import Part
 
 from .geometry_joinery import TENON_MAXIMUM_DEPTH
-from .stair_nesting import points_beyond, polygon_area
+from .stair_nesting import point_in_outline, points_beyond, polygon_area
 
 translate = FreeCAD.Qt.translate
 
@@ -48,6 +48,9 @@ _OUTLINE_REACH = 0.15
 _BOX_REACH = 0.05
 # A face covering less (mm2) is taken for one seen edge-on.
 _LEAST_SEEN = 1e-4
+# Nothing is cut that covers less (mm2) or is narrower (mm) than this.
+_LEAST_CUT = 1.0
+_NARROWEST_CUT = 0.1
 # Narrowest plank treads are glued up from; narrower ones would cut a
 # tread into an absurd number of strips.
 MINIMUM_PLANK_WIDTH = 50.0
@@ -375,8 +378,11 @@ class FlatPiece:
     ``pockets`` are ``(depth, outline)`` of the housings cut into its upper
     face, in the same coordinates; ``back_pockets`` those cut into its
     underside, a tenon's lower cheek, seen from above with their depth
-    from the underside. ``nosing_low`` tells a tread's nosing, the edge its
-    strips are laid from, runs along its lower side.
+    from the underside. ``edge_slots`` are ``(near, far, outline)`` of the
+    slots cut into its edge, as a baluster's mortise, with timber left above
+    and below them: they lie between ``near`` and ``far`` from its upper
+    face. ``nosing_low`` tells a tread's nosing, the edge its strips are
+    laid from, runs along its lower side.
 
     ``source`` is the stair part the piece is a board of, and ``frame``
     tells how it lies in that part's shape: the point its outline is
@@ -402,6 +408,7 @@ class FlatPiece:
     bent: bool = False
     size: tuple = None
     hulled: bool = False
+    edge_slots: list = field(default_factory=list)
 
     @property
     def length(self):
@@ -541,6 +548,84 @@ def _seen_faces(piece, up, project):
         if abs(area) >= 1.0 or flat.isValid():
             seen.append(flat)
     return seen
+
+
+def _to_cut(shape):
+    """Return the faces of a flat ``shape`` large enough to be cut."""
+
+    return [
+        face
+        for face in shape.Faces
+        if face.Area >= _LEAST_CUT and 2.0 * face.Area >= _NARROWEST_CUT * face.Length
+    ]
+
+
+def _clear_of(outline, box):
+    """Tell whether all of ``box`` lies outside ``outline``."""
+
+    left, low, right, high = box
+    for (x0, y0), (x1, y1) in zip(outline, outline[1:] + outline[:1]):
+        if max(x0, x1) <= left or min(x0, x1) >= right or max(y0, y1) <= low or min(y0, y1) >= high:
+            continue
+        sides = [
+            (x1 - x0) * (y - y0) - (y1 - y0) * (x - x0) for x in (left, right) for y in (low, high)
+        ]
+        if min(sides) < 0.0 < max(sides):
+            return False
+    return not point_in_outline(((left + right) / 2.0, (low + high) / 2.0), outline)
+
+
+def _under_timber(cheek, cheeks, up, project):
+    """Return what of a flat face ``cheek`` lies free to the side it faces and
+    what lies between it and another of ``cheeks``, with timber beyond.
+
+    The faces come as ``(face, turned, level, points, box)``: whether they
+    face up, 1.0, or down, -1.0, how high they lie along ``up``, their outline
+    in plan and the box round it. Returns ``(outlines, [(level, outline)])``,
+    with the level of the other face.
+    """
+
+    face, turned, level, points, box = cheek
+
+    def rounded(corners):
+        return {(round(x, 3), round(y, 3)) for x, y in corners}
+
+    def plan(face, points):
+        holes = [
+            _polygon_face(_wire_points(wire, project))
+            for wire in face.Wires
+            if not wire.isSame(face.OuterWire)
+        ]
+        return _polygon_face(points).cut(holes) if holes else _polygon_face(points)
+
+    facing = []
+    for other in cheeks:
+        away = (other[2] - level) * turned
+        if other[1] == turned or away < 1e-3:
+            continue
+        # Most lie elsewhere on the board: told without a boolean operation.
+        if not _clear_of(points, other[4]) and not _clear_of(other[3], box):
+            facing.append((away, other))
+    # The nearest first: beyond it nothing faces this one.
+    facing.sort(key=lambda item: item[0])
+    free = None
+    covered = []
+    for _away, (other, _turned, other_level, outline, _box) in facing:
+        if free is None:
+            if len(face.Wires) == len(other.Wires) == 1 and rounded(points) == rounded(outline):
+                # A mortise's two cheeks, as most are.
+                return [], [(other_level, points)]
+        try:
+            free = free or plan(face, points)
+            parts = _to_cut(free.common(plan(other, outline)))
+            if parts:
+                free = free.cut(parts)
+        except (Part.OCCError, ValueError):
+            continue
+        covered.extend((other_level, _face_outline(part)) for part in parts)
+    if not covered:
+        return [points], []
+    return [_face_outline(part) for part in _to_cut(free)], covered
 
 
 def _tread_going(part):
@@ -690,16 +775,39 @@ def _flatten(kind, label, piece, normal, going=None):
     underside = min(face.CenterOfMass.dot(up) for face, _n, _l in parallel)
     pockets = []
     back_pockets = []
+    edge_slots = []
+
+    def laid(points):
+        return [(x - x0, y - y0) for x, y in points]
+
+    cheeks = []
     for face, face_normal, _level in floors:
         points = _wire_points(face.OuterWire, project)
-        points = [(x - x0, y - y0) for x, y in points]
-        level = face.CenterOfMass.dot(up)
+        xs, ys = zip(*points)
+        cheeks.append(
+            (
+                face,
+                1.0 if face_normal.dot(up) > 0.0 else -1.0,
+                face.CenterOfMass.dot(up),
+                points,
+                (min(xs), min(ys), max(xs), max(ys)),
+            )
+        )
+    for cheek in cheeks:
         # A floor faces the side it is cut from: a tenon has a cheek on
         # each side, the second one machined with the board turned over.
-        if face_normal.dot(up) > 0.0:
-            pockets.append((round(surface - level, 2), points))
+        # With timber over it, it is a side of a slot in the edge, no pocket.
+        _face, turned, level, _points, _box = cheek
+        free, covered = _under_timber(cheek, cheeks, up, project)
+        if turned > 0.0:
+            pockets.extend((round(surface - level, 2), laid(points)) for points in free)
+            edge_slots.extend(
+                (round(surface - other, 2), round(surface - level, 2), laid(points))
+                for other, points in covered
+            )
         else:
-            back_pockets.append((round(level - underside, 2), points))
+            # Its slots are found from their other side.
+            back_pockets.extend((round(level - underside, 2), laid(points)) for points in free)
     nosing_low = True
     if kind == "Tread" and flat_going is None:
         # Not told where it is walked up: taken for its longest edge.
@@ -718,6 +826,7 @@ def _flatten(kind, label, piece, normal, going=None):
         frame=(along * x0 + across * y0, along, across),
         size=size,
         hulled=hulled,
+        edge_slots=edge_slots,
     )
 
 
@@ -1150,18 +1259,18 @@ def wedge_pieces(stair):
 
 
 def _pockets_within(pockets, face, x0, y0):
-    """Return the parts of ``pockets`` lying within ``face``, measured from
-    ``(x0, y0)``."""
+    """Return the parts of ``pockets``, or of slots, lying within ``face``,
+    measured from ``(x0, y0)``."""
 
     found = []
-    for depth, points in pockets:
+    for *depths, points in pockets:
         try:
             parts = _polygon_face(points).common(face).Faces
         except (Part.OCCError, ValueError):
             continue
         for part in parts:
             if part.Area >= 1.0:
-                found.append((depth, [(x - x0, y - y0) for x, y in _face_outline(part)]))
+                found.append((*depths, [(x - x0, y - y0) for x, y in _face_outline(part)]))
     return found
 
 
@@ -1225,6 +1334,7 @@ def tread_strips(piece, plank_width):
                     _pockets_within(piece.back_pockets, face, x0, y0),
                     nosing_low=True,
                     source=piece.source,
+                    edge_slots=_pockets_within(piece.edge_slots, face, x0, y0),
                 )
             )
     for index, strip in enumerate(strips, start=1):
@@ -1705,7 +1815,7 @@ def _stair_layout(materials, assignment, pieces, flip):
 
     def may_flip(part):
         # Housings are cut from the face they open on: that one stays up.
-        return not part.pockets and not part.back_pockets
+        return not part.pockets and not part.back_pockets and not part.edge_slots
 
     def lay(material, chosen, fillers=()):
         return lay_out(

@@ -250,6 +250,11 @@ class _StockView(QtGui.QGraphicsView):
                     [QtCore.QPointF(x, y) for x, y in placed.map(outline)]
                 )
                 scene.addPolygon(pocket, back_pen)
+            # Hidden in its edge, under timber on either side.
+            slot_pen = QtGui.QPen(QtGui.QColor(140, 95, 55), 0, QtCore.Qt.DotLine)
+            for _near, _far, outline in placed.part.edge_slots:
+                slot = QtGui.QPolygonF([QtCore.QPointF(x, y) for x, y in placed.map(outline)])
+                scene.addPolygon(slot, slot_pen)
             label = scene.addSimpleText(placed_label(placed))
             label.setFlag(QtGui.QGraphicsItem.ItemIgnoresTransformations)
             text = label.boundingRect()

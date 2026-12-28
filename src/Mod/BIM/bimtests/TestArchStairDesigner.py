@@ -3231,6 +3231,272 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
         stringers = [found for found in layouts if found.material.name == "Panel"][0]
         self.assertIn("\nPOCKET_", stock_dxf(stringers.stocks))
 
+    def _listed_boards(self, stair):
+        """Return ``(piece, board)`` for each stringer board ``stair`` lists:
+        the flat piece and the solid it was taken from."""
+
+        from stairdesigner import stair_bom
+
+        flatten = stair_bom._flatten
+        boards = []
+
+        def kept(kind, label, board, *more):
+            piece = flatten(kind, label, board, *more)
+            if kind == "Stringer":
+                boards.append((piece, board))
+            return piece
+
+        with patch.object(stair_bom, "_flatten", kept):
+            stair_bom.flat_pieces(stair)
+        self.assertGreater(len(boards), 1)
+        return boards
+
+    @staticmethod
+    def _listed_cuts(piece):
+        """Return ``(near, far, outline)`` of all ``piece`` lists to cut out,
+        its depths from the upper face."""
+
+        return (
+            [(0.0, depth, outline) for depth, outline in piece.pockets]
+            + [
+                (piece.thickness - depth, piece.thickness, outline)
+                for depth, outline in piece.back_pockets
+            ]
+            + piece.edge_slots
+        )
+
+    @staticmethod
+    def _board_space(piece, board, near, far, outline):
+        """Return the space over ``outline`` in ``board``, between two depths
+        from its upper face."""
+
+        origin, along, across = piece.frame
+        up = along.cross(across)
+        surface = max(vertex.Point.dot(up) for vertex in board.Vertexes)
+        points = [
+            origin + along * x + across * y + up * (surface - far - origin.dot(up))
+            for x, y in outline
+        ]
+        return Part.Face(Part.makePolygon(points + points[:1])).extrude(up * (far - near))
+
+    def _assert_board_as_listed(self, piece, board, outline, cuts):
+        """A blank cut to ``outline``, with the ``cuts`` taken out, is ``board``."""
+
+        blank = self._board_space(piece, board, 0.0, piece.thickness, outline)
+        if cuts:
+            blank = blank.cut([self._board_space(piece, board, *cut) for cut in cuts], 0.01)
+        # Faces all but in one plane count as in one: a file rounds its points.
+        common = blank.common([board], 0.01).Volume
+        # Of some 30 dm3: 0.5 cm3.
+        self.assertLess(board.Volume - common, 500.0, f"{piece.label}: timber cut away")
+        self.assertLess(blank.Volume - common, 500.0, f"{piece.label}: timber left over")
+
+    def test_what_is_cut_from_a_face_has_no_timber_over_it(self):
+        rails = {"LeftHandrailEnabled": True, "RightHandrailEnabled": True}
+        for stringer_type, handrails, corner in itertools.product(
+            ("Housed stringer", "Notched stringer"), (False, True), ("none", "landing", "winders")
+        ):
+            sides = {**self._both_stringers(stringer_type), **(rails if handrails else {})}
+            flights = {
+                "none": [sides],
+                "landing": [
+                    sides,
+                    {**self._landing_flight("Straight", "Straight", stringer_type, 900.0), **sides},
+                    sides,
+                ],
+                "winders": [sides, {**sides, "Angle": 90.0}],
+            }[corner]
+            # A winder meets its board at a slant and its housing's walls lean
+            # with it, one of them out over the floor, by up to 20.5 mm here. The
+            # list gives the outline of the floor, that lip included. Unlike
+            # what lies over a slot, a lip has no flat side towards the floor.
+            leaning = corner == "winders" and stringer_type == "Housed stringer"
+            with self.subTest(stringer_type=stringer_type, handrails=handrails, corner=corner):
+                boards = self._listed_boards(self._turning_stair(*flights))
+                for piece, board in boards:
+                    for near, far, outline in self._listed_cuts(piece):
+                        space = self._board_space(piece, board, near, far, outline)
+                        timber = space.common(board)
+                        if leaning and (near, far, outline) not in piece.edge_slots:
+                            up = piece.frame[1].cross(piece.frame[2])
+                            walls = Part.Compound(
+                                [
+                                    face
+                                    for face in space.Faces
+                                    if abs(face.normalAt(0.0, 0.0).dot(up)) < 0.5
+                                ]
+                            )
+                            inward = up * (1.0 if near else -1.0)
+                            # Depths are listed to 0.01 mm: so far a cut may
+                            # reach past its floor.
+                            floor = max(v.Point.dot(inward) for v in space.Vertexes) - 0.01
+                            for face in timber.Faces:
+                                if face.Area > 1.0 and face.CenterOfMass.dot(inward) < floor:
+                                    self.assertLess(
+                                        face.normalAt(0.0, 0.0).dot(inward),
+                                        0.999,
+                                        (piece.label, near, far),
+                                    )
+                            for vertex in timber.Vertexes:
+                                self.assertLess(
+                                    vertex.distToShape(walls)[0], 21.0, (piece.label, near, far)
+                                )
+                        else:
+                            self.assertLess(
+                                timber.Volume, 1e-3 * space.Volume, (piece.label, near, far)
+                            )
+                    for near, far, outline in piece.edge_slots:
+                        # Any nearer to a face it would be cut from there.
+                        for level in (near - 1.0, far):
+                            self.assertGreaterEqual(level, 0.0)
+                            self.assertLessEqual(level + 1.0, piece.thickness)
+                            beside = self._board_space(piece, board, level, level + 1.0, outline)
+                            self.assertGreater(
+                                beside.common(board).Volume, 0.99 * beside.Volume, piece.label
+                            )
+                if handrails and stringer_type == "Housed stringer":
+                    # Its balusters stand in the top edge.
+                    self.assertGreater(max(len(piece.edge_slots) for piece, _board in boards), 5)
+
+    def test_a_board_is_its_outline_less_what_is_cut_out(self):
+        sides = {
+            **self._both_stringers("Housed stringer"),
+            "LeftHandrailEnabled": True,
+            "RightHandrailEnabled": True,
+        }
+        landing = {
+            **self._landing_flight("Straight", "Straight", "Housed stringer", 900.0),
+            **sides,
+        }
+        for piece, board in self._listed_boards(self._turning_stair(sides, landing, sides)):
+            with self.subTest(piece=piece.label):
+                self._assert_board_as_listed(piece, board, piece.outline, self._listed_cuts(piece))
+
+    def test_a_dxf_file_tells_what_to_cut_from_each_board(self):
+        import re
+
+        from stairdesigner.stair_dxf import DXF_ENCODING, stock_dxf
+        from stairdesigner.stair_nesting import lay_out
+
+        sides = {
+            **self._both_stringers("Housed stringer"),
+            "LeftHandrailEnabled": True,
+            "RightHandrailEnabled": True,
+        }
+        boards = self._listed_boards(self._turning_stair(sides))
+        stocks, unplaced = lay_out(
+            [(piece, piece.outline) for piece, _board in boards], 5000.0, 1250.0, 10.0
+        )[:2]
+        self.assertFalse(unplaced)
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "boards.dxf")
+            with open(path, "w", encoding=DXF_ENCODING) as file:
+                file.write(stock_dxf(stocks))
+            with open(path, encoding=DXF_ENCODING) as file:
+                lines = file.read().split("\n")
+        drawn = []
+        entity = None
+        for code, value in zip(lines[0::2], lines[1::2]):
+            if code == "0":
+                entity = value
+                if entity == "POLYLINE":
+                    drawn.append([None, []])
+            elif code == "8" and entity == "POLYLINE":
+                drawn[-1][0] = value
+            elif code in ("10", "20") and entity == "VERTEX":
+                if code == "10":
+                    drawn[-1][1].append([])
+                drawn[-1][1][-1].append(float(value))
+
+        def depth(text):
+            return float(text.replace("_", "."))
+
+        layers = set()
+        base = 0.0
+        for stock in stocks:
+            for placed in stock.placed:
+                board = next(board for piece, board in boards if piece is placed.part)
+                # How it lies on its stock, undone.
+                (x0, y0), (x1, y1), (x2, y2) = placed.map([(0.0, 0.0), (1.0, 0.0), (0.0, 1.0)])
+                left, right = (pick(x for x, _y in placed.outline) for pick in (min, max))
+                low, high = (pick(y for _x, y in placed.outline) for pick in (min, max))
+                outline, cuts = None, []
+                for layer, points in drawn:
+                    points = [(x, y - base) for x, y in points]
+                    if layer == "STOCK" or not all(
+                        left - 0.01 < x < right + 0.01 and low - 0.01 < y < high + 0.01
+                        for x, y in points
+                    ):
+                        continue
+                    points = [
+                        (
+                            (x - x0) * (x1 - x0) + (y - y0) * (y1 - y0),
+                            (x - x0) * (x2 - x0) + (y - y0) * (y2 - y0),
+                        )
+                        for x, y in points
+                    ]
+                    layers.add(layer)
+                    pocket = re.fullmatch(r"(BACK_)?POCKET_(\d+(?:_\d+)?)", layer)
+                    slot = re.fullmatch(r"EDGE_SLOT_(\d+(?:_\d+)?)_TO_(\d+(?:_\d+)?)", layer)
+                    if layer == "CUT":
+                        outline = points
+                    elif slot:
+                        cuts.append((depth(slot[1]), depth(slot[2]), points))
+                    elif pocket[1]:
+                        far = placed.part.thickness
+                        cuts.append((far - depth(pocket[2]), far, points))
+                    else:
+                        cuts.append((0.0, depth(pocket[2]), points))
+                with self.subTest(piece=placed.part.label):
+                    self.assertEqual(len(cuts), len(self._listed_cuts(placed.part)))
+                    self._assert_board_as_listed(placed.part, board, outline, cuts)
+            base += stock.width + 100.0
+        self.assertIn("EDGE_SLOT_10_TO_30", layers)
+
+    def test_a_slot_partly_open_to_a_face_is_a_pocket_there(self):
+        from stairdesigner.stair_bom import _flatten, tread_strips
+        from stairdesigner.stair_drawing import distinct_parts
+        from stairdesigner.stair_nesting import polygon_area
+
+        # Cut 60 mm deep in the end of the board, 10 mm under its face, and
+        # a pocket 10 mm deep over the half of it.
+        def board(slot=60.0):
+            return Part.makeBox(400.0, 100.0, 40.0).cut(
+                [
+                    Part.makeBox(slot, 40.0, 20.0, FreeCAD.Vector(0.0, 20.0, 10.0)),
+                    Part.makeBox(30.0, 100.0, 10.0, FreeCAD.Vector(0.0, 0.0, 30.0)),
+                ]
+            )
+
+        up = FreeCAD.Vector(0.0, 0.0, 1.0)
+
+        piece = _flatten("Stringer", "Board", board(), up)
+
+        def box(outline):
+            origin, along, across = piece.frame
+            points = [origin + along * x + across * y for x, y in outline]
+            xs, ys = [point.x for point in points], [point.y for point in points]
+            return tuple(round(value) for value in (min(xs), min(ys), max(xs), max(ys)))
+
+        self.assertEqual(
+            sorted((depth, box(outline)) for depth, outline in piece.pockets),
+            [(10.0, (0, 0, 30, 20)), (10.0, (0, 60, 30, 100)), (30.0, (0, 20, 30, 60))],
+        )
+        self.assertEqual(piece.back_pockets, [])
+        self.assertEqual(
+            [(near, far, box(outline)) for near, far, outline in piece.edge_slots],
+            [(10.0, 30.0, (30, 20, 60, 60))],
+        )
+        self._assert_board_as_listed(piece, board(), piece.outline, self._listed_cuts(piece))
+        # A board with a deeper slot is another part. Strips are cut with theirs.
+        pieces = [piece, _flatten("Stringer", "Deeper", board(70.0), up)]
+        for each in pieces:
+            each.source = self
+        self.assertEqual(len(distinct_parts(pieces, ("Stringer",))), 2)
+        slots = [slot for strip in tread_strips(piece, 50.0) for slot in strip.edge_slots]
+        self.assertEqual([slot[:2] for slot in slots], [(10.0, 30.0)] * 2)
+        self.assertAlmostEqual(sum(polygon_area(slot[2]) for slot in slots), 1200.0, places=3)
+
     def test_tread_grain_follows_the_nosing(self):
         from stairdesigner.stair_bom import default_materials, flat_pieces, stair_layout
 

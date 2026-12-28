@@ -98,6 +98,12 @@ def _shape_key(piece):
                 for depth, outline in pockets
             )
         ),
+        tuple(
+            sorted(
+                (round(near, 1), round(far, 1), points(outline))
+                for near, far, outline in piece.edge_slots
+            )
+        ),
     )
 
 
@@ -112,13 +118,16 @@ def _right_way_up(piece):
     x, y = (max(point[axis] for point in piece.outline) for axis in (0, 1))
 
     def turned(pockets):
-        return [(depth, [(x - px, y - py) for px, py in points]) for depth, points in pockets]
+        return [
+            (*depths, [(x - px, y - py) for px, py in points]) for *depths, points in pockets
+        ]
 
     return replace(
         piece,
         outline=[(x - px, y - py) for px, py in piece.outline],
         pockets=turned(piece.pockets),
         back_pockets=turned(piece.back_pockets),
+        edge_slots=turned(piece.edge_slots),
         nosing_low=True,
         frame=(origin + along * x + across * y, -along, -across),
     )
