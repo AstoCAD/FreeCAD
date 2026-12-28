@@ -25,7 +25,12 @@ public:
 
     MenuIntegration *createDefaultMenuIntegration(QObject *parent) override;
 
+protected:
+    bool eventFilter(QObject *obj, QEvent *event) override;
+
 private:
+    /// Style the current NSWindow of the widget and, if it is a new one, move over to it.
+    void applyToNativeWindow();
     void setNativeControlsHidden(bool hidden);
     struct Impl;
     std::unique_ptr<Impl> d;

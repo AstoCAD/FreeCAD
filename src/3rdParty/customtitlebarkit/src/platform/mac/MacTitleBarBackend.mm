@@ -7,11 +7,14 @@
 #include "customtitlebarkit/MenuIntegration.h"
 
 #import <AppKit/AppKit.h>
+#include <QEvent>
 #include <QMenuBar>
+#include <QPointer>
 #include <QWidget>
 #include <QWindow>
 
 struct MacTitleBarBackend::Impl {
+    QPointer<QWidget> window;
     NSWindow *nsWindow = nil;
     NSToolbar *toolbar = nil;
     bool fullscreen = false;
@@ -43,21 +46,48 @@ void MacTitleBarBackend::attach(QWidget *window)
 {
     if (!window) return;
 
+    if (d->window) d->window->removeEventFilter(this);
+    d->window = window;
+
     // Set Qt 6.10 native titlebar flags
     window->setWindowFlags(window->windowFlags()
         | Qt::ExpandedClientAreaHint
         | Qt::NoTitleBarBackgroundHint);
     window->setAttribute(Qt::WA_LayoutOnEntireRect);
 
-    // Get the native NSWindow
-    NSView *nsView = (__bridge NSView *)(reinterpret_cast<void *>(window->winId()));
-    d->nsWindow = [nsView window];
-    if (!d->nsWindow) return;
+    window->winId(); // make sure the native window exists
+    applyToNativeWindow();
 
-    d->nsWindow.titlebarAppearsTransparent = YES;
-    d->nsWindow.titleVisibility = NSWindowTitleHidden;
+    // Qt makes a new NSWindow when it has to, for example when the first QOpenGLWidget is added
+    // to a window that already exists. It has a visible title and none of our observers.
+    window->installEventFilter(this);
+}
 
-    // Remove old observers if re-attaching
+bool MacTitleBarBackend::eventFilter(QObject *obj, QEvent *event)
+{
+    if (obj == d->window && event->type() == QEvent::WinIdChange) {
+        applyToNativeWindow();
+    }
+    return PlatformTitleBarBackend::eventFilter(obj, event);
+}
+
+void MacTitleBarBackend::applyToNativeWindow()
+{
+    // internalWinId() is 0 while Qt exchanges the native window; winId() would create one then
+    const WId viewId = d->window ? d->window->internalWinId() : 0;
+    NSView *nsView = (__bridge NSView *)(reinterpret_cast<void *>(viewId));
+    NSWindow *nsWindow = [nsView window];
+    if (!nsWindow) return;
+
+    nsWindow.titlebarAppearsTransparent = YES;
+    nsWindow.titleVisibility = NSWindowTitleHidden;
+
+    if (nsWindow == d->nsWindow) return;
+
+    d->nsWindow = nsWindow;
+    d->toolbar = nil; // was in the old window
+
+    // Remove the observers of the old window
     RemoveObserver(d->willEnterObserver);
     RemoveObserver(d->willExitObserver);
     RemoveObserver(d->didExitObserver);
@@ -105,10 +135,22 @@ void MacTitleBarBackend::attach(QWidget *window)
             Q_EMIT self->fullscreenChanged(false);
         }
     }];
+
+    // A new window starts outside of full screen; the observers report it when Qt goes back to it
+    const bool fullscreen = (nsWindow.styleMask & NSWindowStyleMaskFullScreen) != 0;
+    if (d->fullscreen != fullscreen) {
+        d->fullscreen = fullscreen;
+        Q_EMIT fullscreenChanged(fullscreen);
+    }
+
+    setTitleBarHeight(d->preFullscreenHeight);
 }
 
 void MacTitleBarBackend::detach()
 {
+    if (d->window) d->window->removeEventFilter(this);
+    d->window = nullptr;
+
     if (d->nsWindow && d->toolbar) {
         [d->nsWindow setToolbar:nil];
     }
