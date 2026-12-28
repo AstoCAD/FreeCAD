@@ -349,11 +349,12 @@ def _continued_section_endpoint(
 
 
 def _ends_within_outline_edge(section, footprint):
-    """Return the ends of ``section`` past which an edge of the ``footprint``
-    runs on in line with it, each with the direction to the other end.
+    """Return the ends of ``section`` past which the ``footprint`` or an edge
+    of it runs on in line with it, each with the direction to the other end.
 
     The first or last section of a stair entered or left from the side lies
-    on the flight's side, and the side runs on past the opening.
+    on the flight's side, and the side runs on past the opening. Past the
+    inside of a sharp corner another flight does.
     """
 
     length = math.dist(section.left, section.right)
@@ -376,6 +377,10 @@ def _ends_within_outline_edge(section, footprint):
             if min(stations) < -tolerance and max(stations) > tolerance:
                 ends.append((end, inward))
                 break
+        else:
+            beyond = FreeCAD.Vector(end[0] - inward[0], end[1] - inward[1], 0.0)
+            if footprint.isInside(beyond, tolerance, True):
+                ends.append((end, inward))
     return ends
 
 

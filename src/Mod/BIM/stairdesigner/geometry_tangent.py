@@ -282,6 +282,11 @@ def tangent_flight_sections(
                 if turned and chunk[0][3] == end:
                     section = chunk_sections[position]
                     section["width"] = min(section["width"], open_width)
+        elif sampled and chunk_is_landing[index]:
+            # The last chord of a round flight leans: its end lies square.
+            before = primitives[sampled[-1]["flight_index"]]
+            if before["type"] == "Circular":
+                sampled[-1]["tangent"] = before["end_tangent"]
         if chunk_is_landing[index]:
             if sampled:
                 sampled[-1]["flight_index"] = chunk_sections[0][

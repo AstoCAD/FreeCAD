@@ -10922,7 +10922,10 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
 
         flights = get_flights(stair)
         return make_tangent_stair_footprint(
-            _flight_path_specs(flights), [str(flight.TurnType) for flight in flights[1:]]
+            _flight_path_specs(flights),
+            [str(flight.TurnType) for flight in flights[1:]],
+            flights[0].StartAngle.Value,
+            flights[-1].EndAngle.Value,
         )
 
     def _uncovered_floor(self, stair):
@@ -11030,6 +11033,128 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
                             self.assertLess(
                                 stair.ConcreteGeometry.Shape.distToShape(column)[0], 1e-6
                             )
+
+    def test_a_riser_beside_a_narrower_landing_stays_between_its_posts(self):
+        landing = self._landing_flight("Straight", "Straight", "Housed stringer", width=700.0)
+        flight = {**self._both_stringers("Housed stringer"), **self._RAILS}
+        stair = self._turning_stair(flight, {**landing, **self._RAILS}, flight, RisersEnabled=True)
+        self.assertEqual(stair.GeometryStatus, "Multi-flight stair with landing")
+        treads = self._steps_by_index(stair, "Tread")
+        level = max(treads, key=lambda index: treads[index].BoundBox.XLength)
+        for index, riser in self._steps_by_index(stair, "Riser").items():
+            with self.subTest(riser=index):
+                self.assertEqual(len(riser.Solids), 1)
+                if index in (level, level + 1):
+                    self.assertLess(riser.BoundBox.YLength, 700.0 + 1e-3)
+
+    def test_a_riser_ends_with_its_step_where_another_flight_runs_on(self):
+        landing = {
+            "FlightType": "Straight landing",
+            "LeftLength": 1000.0,
+            "EntryDirection": "Straight",
+            "ExitDirection": "Straight",
+        }
+        beside = {
+            "FlightType": "Straight landing",
+            "EntryDirection": "From left",
+            "ExitDirection": "To left",
+        }
+        for name, flights in (
+            # Two flights on one side of a landing, touching or nearly so.
+            ("no gap", ({}, {**beside, "LeftLength": 1800.0}, {})),
+            ("10 mm", ({}, {**beside, "LeftLength": 1810.0}, {})),
+            # Past the inner corner the riser lines run into the other flight.
+            ("120 left", ({}, {"Angle": 120.0}, landing, {})),
+            ("120 landing", ({}, {"Angle": 120.0, "TurnType": "Landing"}, landing, {})),
+        ):
+            for kind in ("Housed stringer", "Notched stringer"):
+                with self.subTest(name=name, kind=kind):
+                    board = self._both_stringers(kind)
+                    stair = self._turning_stair(
+                        *({**board, **values} for values in flights), RisersEnabled=True
+                    )
+                    treads = self._steps_by_index(stair, "Tread")
+                    risers = self._steps_by_index(stair, "Riser")
+                    for index, riser in risers.items():
+                        above, below = treads.get(index), treads.get(index - 1)
+                        near = [step for step in (above, below) if step is not None]
+                        reach = near[0].fuse(near[1:]) if near[1:] else near[0]
+                        # Seen from above no riser stands out past its steps.
+                        plan = riser.BoundBox
+                        self.assertTrue(near)
+                        box = reach.BoundBox
+                        self.assertGreater(plan.XMin, box.XMin - 1.0)
+                        self.assertLess(plan.XMax, box.XMax + 1.0)
+                        self.assertGreater(plan.YMin, box.YMin - 1.0)
+                        self.assertLess(plan.YMax, box.YMax + 1.0)
+                    # Nor does a nosing reach over the steps of another flight.
+                    for one, other in itertools.combinations(sorted(treads), 2):
+                        if other - one < 2:
+                            continue
+                        first, second = treads[one].copy(), treads[other].copy()
+                        first.translate(FreeCAD.Vector(0, 0, -first.BoundBox.ZMin))
+                        second.translate(FreeCAD.Vector(0, 0, -second.BoundBox.ZMin))
+                        area = first.common(second).Volume / first.BoundBox.ZLength
+                        self.assertLess(area, 4000.0, (one, other))
+
+    def test_a_riser_beside_a_landing_at_an_angle_is_as_long_as_its_step(self):
+        for angle in (45.0, 60.0):
+            for exit_ in ("Straight", "To left", "To right"):
+                with self.subTest(angle=angle, exit=exit_):
+                    stair = self._turning_stair(
+                        {},
+                        {
+                            "FlightType": "Straight landing",
+                            "LeftLength": 1200.0,
+                            "Angle": angle,
+                            "EntryDirection": "From left",
+                            "ExitDirection": exit_,
+                        },
+                        {},
+                        RisersEnabled=True,
+                    )
+                    for index, riser in self._steps_by_index(stair, "Riser").items():
+                        points = [vertex.Point for vertex in riser.Vertexes]
+                        length = max(
+                            math.dist(one[:2], other[:2])
+                            for one, other in itertools.combinations(points, 2)
+                        )
+                        self.assertLess(length, 950.0, index)
+
+    def test_a_check_of_the_floor_that_fails_stops_no_stair(self):
+        plan = import_module("stairdesigner.geometry_plan")
+        for error in (Part.OCCError, FreeCAD.Base.CADKernelError, ValueError):
+
+            class Outline:
+                Area = 1000.0
+
+                def cut(self, faces):
+                    raise error("no result")
+
+            with self.subTest(error=error.__name__):
+                step = Part.makePlane(20.0, 30.0)
+                with patch.object(FreeCAD, "Console") as console:
+                    self.assertAlmostEqual(plan.uncovered_area([step], Outline()), 400.0)
+                console.PrintWarning.assert_called_once()
+
+    def test_a_slanted_start_or_end_beside_a_landing_has_a_whole_floor(self):
+        landing = {"FlightType": "Straight landing", "LeftLength": 1300.0}
+        for first, last in (({"StartAngle": 15.0}, {}), ({}, {"EndAngle": 15.0})):
+            with self.subTest(first=first, last=last):
+                stair = self._turning_stair(first, landing, last)
+                self.assertLess(self._uncovered_floor(stair), 1.0)
+                self.assertNotIn("outline open", stair.GeometryStatus)
+
+    def test_a_landing_at_an_angle_meets_a_round_flight_without_a_gap(self):
+        landing = {"FlightType": "Straight landing", "LeftLength": 1000.0, "Angle": 120.0}
+        for entry in ("Straight", "From left"):
+            with self.subTest(entry=entry):
+                stair = self._turning_stair(
+                    {**self._CIRCULAR_FLIGHT, "Angle": 90.0},
+                    {**landing, "EntryDirection": entry, "ExitDirection": "Straight"},
+                )
+                self.assertLess(self._uncovered_floor(stair), 1.0)
+                self.assertNotIn("outline open", stair.GeometryStatus)
 
     def test_an_open_floor_is_named_in_the_status(self):
         def half_a_step(*args):
@@ -11902,8 +12027,8 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
             for index, tread in treads.items()
             if min(tread.distToShape(board)[0] for board in beside) > 0.01
         ]
-        # The one beside the corner itself ends past it.
-        self.assertLessEqual(len(loose), 1, loose)
+        # The two at the corner itself end on the other flight, past the board.
+        self.assertLessEqual(len(loose), 2, loose)
 
     def test_winders_bunched_before_a_landing_are_housed_in_a_board_of_their_height(self):
         each = self._both_stringers("Housed stringer")

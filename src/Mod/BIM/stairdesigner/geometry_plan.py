@@ -1851,12 +1851,77 @@ def _fill_corner_cells(result, sections, owners, primitive_faces, first, last):
     result[cells[0] : cells[-1] + 1] = faces
 
 
+def fit_sections_between_steps(sections, faces):
+    """Make each riser line as long as the edge the steps on both sides of it
+    have there: beside a landing what they share, or the flight's step where
+    the landing has no edge on that line. The outline of the whole stair may
+    run on, over a flight that touches this one or past a sharp corner."""
+
+    fitted = list(sections)
+    # The stair's own ends may be narrower than the step on purpose.
+    for index in range(1, len(sections) - 1):
+        section = sections[index]
+        spans = [_spans_on_line(face, section) for face in faces[index - 1 : index + 1]]
+        level = [sections[index - 1].level_to_next, section.level_to_next]
+        shared = [
+            (max(first[0], second[0]), min(first[1], second[1]))
+            for first in spans[0]
+            for second in spans[1]
+            if first[0] < second[1] and second[0] < first[1]
+        ]
+        if any(level) and (shared or all(level)):
+            spans = shared
+        else:
+            spans = [span for step, flat in zip(spans, level) if not flat for span in step]
+        if not spans:
+            continue
+        lower = min(start for start, _end in spans)
+        upper = max(end for _start, end in spans)
+        if not (lower < 0.0 < upper):
+            continue
+        along = (-section.tangent[1], section.tangent[0])
+        left, right = (
+            (section.center[0] + along[0] * at, section.center[1] + along[1] * at)
+            for at in (upper, lower)
+        )
+        if max(math.dist(left, section.left), math.dist(right, section.right)) > 1e-3:
+            fitted[index] = replace(section, left=left, right=right, width=upper - lower)
+    return fitted
+
+
+def _spans_on_line(face, section):
+    """Return the pieces of ``face``'s edges on the riser line of ``section``,
+    measured from its centre towards the left."""
+
+    spans = []
+    for edge in face.Edges:
+        points = [
+            (vertex.Point.x - section.center[0], vertex.Point.y - section.center[1])
+            for vertex in edge.Vertexes
+        ]
+        if len(points) < 2 or any(
+            abs(_dot(point, section.tangent)) > 1e-3 for point in points
+        ) or not isinstance(edge.Curve, (Part.Line, Part.LineSegment)):
+            continue
+        at = [_cross(section.tangent, point) for point in points]
+        spans.append((min(at), max(at)))
+    return spans
+
+
 def uncovered_area(faces, footprint):
     """Return how much of a stair's ``footprint`` none of its tread ``faces``
     covers."""
 
     # All at once: cut away one by one, the kernel stops at some valid stairs.
-    return footprint.cut(list(faces)).Area
+    try:
+        return footprint.cut(list(faces)).Area
+    except (Part.OCCError, FreeCAD.Base.CADKernelError, ValueError) as error:
+        # A check never stops a stair. Where steps overlap this finds too
+        # little, so an open floor may go unseen.
+        FreeCAD.Console.PrintWarning(
+            f"The stair's floor could not be checked for open places: {error}\n"
+        )
+        return max(footprint.Area - sum(face.Area for face in faces), 0.0)
 
 
 def _circular_primitive_face(primitive):

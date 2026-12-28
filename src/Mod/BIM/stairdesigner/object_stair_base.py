@@ -25,6 +25,7 @@ from .geometry_plan import (
     flights_overlap,
     inner_corner_newel_sections,
     inset_flight_specs,
+    fit_sections_between_steps,
     fit_tangent_sections_to_footprint,
     make_stair_footprint,
     make_tangent_stair_footprint,
@@ -1487,6 +1488,10 @@ class StairBaseMixin:
                         len(partition_faces) == len(balanced_sections) - 1
                         and all(face.isValid() for face in partition_faces)
                     )
+                    if winding_geometry_valid:
+                        balanced_sections = fit_sections_between_steps(
+                            balanced_sections, partition_faces
+                        )
                     # The other plans are checked as a partition; here a
                     # landing at an angle may lie over a flight.
                     floor_complete = not winding_geometry_valid or (
