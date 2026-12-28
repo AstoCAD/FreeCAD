@@ -3,16 +3,17 @@
 # SPDX-FileNotice: Part of the FreeCAD project.
 
 # Experimental Windows release build using the FreeCAD LibPack (OCCT 8, Qt 6, Python from LibPack).
-# This produces experimental portable and (x64 only) installer artifacts and uploads them to an
-# existing release. It runs alongside the primary conda-based release build and is non-blocking:
-# a failure here must never fail the release, so the Build job uses continue-on-error.
+# This produces experimental portable and (x64 only) installer artifacts and uploads them to the
+# AstoCAD server, not to the GitHub release. It runs alongside the primary conda-based release
+# build and is non-blocking: a failure here must never fail the release, so the Build job uses
+# continue-on-error.
 
 name: Release Windows (LibPack, experimental)
 on:
   workflow_call:
     inputs:
       build_tag:
-        description: "Release tag to attach the experimental artifacts to"
+        description: "Release tag the experimental artifacts are named after"
         required: true
         type: string
       arch:
@@ -197,7 +198,7 @@ jobs:
         with:
           creds: '{"clientId":"${{ secrets.AZURE_CLIENT_ID }}","clientSecret":"${{ secrets.AZURE_CLIENT_SECRET }}","subscriptionId":"${{ secrets.AZURE_SUBSCRIPTION_ID }}","tenantId":"${{ secrets.AZURE_TENANT_ID }}"}'
 
-      - name: Bundle, sign, and upload experimental artifacts
+      - name: Bundle and sign experimental artifacts
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -206,7 +207,7 @@ jobs:
           STAGING_DIR: ${{ env.stagingdir }}
           LIBPACK_DIR: ${{ env.libpackdir }}
           MAKE_INSTALLER: ${{ inputs.makeInstaller }}
-          UPLOAD_RELEASE: "true"
+          UPLOAD_RELEASE: "false"
           AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
           WINDOWS_AZURE_ENDPOINT: ${{ vars.AZURE_TRUSTED_SIGNING_ENDPOINT }}
           WINDOWS_AZURE_CERTIFICATE_PROFILE: ${{ vars.AZURE_TRUSTED_SIGNING_CERTIFICATE_PROFILE }}

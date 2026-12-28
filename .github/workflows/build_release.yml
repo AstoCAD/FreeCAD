@@ -369,7 +369,7 @@ jobs:
           "
 
   # Experimental Windows binaries built against the latest LibPack (OCCT 8, Qt 6, Python from the
-  # LibPack) for ARM64. These are uploaded to the same release as the primary
+  # LibPack) for ARM64. These are uploaded to the AstoCAD server like the primary
   # conda-based build, distinguished by an "experimental" file name. This path is non-blocking (the
   # reusable workflow's Build job uses continue-on-error), so a failure here never fails the release.
   windows_experimental:
