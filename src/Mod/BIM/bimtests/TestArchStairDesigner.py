@@ -11193,6 +11193,68 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
     def _both_stringers(stringer_type):
         return {"LeftStringerType": stringer_type, "RightStringerType": stringer_type}
 
+    def _stair_around_a_well(self, lengths, turns, steps, stringer_type, rise=178.0, **more):
+        """A stair of three flights 900 wide around a stairwell, whose inner
+        sides have the given lengths, with winders or a landing at each turn."""
+
+        around = (900.0, 1800.0, 900.0)
+        flights = [
+            {
+                **self._both_stringers(stringer_type),
+                **more,
+                "LeftLength": length,
+                "RightLength": length + longer,
+                **({"TurnType": turn} if turn else {}),
+            }
+            for length, longer, turn in zip(lengths, around, (None, *turns))
+        ]
+        return self._turning_stair(
+            *flights, FlightLength=1930.0, FloorHeight=steps * rise, NumberOfSteps=steps
+        )
+
+    def test_boards_of_a_short_middle_flight_lie_along_it(self):
+        from stairdesigner.stair_bom import flat_pieces
+
+        # The winders turn every nosing of that flight. The only square one
+        # its boards had to go by is the first of the flight behind it, whose
+        # own outer board then stopped short of the corner.
+        joinery = import_module("stairdesigner.geometry_joinery")
+        for stringer_type, well, rails, inner in (
+            ("Housed stringer", 300.0, {}, True),
+            # Its inner side is too short for a housed board.
+            ("Housed stringer", 200.0, self._RAILS, False),
+            ("Notched stringer", 200.0, {}, True),
+            ("Notched stringer", 300.0, {}, True),
+        ):
+            with self.subTest(stringers=stringer_type, well=well, rails=bool(rails)):
+                stair = self._stair_around_a_well(
+                    (2000.0, well, 1500.0),
+                    ("Herse balancing", "Landing"),
+                    19 if well < 300.0 else 20,
+                    stringer_type,
+                    **rails,
+                )
+                pieces = [piece for piece in flat_pieces(stair) if piece.kind == "Stringer"]
+                for flight, side, length in (
+                    *([(2, "Left", well)] if inner else []),
+                    (2, "Right", well + 1800.0),
+                    (3, "Right", 2400.0),
+                ):
+                    (board,) = self._boards_of(stair, flight, side)
+                    bounds = board.Shape.BoundBox
+                    across, along = bounds.XLength, bounds.YLength
+                    if flight == 3:
+                        across, along = along, across
+                    self.assertLess(across, 41.0 + joinery.TENON_MAXIMUM_DEPTH, board.Label)
+                    self.assertAlmostEqual(along, length, delta=150.0, msg=board.Label)
+                    (piece,) = (piece for piece in pieces if piece.source is board)
+                    self.assertGreater(piece.length, along - 1.0, board.Label)
+                    self.assertLess(
+                        piece.length, math.hypot(along, bounds.ZLength) + 1.0, board.Label
+                    )
+                self._assert_treads_carried(stair)
+                self._assert_no_part_overlaps(stair)
+
     def test_flights_side_by_side_share_one_landing(self):
         for turn, stringer_type, gap, depth in (
             ("Left", "Housed stringer", 100.0, 900.0),

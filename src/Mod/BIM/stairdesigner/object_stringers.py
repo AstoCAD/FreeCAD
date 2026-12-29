@@ -133,16 +133,25 @@ def _straight_flight_plane(flights, flight_index, layouts, sections, side):
     A straight flight's board lies on its side, known from its layout. The
     sections square to the flight give the same line; without any, as when
     balancing turns every nosing of a short flight, a guess from the others
-    would tilt the board.
+    would tilt the board. The last of them is the next flight's first one,
+    which may be square to that one alone.
     """
 
     flight = flights[flight_index]
+    # The layouts do not follow a circular flight or the turns of a landing.
+    laid_end_to_end = all(
+        str(before.FlightType) == "Straight" for before in flights[: flight_index + 1]
+    )
     if (
         str(flight.FlightType) == "Straight"
         and flight_index < len(layouts)
         and (
             _has_endpoint_angle(flight)
-            or not any(section.locked_to_flight for section in sections)
+            or not any(
+                section.locked_to_flight
+                and (section.flight_index == flight_index or not laid_end_to_end)
+                for section in sections
+            )
         )
     ):
         return _layout_stringer_run_plane(layouts[flight_index], side)
