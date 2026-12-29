@@ -75,6 +75,36 @@ def _is_film(shape):
     return abs(shape.Volume) < FILM_VOLUME
 
 
+# A step this near to a board or a post touches it: far above the error of a
+# cut, which is below 0.001 mm, and far below any gap that is meant.
+TOUCH = 0.01
+
+
+def _held(step, holders):
+    """Tell whether one of ``holders``, shapes with their boxes and corners,
+    touches ``step``."""
+
+    box = step.BoundBox
+    box.enlarge(TOUCH)
+    near = [holder for holder in holders if box.intersect(holder[1])]
+    # The one reaching farthest into its box most likely holds it.
+    near.sort(key=lambda item: box.intersected(item[1]).DiagonalLength, reverse=True)
+    # A housing or a notch mostly has a corner on the step, told much sooner
+    # than the distance.
+    try:
+        return (
+            len(step.Solids) == 1
+            and any(
+                box.isInside(corner) and step.isInside(corner, TOUCH, True)
+                for _shape, _box, corners in near
+                for corner in corners
+            )
+        ) or any(step.distToShape(shape)[0] < TOUCH for shape, _box, _corners in near)
+    except (Part.OCCError, FreeCAD.Base.CADKernelError, RuntimeError):
+        # Not known: say nothing.
+        return True
+
+
 def _board_or_none(build, *args, reasons=None, film=False):
     """Return the board ``build`` makes, or None where it comes out empty or the
     kernel or a check on the way refuses it: that leaves the others. ``reasons``
@@ -1481,7 +1511,48 @@ class StairStringerMixin:
             ):
                 label = _side_label(flights[part.FlightIndex - 1], part.Side)
                 sides[label] = reason
+                self._sides_unmade.add((part.FlightIndex - 1, part.Side))
         _name_sides(stair, _unmade_status(), sides)
+
+    def _name_loose_steps(self, stair):
+        """Name in the status the steps of a flight no board and no post holds
+        on a side a board could not be made on. It takes the finished parts."""
+
+        if not self._sides_unmade:
+            return
+
+        def made(group):
+            return [
+                part
+                for part in (group.Group if group else [])
+                if getattr(part, "GeneratedBy", "") == stair.Name and not part.Shape.isNull()
+            ]
+
+        treads = [part for part in made(stair.StepsGroup) if part.StairDesignerRole == "Tread"]
+        members = [
+            part
+            for part in made(stair.StringersGroup) + made(stair.HandrailsGroup)
+            if part.StairDesignerRole not in ("HandrailTopRail", "HandrailPicket")
+        ]
+        for side, status in (
+            ("Left", translate("BIM", "{}; nothing holds these steps on the left side: {}")),
+            ("Right", translate("BIM", "{}; nothing holds these steps on the right side: {}")),
+        ):
+            holders = [
+                (part.Shape, part.Shape.BoundBox, [vertex.Point for vertex in part.Shape.Vertexes])
+                for part in members
+                if part.Side == side
+            ]
+            loose = [
+                str(part.Index)
+                for part in treads
+                if (part.FlightIndex - 1, side) in self._sides_unmade
+                # Its rounded end stands free.
+                and not (part.Index == 1 and first_step_rounded(stair, side))
+                and not _held(part.Shape, holders)
+            ]
+            if loose:
+                stair.GeometryStatus = status.format(stair.GeometryStatus, ", ".join(loose))
 
     def _name_boards_astray(self, stair):
         """Name in the status the boards that do not lie along their flight. It
@@ -1649,6 +1720,7 @@ class StairStringerMixin:
         self._short_stringers = set()
         self._sides_without_length = set()
         self._boards_astray = {}
+        self._sides_unmade = set()
         # The lines of the straight flights' boards, with how far those may
         # reach from them.
         self._board_lines = {}
@@ -2059,6 +2131,7 @@ class StairStringerMixin:
                     has_length and all(shape.isNull() for shape in built)
                 ):
                     unmade[side_label] = next(iter(reasons), "it comes out empty")
+                    self._sides_unmade.add((flight_index, side))
                 supports = [()] * len(boards)
                 if (
                     stringer_type == "Housed stringer"

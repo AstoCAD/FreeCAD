@@ -10,7 +10,7 @@ import re
 import tempfile
 import unittest
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import FreeCAD
 import Part
@@ -6646,9 +6646,8 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
             ("small solid", Part.makeBox(4.0, 4.0, 4.0)),
         ):
             with self.subTest(name=name):
-                stair = self._turning_stair(
-                    *[self._both_stringers("Notched stringer")] * 2, FlightLength=1930.0
-                )
+                rails = {**self._both_stringers("Notched stringer"), "LeftHandrailEnabled": True}
+                stair = self._turning_stair(rails, rails, FlightLength=1930.0)
                 status = stair.GeometryStatus
                 if name == "sketch":
                     own = self.document.addObject("Sketcher::SketchObject", "Sketch")
@@ -6662,15 +6661,19 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
                     own = self.document.addObject("Part::Feature", "Own")
                     own.Shape = shape
                 own.Placement.Base = FreeCAD.Vector(-5000.0, -5000.0, 0.0)
-                stair.StringersGroup.addObject(own)
                 self.document.recompute()
                 size = (len(own.Shape.Edges), own.Shape.BoundBox.DiagonalLength)
                 self.assertGreater(size[0], 0)
-                stair.Proxy.rebuild(stair)
-                self.document.recompute()
-                self.assertEqual((len(own.Shape.Edges), own.Shape.BoundBox.DiagonalLength), size)
-                self.assertEqual(stair.GeometryStatus, status)
-                self.assertTrue(stair.isValid())
+                for group in (stair.StringersGroup, stair.StepsGroup, stair.HandrailsGroup):
+                    group.addObject(own)
+                    stair.Proxy.rebuild(stair)
+                    self.document.recompute()
+                    self.assertEqual(
+                        (len(own.Shape.Edges), own.Shape.BoundBox.DiagonalLength), size
+                    )
+                    self.assertEqual(stair.GeometryStatus, status)
+                    self.assertTrue(stair.isValid())
+                    group.removeObject(own)
 
     def test_a_board_that_is_gone_leaves_no_wedges_in_the_list(self):
         from stairdesigner.stair_bom import flat_pieces
@@ -11866,6 +11869,21 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
                 stair.Proxy.rebuild(stair)
                 self.assertNotIn(named, stair.GeometryStatus)
 
+    def test_a_step_the_kernel_cannot_measure_counts_as_held(self):
+        stringers = import_module("stairdesigner.object_stringers")
+        box = Part.makeBox(900.0, 250.0, 40.0)
+        for broken, error in (
+            ("isInside", Part.OCCError("no solution")),
+            ("distToShape", RuntimeError("BRepExtrema_DistShapeShape failed")),
+        ):
+            step = Mock(BoundBox=box.BoundBox, Solids=[box])
+            step.isInside.return_value = False
+            step.distToShape.return_value = (5.0,)
+            holders = [(box, box.BoundBox, [box.Vertexes[0].Point])]
+            self.assertFalse(stringers._held(step, holders))
+            getattr(step, broken).side_effect = error
+            self.assertTrue(stringers._held(step, holders))
+
     def test_a_board_turned_inside_out_is_named(self):
         make_joints = StairProxy._update_stringer_joinery
 
@@ -12041,9 +12059,9 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
         from stairdesigner.stair_dxf import stock_dxf
         from stairdesigner.stair_nesting import lay_out
 
-        for where, width in (
-            ("behind a landing", 900.0),
-            ("behind a round flight", 1000.0),
+        for where, width, loose in (
+            ("behind a landing", 900.0, {"left": ["3", "4", "5", "6", "7"]}),
+            ("behind a round flight", 1000.0, {}),
         ):
             with self.subTest(where=where):
                 stair = self._folded_back_stair(where, width)
@@ -12058,6 +12076,7 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
                 self.assertNotRegex(
                     stair.GeometryStatus, f"do not lie along their flight: [^;]*{name} left"
                 )
+                self.assertEqual(self._loose_steps(stair), loose)
                 # Nor is it in the parts list or the file they are cut from.
                 pieces = flat_pieces(stair)
                 listed = {
@@ -12157,6 +12176,110 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
                 )
                 self._assert_boards_beside_their_flights(stair)
                 self._assert_no_part_overlaps(stair)
+
+    def _loose_steps(self, stair):
+        """Return the numbers of the steps the status calls loose, by side."""
+
+        return {
+            side: re.findall(r"\d+", found[1])
+            for side in ("left", "right")
+            if (
+                found := re.search(
+                    f"nothing holds these steps on the {side} side: ([0-9, ]+)",
+                    stair.GeometryStatus,
+                )
+            )
+        }
+
+    def test_a_step_nothing_holds_on_a_side_is_named(self):
+        # Around a stairwell of 200 mm the notched board of the flight between
+        # the corners cannot be made.
+        boards = self._both_stringers("Notched stringer")
+        landing = {
+            **boards,
+            "FlightType": "Straight landing",
+            "Angle": 90.0,
+            "EntryDirection": "Straight",
+            "ExitDirection": "Straight",
+            "LeftLength": 1000.0,
+            "RightLength": 1000.0,
+        }
+        for rails, expected in (({}, {"left": ["15"]}), (self._RAILS, {})):
+            with self.subTest(rails=bool(rails)):
+                stair = self._turning_stair(
+                    *(
+                        {**flight, **rails}
+                        for flight in (
+                            {**boards, "LeftLength": 1300.0, "RightLength": 1300.0},
+                            landing,
+                            {**boards, "LeftLength": 1600.0, "RightLength": 2500.0},
+                            {
+                                **boards,
+                                "LeftLength": 200.0,
+                                "RightLength": 2000.0,
+                                "TurnType": "Herse balancing",
+                            },
+                            {
+                                **boards,
+                                "LeftLength": 1600.0,
+                                "RightLength": 2500.0,
+                                "TurnType": "Landing",
+                            },
+                        )
+                    ),
+                    FlightLength=2600.0,
+                    FloorHeight=26 * 175.0,
+                    NumberOfSteps=26,
+                )
+                missing = f"no board could be made on: {get_flights(stair)[3].Label} left"
+                self.assertIn(missing, stair.GeometryStatus)
+                self.assertEqual(self._loose_steps(stair), expected)
+
+    def test_steps_beside_a_missing_housed_board_are_named(self):
+        stringers = import_module("stairdesigner.object_stringers")
+        make_board = stringers.make_housed_stringer_shape
+        calls = itertools.count()
+
+        def without_the_first(*args, **kwargs):
+            if next(calls):
+                return make_board(*args, **kwargs)
+            raise ValueError("no board")
+
+        with patch.object(stringers, "make_housed_stringer_shape", without_the_first):
+            stair = self._turning_stair(self._both_stringers("Housed stringer"))
+        steps = [part for part in stair.StepsGroup.Group if part.StairDesignerRole == "Tread"]
+        self.assertEqual(self._loose_steps(stair), {"left": [str(part.Index) for part in steps]})
+        stair.Proxy.rebuild(stair)
+        self.assertEqual(self._loose_steps(stair), {})
+
+    def test_steps_are_not_called_loose_without_reason(self):
+        housed = self._both_stringers("Housed stringer")
+        notched = self._both_stringers("Notched stringer")
+        # One side may be left without a board, as against a wall.
+        one_sided = {**housed, "LeftStringerType": "None"}
+        for flights, settings in (
+            ((housed,), {}),
+            ((notched,), {}),
+            ((one_sided,), {}),
+            ((one_sided, one_sided), {}),
+            ((self._both_stringers("None"),) * 2, {}),
+            ((housed, {**housed, "TurnType": "Herse balancing"}), {}),
+            ((notched, {**notched, "TurnType": "Herse balancing"}), {}),
+            ((housed, {**housed, "TurnType": "Landing"}), {}),
+            ((notched, {**notched, "TurnType": "Landing"}), {}),
+            ((housed,) * 3, {"NumberOfSteps": 30, "FloorHeight": 5400.0}),
+            (({**housed, "FlightType": "Circular"},), {}),
+            (({**notched, "FlightType": "Circular"},), {}),
+            (({**notched, **self._RAILS},), {"StringerJoinery": False}),
+            # At a turned exit no board reaches the last steps' inner ends: no
+            # board is missing there.
+            (({**housed, "ExitDirection": "To left"},), {}),
+            (({**notched, "ExitDirection": "To left"},), {}),
+            (({}, {}), {"StairType": "Concrete", "StepsEnabled": True}),
+        ):
+            with self.subTest(flights=flights, settings=settings):
+                stair = self._turning_stair(*flights, **settings)
+                self.assertNotIn("nothing holds", stair.GeometryStatus)
 
     def test_a_side_cut_away_at_a_sharp_corner_has_no_board(self):
         # Along one side of the landing the flight behind it starts before the

@@ -1935,6 +1935,7 @@ class StairBaseMixin:
             if obj.StairType != "Concrete":
                 self._leave_out_boards(obj)
                 self._name_boards_astray(obj)
+                self._name_loose_steps(obj)
         except Exception as error:
             # The caller tells of the error, if anyone does.
             for name in outdated or ():
