@@ -186,9 +186,11 @@ class StairDesignerTaskPanel(
         self._update_regenerate_button()
 
     def _regenerate(self, *args):
-        self.stair.Proxy.regenerate(self.stair)
-        self.stair.Document.recompute()
-        self._after_rebuild()
+        try:
+            self.stair.Proxy.regenerate(self.stair)
+        finally:
+            self.stair.Document.recompute()
+            self._after_rebuild()
 
     def _update_regenerate_button(self):
         pending = self.stair.Proxy.rebuild_pending()
@@ -506,9 +508,11 @@ class StairDesignerTaskPanel(
                     flight_proxy._updating = was_updating
         finally:
             proxy._updating = False
-        proxy.rebuild(self.stair, allow_structure_changes=True)
-        self.stair.Document.recompute()
-        self._after_rebuild()
+        try:
+            proxy.rebuild(self.stair, allow_structure_changes=True)
+        finally:
+            self.stair.Document.recompute()
+            self._after_rebuild()
 
     def _after_rebuild(self):
         """Refresh what the panel shows of the rebuilt stair."""

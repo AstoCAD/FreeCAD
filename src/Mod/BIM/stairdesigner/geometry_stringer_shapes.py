@@ -1007,7 +1007,7 @@ def level_board_corners(pieces, side, upper_owns=()):
             if start is None and end is None:
                 continue
             shape = piece["build"](start, end)
-            if shape.isNull() or not shape.isValid() or len(shape.Solids) != 1:
+            if shape is None or shape.isNull() or not shape.isValid() or len(shape.Solids) != 1:
                 return None, index if end is not None else index - 1
             shapes[index] = shape
         return shapes, None
@@ -1426,6 +1426,9 @@ def _planar_notched_stringer_shape(
     )
     start = distances[0] + (start_clearance if shifted_start else 0.0)
     end = distances[-1] + end_extension
+    if not level and end - start < 1e-6:
+        # At a sharp corner, or where a flight runs back over the one before.
+        raise ValueError("the neighbouring boards leave no room for this one")
     try:
         if level:
             bottoms = [max(elevation - width, 0.0) for elevation in elevations]

@@ -5,6 +5,7 @@
 from dataclasses import replace
 import functools
 import math
+import traceback
 
 import FreeCAD
 import Part
@@ -43,6 +44,8 @@ from .object_utils import (
     _add_link_property,
     _add_property,
     _child_placement,
+    _clear_wedges,
+    _first_line,
     _has_endpoint_angle,
     _is_landing_flight,
     _quantity_value,
@@ -59,6 +62,53 @@ from .object_utils import (
 # corner from below, or the one leaving it upwards. The other is cut back
 # and butts against it.
 CORNER_BLOCK_OWNERS = ("Lower board", "Upper board")
+# Below this volume, in mm3, a board is as good as empty: such pieces are about
+# 0.01 mm thick.
+FILM_VOLUME = 100.0
+
+
+def _is_film(shape):
+    return abs(shape.Volume) < FILM_VOLUME
+
+
+def _board_or_none(build, *args, reasons=None, film=False):
+    """Return the board ``build`` makes, or None where it comes out empty or the
+    kernel or a check on the way refuses it: that leaves the others. ``reasons``
+    takes why. A film of a board counts as empty but where ``film`` allows it."""
+
+    reason = "it comes out empty"
+    try:
+        shape = build(*args)
+        if shape is not None and not shape.isNull() and (film or not _is_film(shape)):
+            return shape
+    except (Part.OCCError, FreeCAD.Base.CADKernelError, ValueError) as error:
+        FreeCAD.Console.PrintLog(traceback.format_exc())
+        reason = _first_line(error)
+    if reasons is not None:
+        reasons.append(reason)
+    return None
+
+
+def _side_label(flight, side):
+    return (
+        translate("BIM", "{} left") if side == "Left" else translate("BIM", "{} right")
+    ).format(flight.Label)
+
+
+def _name_sides(stair, status, sides):
+    """Add ``status`` with the names of ``sides`` to the stair's, and tell the
+    reason of each in the report view."""
+
+    if not sides:
+        return
+    stair.GeometryStatus = status.format(stair.GeometryStatus, ", ".join(sides))
+    reasons = "; ".join(f"{name}: {reason}" for name, reason in sides.items())
+    FreeCAD.Console.PrintWarning(f"{stair.Label}: {stair.GeometryStatus} ({reasons})\n")
+
+
+def _unmade_status():
+    return translate("BIM", "{}; no board could be made on: {}")
+
 
 # Two boards all but in line would meet farther than this from the nosing
 # they share: they are taken as parallel.
@@ -1234,6 +1284,32 @@ def _housed_end_extension(stair, flight, side, stringer_type):
 class StairStringerMixin:
     """Implementation methods grouped by responsibility."""
 
+    def _leave_out_films(self, stair, films=None):
+        """Take away the boards the joints have left as good as empty, ``films``
+        or all there are, and name the sides then without one. A side of no
+        length misses none."""
+
+        boards = [
+            part
+            for part in (stair.StringersGroup.Group if stair.StringersGroup else [])
+            if getattr(part, "GeneratedBy", "") == stair.Name and not part.Shape.isNull()
+        ]
+        if films is None:
+            films = [part for part in boards if _is_film(part.Shape)]
+        flights = get_flights(stair)
+        sides = {}
+        for part in films:
+            part.Shape = Part.Shape()
+            _clear_wedges(part)
+            if (part.FlightIndex - 1, part.Side) not in self._sides_without_length and all(
+                (other.FlightIndex, other.Side) != (part.FlightIndex, part.Side)
+                for other in boards
+                if other not in films
+            ):
+                label = _side_label(flights[part.FlightIndex - 1], part.Side)
+                sides[label] = "it comes out empty"
+        _name_sides(stair, _unmade_status(), sides)
+
     def _update_stringer_joinery(self, stair):
         """Cut housings, tenons and mortises once all members exist."""
 
@@ -1318,6 +1394,16 @@ class StairStringerMixin:
             mortise_cutters=mortise_cutters,
             unfitted=unfitted,
         )
+        films = [
+            part
+            for part, shape in zip(stringers, stringer_shapes)
+            if getattr(part, "GeneratedBy", "") == stair.Name and _is_film(shape)
+        ]
+        if films:
+            # The others are joined as if these had never been there.
+            self._leave_out_films(stair, films)
+            self._update_stringer_joinery(stair)
+            return
         if unfitted:
             stair.GeometryStatus = translate(
                 "BIM", "{}; does not fit around the posts: {}"
@@ -1364,6 +1450,7 @@ class StairStringerMixin:
     ):
         # The parts built as short boards, for the joinery.
         self._short_stringers = set()
+        self._sides_without_length = set()
         # The parts whose boards meet another's at a corner block, by name,
         # for the handrail posts standing there.
         self._corner_partners = {}
@@ -1440,6 +1527,10 @@ class StairStringerMixin:
                     shape = step.Shape.copy()
                     shape.transformShape(to_stair_space)
                     housed_steps.append(shape)
+        # The sides without the board they are meant to have, and those whose
+        # board does not drop under its deepest housings, each with the reason.
+        unmade = {}
+        shallow = {}
         for side_index, side in enumerate(("Left", "Right"), start=1):
             role = f"{side}Stringer"
             source_runs = []
@@ -1723,7 +1814,28 @@ class StairStringerMixin:
                         ),
                     )
 
-                built = [board_shape(index) for index in range(len(boards))]
+                reasons = []
+                built = [
+                    # The joints may still add to a film.
+                    _board_or_none(board_shape, index, reasons=reasons, film=True)
+                    for index in range(len(boards))
+                ]
+                built = [Part.Shape() if shape is None else shape for shape in built]
+                side_label = _side_label(flight, side)
+                # A side of no length has no board, and misses none. Its own
+                # nosings tell: on a line across the flight all meet in a point.
+                nosings = dict(source_runs)[flight_index]
+                has_length = len(nosings) > 1 and _board_length(nosings, side) >= 1.0
+                if not has_length:
+                    self._sides_without_length.add((flight_index, side))
+                if any(
+                    len(board) > 1 and _board_length(board, side) >= 1.0
+                    for shape, board in zip(built or [Part.Shape()], boards or [sections])
+                    if shape.isNull()
+                ) or (
+                    has_length and all(shape.isNull() for shape in built)
+                ):
+                    unmade[side_label] = next(iter(reasons), "it comes out empty")
                 supports = [()] * len(boards)
                 if (
                     stringer_type == "Housed stringer"
@@ -1753,10 +1865,19 @@ class StairStringerMixin:
                         for shape, board in zip(built, boards)
                     ]
                     if any(supports):
-                        built = [
-                            board_shape(index, supports[index])
-                            for index in range(len(boards))
-                        ]
+                        reasons = []
+                        for index, plain in enumerate(built):
+                            if plain.isNull():
+                                continue
+                            shape = _board_or_none(
+                                board_shape,
+                                index,
+                                supports[index],
+                                reasons=None if _is_film(plain) else reasons,
+                            )
+                            built[index] = plain if shape is None else shape
+                        if reasons:
+                            shallow[side_label] = reasons[0]
                 # The boards before the one running along the flight turn
                 # the side entry's corner, the start corner, into it; it
                 # and the boards after it turn the end corner, at a side
@@ -1779,7 +1900,9 @@ class StairStringerMixin:
                             "newel": newel_at_end
                             if index == len(boards) - 1
                             else bool(getattr(flight, f"{side}HandrailEnabled", False)),
-                            "build": functools.partial(board_shape, index, supports[index]),
+                            "build": functools.partial(
+                                _board_or_none, board_shape, index, supports[index]
+                            ),
                         }
                     )
                     upper_corners.append("Start" if index < along_flight else "End")
@@ -1842,6 +1965,9 @@ class StairStringerMixin:
                 else:
                     part.Shape = shapes[main] if shapes else Part.Shape()
                 part.Placement = _child_placement(stair)
+                # The joinery gives them back, if it gets that far.
+                for board in (part, *board_parts):
+                    _clear_wedges(board)
                 for board_index, ((index, shape), board) in enumerate(zip(others, board_parts)):
                     holders[indices[index]] = board
                     board.BoardIndex = board_index + 1
@@ -1876,3 +2002,9 @@ class StairStringerMixin:
                         if board not in used_boards
                     ],
                 )
+        _name_sides(stair, _unmade_status(), unmade)
+        _name_sides(
+            stair,
+            translate("BIM", "{}; the board is not deep enough under its steps on: {}"),
+            shallow,
+        )

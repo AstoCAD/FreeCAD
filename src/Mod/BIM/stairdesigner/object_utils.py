@@ -768,6 +768,14 @@ def _child_placement(stair):
     )
 
 
+def _clear_wedges(part):
+    """Forget the wedges of the housings a board had, for the bill of materials."""
+
+    for name in ("TreadWedges", "RiserWedges"):
+        if getattr(part, name, None):
+            setattr(part, name, [])
+
+
 def _set_global_shape(part, shape):
     """Assign a shape built in document coordinates, keeping the placement.
 

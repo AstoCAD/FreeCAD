@@ -5,6 +5,7 @@
 import math
 
 import FreeCAD
+import Part
 
 from .geometry_core import (
     BLONDEL_MAXIMUM,
@@ -64,6 +65,8 @@ from .object_stringers import CORNER_BLOCK_OWNERS
 from .object_utils import (
     _add_link_property,
     _add_property,
+    _clear_wedges,
+    _first_line,
     _flight_length,
     _side_insets,
     _flight_path_specs,
@@ -1332,6 +1335,8 @@ class StairBaseMixin:
             flight.setEditorMode("WindingDistant", mode)
 
         self._updating = True
+        # The parts not yet made for the stair as it is now, once some are.
+        outdated = None
         try:
             floor_height = _quantity_value(obj.FloorHeight)
             total_risers = max(int(obj.NumberOfSteps), 2)
@@ -1843,6 +1848,7 @@ class StairBaseMixin:
             self._update_plan(
                 obj, layouts, balanced_sections, balanced_footprint
             )
+            outdated = ["ConcreteGeometry", "StepsGroup", "StringersGroup", "HandrailsGroup"]
             if obj.StairType == "Concrete":
                 obj.setEditorMode("StepsEnabled", 0)
                 obj.setEditorMode("StepRiserOverlap", 2)
@@ -1861,6 +1867,7 @@ class StairBaseMixin:
                     balanced_plan_shapes,
                     allow_structure_changes,
                 )
+                outdated.remove("ConcreteGeometry")
                 if obj.StepsEnabled:
                     self._update_wood(
                         obj,
@@ -1874,6 +1881,7 @@ class StairBaseMixin:
                     self._join_steps(obj)
                 elif allow_structure_changes:
                     self._remove_steps_group(obj)
+                outdated = ["HandrailsGroup"]
             else:
                 obj.setEditorMode("StepsEnabled", 2)
                 obj.setEditorMode("StepRiserOverlap", 0)
@@ -1893,6 +1901,7 @@ class StairBaseMixin:
                 # nosings as they are rounded.
                 self._round_nosings(obj)
                 self._join_steps(obj)
+                outdated.remove("StepsGroup")
                 self._update_stringers(
                     obj,
                     layouts,
@@ -1901,6 +1910,7 @@ class StairBaseMixin:
                     riser_height,
                     allow_structure_changes,
                 )
+                outdated.remove("StringersGroup")
             self._update_handrails(
                 obj,
                 layouts,
@@ -1910,6 +1920,7 @@ class StairBaseMixin:
                 riser_height,
                 allow_structure_changes,
             )
+            outdated = []
             if not floor_complete:
                 obj.GeometryStatus = translate(
                     "BIM", "{}; the steps leave part of its outline open"
@@ -1921,6 +1932,24 @@ class StairBaseMixin:
             self._update_handrail_joinery(obj)
             if obj.StairType != "Concrete" and getattr(obj, "StringerJoinery", True):
                 self._update_stringer_joinery(obj)
+            if obj.StairType != "Concrete":
+                self._leave_out_films(obj)
+        except Exception as error:
+            # The caller tells of the error, if anyone does.
+            for name in outdated or ():
+                made = getattr(obj, name, None)
+                for part in getattr(made, "Group", [made] if made else []):
+                    if getattr(part, "GeneratedBy", "") == obj.Name:
+                        part.Shape = Part.Shape()
+                        _clear_wedges(part)
+            if outdated is None:
+                status = translate("BIM", "Not rebuilt, still as it was before: {}")
+            elif outdated:
+                status = translate("BIM", "Not finished, parts are missing: {}")
+            else:
+                status = translate("BIM", "{1}; not all joints between its parts are made: {0}")
+            obj.GeometryStatus = status.format(_first_line(error), obj.GeometryStatus)
+            raise
         finally:
             self._updating = False
 

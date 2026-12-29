@@ -6498,6 +6498,274 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
         self.document.recompute()
         self.assertEqual(self._stair_state(stair), before)
 
+    def test_a_board_that_cannot_be_made_is_left_out_and_named(self):
+        stringers = import_module("stairdesigner.object_stringers")
+        make_board = stringers.make_notched_stringer_shape
+        others = []
+        for error in (
+            Part.OCCError("no solid"),
+            FreeCAD.Base.CADKernelError("no solid"),
+            ValueError("no solid"),
+            # Nothing at all, or a sliver.
+            Part.Shape(),
+            Part.makeBox(1600.0, 40.0, 0.001),
+        ):
+            calls = itertools.count()
+
+            def without_the_first(*args, _calls=calls, _error=error, **kwargs):
+                if next(_calls):
+                    return make_board(*args, **kwargs)
+                if isinstance(_error, Part.Shape):
+                    return _error
+                raise _error
+
+            with (
+                self.subTest(error=repr(error)),
+                patch.object(stringers, "make_notched_stringer_shape", without_the_first),
+                patch.object(FreeCAD, "Console") as console,
+            ):
+                stair = self._turning_stair(
+                    *[self._both_stringers("Notched stringer")] * 2, FlightLength=1930.0
+                )
+                (left_out,) = self._boards_of(stair, 1, "Left")
+                self.assertTrue(left_out.Shape.isNull())
+                volumes = []
+                for flight, side in ((1, "Right"), (2, "Left"), (2, "Right")):
+                    (board,) = self._boards_of(stair, flight, side)
+                    self.assertFalse(board.Shape.isNull())
+                    volumes.append(round(board.Shape.Volume))
+                # A sliver leaves no joint behind in them either.
+                others.append(volumes)
+                self.assertEqual(volumes, others[0])
+                named = f"{get_flights(stair)[0].Label} left"
+                self.assertTrue(
+                    stair.GeometryStatus.endswith(f"; no board could be made on: {named}")
+                )
+                # The report view says why.
+                console.PrintWarning.assert_called_once()
+                self.assertIn(
+                    f"{named}: " + (
+                        "it comes out empty" if isinstance(error, Part.Shape) else "no solid"
+                    ),
+                    console.PrintWarning.call_args[0][0],
+                )
+        stair.Proxy.rebuild(stair, allow_structure_changes=True)
+        self.assertFalse(left_out.Shape.isNull())
+        self.assertNotIn("no board", stair.GeometryStatus)
+
+    def test_a_sliver_on_a_side_of_no_length_is_not_named(self):
+        stringers = import_module("stairdesigner.object_stringers")
+        sliver = Part.makeBox(1600.0, 40.0, 0.001)
+        for length, named in ((1600.0, True), (0.002, False)):
+            with (
+                self.subTest(length=length),
+                patch.object(stringers, "make_notched_stringer_shape", return_value=sliver),
+                patch.object(stringers, "_board_length", return_value=length),
+            ):
+                stair = self._turning_stair(
+                    self._both_stringers("Notched stringer"), FlightLength=1930.0
+                )
+                for side in ("Left", "Right"):
+                    (board,) = self._boards_of(stair, 1, side)
+                    self.assertTrue(board.Shape.isNull())
+                self.assertEqual("no board could be made on" in stair.GeometryStatus, named)
+
+    def test_boards_on_a_line_across_their_flight_are_named(self):
+        stringers = import_module("stairdesigner.object_stringers")
+        lines = stringers._straight_flight_plane
+
+        def across(*args):
+            return tuple(
+                (origin, (-direction[1], direction[0])) for origin, direction in lines(*args)
+            )
+
+        with patch.object(stringers, "_straight_flight_plane", across):
+            stair = self._turning_stair(self._both_stringers("Notched stringer"))
+        for side in ("Left", "Right"):
+            (board,) = self._boards_of(stair, 1, side)
+            self.assertTrue(board.Shape.isNull())
+        name = get_flights(stair)[0].Label
+        self.assertTrue(
+            stair.GeometryStatus.endswith(
+                f"; no board could be made on: {name} left, {name} right"
+            )
+        )
+
+    def test_a_board_not_cut_to_its_housings_is_named(self):
+        stringers = import_module("stairdesigner.object_stringers")
+        make_board = stringers.make_housed_stringer_shape
+
+        for result in (
+            ValueError("no fair edge"),
+            # Nothing at all, or a sliver.
+            Part.Shape(),
+            Part.makeBox(1600.0, 40.0, 0.001),
+        ):
+
+            def regular(*args, supports=(), _result=result, **kwargs):
+                if not supports:
+                    return make_board(*args, supports=supports, **kwargs)
+                if isinstance(_result, Part.Shape):
+                    return _result
+                raise _result
+
+            boards = [self._both_stringers("Housed stringer")] * 2
+            with (
+                self.subTest(result=repr(result)),
+                patch.object(stringers, "make_housed_stringer_shape", regular),
+            ):
+                stair = self._turning_stair(*boards, FlightLength=1930.0)
+                self.assertIn(
+                    "; the board is not deep enough under its steps on: ", stair.GeometryStatus
+                )
+                self.assertNotIn("no board", stair.GeometryStatus)
+                for flight, side in itertools.product((1, 2), ("Left", "Right")):
+                    (board,) = self._boards_of(stair, flight, side)
+                    self.assertGreater(abs(board.Shape.Volume), 1.0e6)
+        stair.Proxy.rebuild(stair)
+        self.assertNotIn("not deep enough", stair.GeometryStatus)
+
+        def only_slivers(*args, supports=(), **kwargs):
+            if supports:
+                raise ValueError("no fair edge")
+            return Part.makeBox(1600.0, 40.0, 0.001)
+
+        # No board at all is not one too shallow.
+        with (
+            patch.object(stringers, "make_housed_stringer_shape", only_slivers),
+            patch.object(stringers, "housed_board_supports", return_value=((0.0, 0.0),)),
+        ):
+            stair.Proxy.rebuild(stair)
+        self.assertIn("; no board could be made on: ", stair.GeometryStatus)
+        self.assertNotIn("not deep enough", stair.GeometryStatus)
+
+    def test_what_the_user_puts_with_the_boards_is_left_alone(self):
+        for name, shape in (
+            ("sketch", Part.makePolygon([(0, 0, 0), (500, 0, 0), (500, 300, 0)])),
+            ("face", Part.makePlane(500.0, 300.0)),
+            ("small solid", Part.makeBox(4.0, 4.0, 4.0)),
+        ):
+            with self.subTest(name=name):
+                stair = self._turning_stair(
+                    *[self._both_stringers("Notched stringer")] * 2, FlightLength=1930.0
+                )
+                status = stair.GeometryStatus
+                if name == "sketch":
+                    own = self.document.addObject("Sketcher::SketchObject", "Sketch")
+                    own.addGeometry(
+                        [
+                            Part.LineSegment(edge.firstVertex().Point, edge.lastVertex().Point)
+                            for edge in shape.Edges
+                        ]
+                    )
+                else:
+                    own = self.document.addObject("Part::Feature", "Own")
+                    own.Shape = shape
+                own.Placement.Base = FreeCAD.Vector(-5000.0, -5000.0, 0.0)
+                stair.StringersGroup.addObject(own)
+                self.document.recompute()
+                size = (len(own.Shape.Edges), own.Shape.BoundBox.DiagonalLength)
+                self.assertGreater(size[0], 0)
+                stair.Proxy.rebuild(stair)
+                self.document.recompute()
+                self.assertEqual((len(own.Shape.Edges), own.Shape.BoundBox.DiagonalLength), size)
+                self.assertEqual(stair.GeometryStatus, status)
+                self.assertTrue(stair.isValid())
+
+    def test_a_board_that_is_gone_leaves_no_wedges_in_the_list(self):
+        from stairdesigner.stair_bom import flat_pieces
+
+        def wedged(side):
+            return sum(
+                piece.kind == "Wedge" and piece.label.startswith(f"Flight 1: {side}")
+                for piece in flat_pieces(stair)
+            )
+
+        stringers = import_module("stairdesigner.object_stringers")
+        make_board = stringers.make_housed_stringer_shape
+        stair = self._turning_stair(
+            *[self._both_stringers("Housed stringer")] * 2,
+            FlightLength=1930.0,
+            StringerOpenHousings=True,
+            StringerWedgedHousings=True,
+        )
+        wedges = (wedged("Left"), wedged("Right"))
+        self.assertTrue(all(wedges))
+        calls = itertools.count()
+
+        def without_the_first(*args, **kwargs):
+            if next(calls):
+                return make_board(*args, **kwargs)
+            raise ValueError("no solid")
+
+        with patch.object(stringers, "make_housed_stringer_shape", without_the_first):
+            stair.Proxy.rebuild(stair)
+        self.assertFalse(wedged("Left"))
+        self.assertTrue(wedged("Right"))
+        with patch.object(StairProxy, "_update_stringers", side_effect=TypeError("no run")):
+            with self.assertRaises(TypeError):
+                stair.Proxy.rebuild(stair)
+        self.assertFalse(wedged("Right"))
+        stair.Proxy.rebuild(stair)
+        self.assertEqual((wedged("Left"), wedged("Right")), wedges)
+
+    def test_a_stair_that_stops_on_the_way_says_so_and_keeps_no_old_parts(self):
+        def volumes(group):
+            return [part.Shape.Volume for part in group.Group if not part.Shape.isNull()]
+
+        def parts():
+            return [
+                (part.Name, part.Label, round(part.Shape.Volume, 3))
+                for group in (stair.StepsGroup, stair.StringersGroup, stair.HandrailsGroup)
+                for part in group.Group
+            ]
+
+        rails = {**self._both_stringers("Notched stringer"), "LeftHandrailEnabled": True}
+        stair = self._turning_stair(rails, rails, FlightLength=1930.0)
+        before = self._stair_state(stair)
+        made = parts()
+        steps = len(volumes(stair.StepsGroup))
+        with patch.object(StairProxy, "_update_stringers", side_effect=TypeError("\nno run\n")):
+            with self.assertRaises(TypeError):
+                stair.Proxy.rebuild(stair)
+        self.assertEqual(stair.GeometryStatus, "Not finished, parts are missing: no run")
+        self.assertEqual(len(volumes(stair.StepsGroup)), steps)
+        self.assertEqual(volumes(stair.StringersGroup), [])
+        self.assertEqual(volumes(stair.HandrailsGroup), [])
+        stair.Proxy.rebuild(stair)
+        self.document.recompute()
+        self.assertEqual(self._stair_state(stair), before)
+        self.assertEqual(parts(), made)
+        # Before any part is made, those there are go together.
+        with patch.object(StairProxy, "_flight_layouts", side_effect=TypeError("no plan")):
+            with self.assertRaises(TypeError):
+                stair.Proxy.rebuild(stair)
+        self.assertEqual(stair.GeometryStatus, "Not rebuilt, still as it was before: no plan")
+        self.assertEqual(self._stair_state(stair)[1], before[1])
+        # Every part is there when the joints between them fail.
+        stair.Proxy.rebuild(stair)
+        self.assertEqual(parts(), made)
+        status = stair.GeometryStatus
+        with patch.object(StairProxy, "_update_stringer_joinery", side_effect=TypeError("no cut")):
+            with self.assertRaises(TypeError):
+                stair.Proxy.rebuild(stair)
+        self.assertEqual(
+            stair.GeometryStatus, f"{status}; not all joints between its parts are made: no cut"
+        )
+        self.assertEqual(len(volumes(stair.StringersGroup)), 4)
+        self.assertGreater(len(volumes(stair.HandrailsGroup)), 0)
+        stair.Proxy.rebuild(stair)
+        self.assertEqual(parts(), made)
+
+    def test_concrete_just_made_stays_when_its_steps_fail(self):
+        stair = self._turning_stair({}, {}, StairType="Concrete", StepsEnabled=True)
+        with patch.object(StairProxy, "_update_wood", side_effect=TypeError("no steps")):
+            with self.assertRaises(TypeError):
+                stair.Proxy.rebuild(stair)
+        self.assertEqual(stair.GeometryStatus, "Not finished, parts are missing: no steps")
+        self.assertEqual(len(stair.ConcreteGeometry.Shape.Solids), 1)
+        self.assertTrue(all(part.Shape.isNull() for part in stair.StepsGroup.Group))
+
     def test_a_failed_type_change_gives_parts_made_again_their_settings(self):
         stair = self._turning_stair({}, {"FlightType": "Straight landing"}, {})
         # Without the landing the stair has a tread less.
@@ -11033,7 +11301,11 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
                 if part.StairDesignerRole == "HandrailPost"
             ]
         for side in sides:
-            beside = [part.Shape for part in holders if side.lower() in part.Label.lower()]
+            beside = [
+                part.Shape
+                for part in holders
+                if side.lower() in part.Label.lower() and not part.Shape.isNull()
+            ]
             for index, tread in self._steps_by_index(stair, "Tread").items():
                 self.assertLess(
                     min((tread.distToShape(shape)[0] for shape in beside), default=math.inf),
@@ -11254,6 +11526,39 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
                     )
                 self._assert_treads_carried(stair)
                 self._assert_no_part_overlaps(stair)
+
+    def test_a_side_cut_away_at_a_sharp_corner_has_no_board(self):
+        # Along one side of the landing the flight behind it starts before the
+        # landing itself does.
+        boards = self._both_stringers("Notched stringer")
+        stair = self._turning_stair(
+            boards,
+            {
+                **boards,
+                "FlightType": "Straight landing",
+                "Angle": 120.0,
+                "EntryDirection": "From left",
+                "ExitDirection": "Straight",
+                "LeftLength": 1000.0,
+                "RightLength": 1000.0,
+            },
+            boards,
+            FlightLength=1890.0,
+            FloorHeight=2720.0,
+            NumberOfSteps=16,
+        )
+        # Every other side has its board.
+        (left_out,) = (
+            f"Flight {flight} {side.lower()}"
+            for flight, side in itertools.product((1, 2, 3), ("Left", "Right"))
+            if any(board.Shape.isNull() for board in self._boards_of(stair, flight, side))
+        )
+        self.assertEqual(left_out, "Flight 2 left")
+        self.assertTrue(
+            stair.GeometryStatus.endswith(f"; no board could be made on: {left_out}")
+        )
+        self._assert_treads_carried(stair)
+        self._assert_no_part_overlaps(stair)
 
     def test_flights_side_by_side_share_one_landing(self):
         for turn, stringer_type, gap, depth in (
