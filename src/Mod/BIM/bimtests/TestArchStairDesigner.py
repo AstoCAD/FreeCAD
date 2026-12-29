@@ -6,6 +6,7 @@ from importlib import import_module
 import itertools
 import math
 import os
+import re
 import tempfile
 import unittest
 from types import SimpleNamespace
@@ -6538,8 +6539,8 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
                 others.append(volumes)
                 self.assertEqual(volumes, others[0])
                 named = f"{get_flights(stair)[0].Label} left"
-                self.assertTrue(
-                    stair.GeometryStatus.endswith(f"; no board could be made on: {named}")
+                self.assertRegex(
+                    stair.GeometryStatus, f"; no board could be made on: {re.escape(named)}(;|$)"
                 )
                 # The report view says why.
                 console.PrintWarning.assert_called_once()
@@ -6585,10 +6586,9 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
             (board,) = self._boards_of(stair, 1, side)
             self.assertTrue(board.Shape.isNull())
         name = get_flights(stair)[0].Label
-        self.assertTrue(
-            stair.GeometryStatus.endswith(
-                f"; no board could be made on: {name} left, {name} right"
-            )
+        self.assertRegex(
+            stair.GeometryStatus,
+            f"; no board could be made on: {re.escape(f'{name} left, {name} right')}(;|$)",
         )
 
     def test_a_board_not_cut_to_its_housings_is_named(self):
@@ -11524,7 +11524,638 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
                     self.assertLess(
                         piece.length, math.hypot(along, bounds.ZLength) + 1.0, board.Label
                     )
+                self._assert_boards_beside_their_flights(stair)
                 self._assert_treads_carried(stair)
+                self._assert_no_part_overlaps(stair)
+
+    @staticmethod
+    def _flight_side_lines(stair):
+        """Return, for each flight and side of a stair of straight flights and
+        landings, its corners square, where that side starts and ends in plan.
+        They follow from the lengths, widths and turns alone. Beside a landing
+        turning square, the outer side runs on along it, to its far edge."""
+
+        sides = (("Left", 1.0), ("Right", -1.0))
+        turns = {"left": 1.0, "right": -1.0}
+        lines = []
+        heading = 0.0
+        flights = get_flights(stair)
+        width = float(flights[0].Width)
+        middle = FreeCAD.Vector(0.0, width / 2.0, 0.0)
+        ends = {side: middle + FreeCAD.Vector(0.0, sign * width / 2.0, 0.0) for side, sign in sides}
+        beside_landing = True
+        run_on = {}
+        for flight in flights:
+            before, width = width, float(flight.Width)
+            outer = None
+            forward = FreeCAD.Vector(math.cos(heading), math.sin(heading), 0.0)
+            landing = flight.FlightType == "Straight landing"
+            entry = turns.get(flight.EntryDirection.split()[-1], 0.0) if landing else 0.0
+            mean = (float(flight.LeftLength) + float(flight.RightLength)) / 2.0
+            if entry:
+                # The flight before it comes in at its near end, from a side.
+                square = float(flight.Angle) == 90.0
+                if square:
+                    beyond = "Right" if entry > 0.0 else "Left"
+                    start, end = lines[-1][beyond]
+                    lines[-1][beyond] = (start, end + forward * width)
+                heading += entry * math.radians(float(flight.Angle))
+                forward = FreeCAD.Vector(math.cos(heading), math.sin(heading), 0.0)
+                middle = (
+                    middle
+                    + FreeCAD.Vector(forward.y, -forward.x, 0.0) * (entry * width / 2.0)
+                    - forward * ((before if square else min(width, mean)) / 2.0)
+                )
+            elif not landing and not beside_landing:
+                # It turns on the corner of the inner side.
+                turn = turns[flight.Rotation.lower()]
+                corner, outer = (
+                    (ends["Left"], "Right") if turn > 0.0 else (ends["Right"], "Left")
+                )
+                heading += turn * math.pi / 2.0
+                forward = FreeCAD.Vector(math.cos(heading), math.sin(heading), 0.0)
+                middle = corner - FreeCAD.Vector(-forward.y, forward.x, 0.0) * (turn * width / 2.0)
+            across = FreeCAD.Vector(-forward.y, forward.x, 0.0) * (width / 2.0)
+            # The outer side of a corner starts at the outer side before it.
+            starts = {
+                side: middle + across * sign - forward * (before if side == outer else 0.0)
+                for side, sign in sides
+            }
+            ends = {
+                side: starts[side] + forward * float(getattr(flight, f"{side}Length"))
+                for side, _sign in sides
+            }
+            angles = (flight.StartAngle, flight.EndAngle)
+            slants = [math.tan(math.radians(float(angle))) for angle in angles]
+            lines.append(
+                {
+                    side: (
+                        starts[side]
+                        + forward * (slants[0] * sign * width / 2.0 - run_on.pop(side, 0.0)),
+                        ends[side] + forward * (slants[1] * sign * width / 2.0),
+                    )
+                    for side, sign in sides
+                }
+            )
+            middle = (ends["Left"] + ends["Right"]) / 2.0
+            beside_landing = landing
+            leaves = turns.get(flight.ExitDirection.split()[-1], 0.0) if landing else 0.0
+            if leaves:
+                # The flight behind it goes out at its far end, to a side.
+                square = float(flight.Angle) == 90.0
+                if square:
+                    run_on["Right" if leaves > 0.0 else "Left"] = width
+                following = float(flights[len(lines)].Width) if square else min(width, mean)
+                middle = middle - forward * (following / 2.0) + across * leaves
+                heading += leaves * math.radians(float(flight.Angle))
+        return lines
+
+    def _assert_boards_beside_their_flights(self, stair, delta=150.0):
+        """Each straight flight's boards lie along its own sides, no farther
+        from them than their thickness, beside the whole of them, but for
+        ``delta`` at the ends, and are as long in the parts list."""
+
+        from stairdesigner.stair_bom import flat_pieces
+
+        self.assertNotIn("do not lie along", stair.GeometryStatus)
+        pieces = {piece.source: piece for piece in flat_pieces(stair) if piece.kind == "Stringer"}
+        for number, (flight, lines) in enumerate(
+            zip(get_flights(stair), self._flight_side_lines(stair)), start=1
+        ):
+            if flight.FlightType != "Straight":
+                continue
+            for side, (start, end) in lines.items():
+                boards = [board for board in self._boards_of(stair, number, side)]
+                length = (end - start).Length
+                forward = (end - start) / length
+                housed = getattr(flight, f"{side}StringerType") == "Housed stringer"
+                if length < (float(stair.TreadWidth) if housed else 50.0):
+                    # Newels carry the steps, or the neighbours' boards.
+                    continue
+                self.assertEqual(len(boards), 1, f"flight {number}, {side}")
+                (board,) = boards
+                self.assertFalse(board.Shape.isNull(), board.Label)
+                self._assert_board_on_line(board, start, forward, length, delta)
+                bounds = board.Shape.BoundBox
+                along = abs(bounds.XLength * forward.x) + abs(bounds.YLength * forward.y)
+                self.assertGreater(pieces[board].length, along - 1.0, board.Label)
+                self.assertLess(
+                    pieces[board].length, math.hypot(along, bounds.ZLength) + 1.0, board.Label
+                )
+
+    def _assert_board_on_line(self, board, start, forward, length, delta):
+        across = FreeCAD.Vector(-forward.y, forward.x, 0.0)
+        broad = max(
+            (face for face in board.Shape.Faces if abs(face.normalAt(0.0, 0.0).z) < 1e-6),
+            key=lambda face: face.Area,
+        )
+        self.assertAlmostEqual(broad.normalAt(0.0, 0.0).dot(forward), 0.0, 6, board.Label)
+        reach = float(board.Thickness) + float(board.StepOverlap) + 1.0
+        self.assertLess(abs((broad.CenterOfMass - start).dot(across)), reach, board.Label)
+        along = [(vertex.Point - start).dot(forward) for vertex in board.Shape.Vertexes]
+        # At a corner the boards run on to the newel or into each other, and
+        # notched ones start behind the riser.
+        self.assertAlmostEqual(min(along), 0.0, delta=delta, msg=board.Label)
+        self.assertAlmostEqual(max(along), length, delta=delta, msg=board.Label)
+
+    def test_boards_behind_a_landing_lie_along_their_flight(self):
+        landing = {"FlightType": "Straight landing", "Angle": 90.0}
+        lengths = {"LeftLength": 1000.0, "RightLength": 1000.0}
+        for stringer_type, (entry, leaves), angle, (first, last, rise) in (
+            *itertools.product(
+                ("Notched stringer", "Housed stringer"),
+                (
+                    ("Straight", "Straight"),
+                    ("Straight", "To left"),
+                    ("From left", "Straight"),
+                    ("From right", "Straight"),
+                ),
+                (-40.0, -20.0, 15.0, 40.0),
+                ((1890.0, 1890.0, 2700.0),),
+            ),
+            ("Housed stringer", ("From left", "Straight"), -40.0, (2600.0, 1500.0, 2880.0)),
+        ):
+            with self.subTest(
+                stringers=stringer_type, entry=entry, exit=leaves, angle=angle, last=last
+            ):
+                boards = self._both_stringers(stringer_type)
+                stair = self._turning_stair(
+                    boards,
+                    {
+                        **boards,
+                        **landing,
+                        **lengths,
+                        "EntryDirection": entry,
+                        "ExitDirection": leaves,
+                    },
+                    {**boards, "LeftLength": last, "RightLength": last, "EndAngle": angle},
+                    FlightLength=first,
+                    FloorHeight=rise,
+                    NumberOfSteps=round(rise / 180.0),
+                )
+                self._assert_boards_beside_their_flights(stair)
+                self._assert_no_part_overlaps(stair)
+
+    def test_only_a_landing_joined_with_a_corner_is_askew(self):
+        utils = import_module("stairdesigner.object_utils")
+
+        def flight(kind="Straight", angle=90.0, entry="Straight", leaves="Straight"):
+            return SimpleNamespace(
+                FlightType=kind, Angle=angle, EntryDirection=entry, ExitDirection=leaves
+            )
+
+        landing = "Straight landing"
+        for middle, askew in (
+            ((landing, 30.0, "From left"), True),
+            ((landing, 120.0, "Straight", "To right"), True),
+            ((landing, 90.0, "From left", "To left"), False),
+            ((landing, 90.0005, "From left"), False),
+            ((landing, 30.0), False),
+            (("Circular landing", 30.0, "From left"), False),
+            (("Straight", 30.0, "From left"), False),
+        ):
+            with self.subTest(middle=middle):
+                flights = [flight(), flight(*middle), flight()]
+                self.assertEqual(utils.joins_askew(flights, 1), askew)
+                self.assertEqual(utils.has_askew_landing(flights), askew)
+        # At the stair's own end no flight joins it.
+        self.assertFalse(
+            utils.has_askew_landing([flight(), flight(landing, 30.0, leaves="To left")])
+        )
+
+    def _boards_astray(self, stair):
+        """Return the boards clearly away from their flight's side and those
+        clearly along it, by their finished shape, as the status names them.
+        Beside a landing turning askew a flight ends square, both its sides as
+        long as its middle."""
+
+        wrong, right = set(), set()
+        flights = get_flights(stair)
+        for number, (flight, lines) in enumerate(
+            zip(flights, self._flight_side_lines(stair)), start=1
+        ):
+            for side, (start, end) in lines.items():
+                boards = [
+                    board
+                    for board in self._boards_of(stair, number, side)
+                    if not board.Shape.isNull()
+                ]
+                if not boards:
+                    continue
+                (board,) = boards
+                forward = (end - start) / (end - start).Length
+                across = FreeCAD.Vector(-forward.y, forward.x, 0.0)
+                length = (float(flight.LeftLength) + float(flight.RightLength)) / 2.0
+                broad = max(
+                    (face for face in board.Shape.Faces if abs(face.normalAt(0.0, 0.0).z) < 1e-6),
+                    key=lambda face: face.Area,
+                )
+                turned = abs(broad.normalAt(0.0, 0.0).dot(forward))
+                aside = abs((broad.CenterOfMass - start).dot(across))
+                along = [(vertex.Point - start).dot(forward) for vertex in board.Shape.Vertexes]
+                past = max(
+                    -min(along) if number > 1 else 0.0,
+                    max(along) - length if number < len(flights) else 0.0,
+                )
+                name = f"{flight.Label} {side.lower()}"
+                if turned > 0.02 or aside > 70.0 or past > 250.0:
+                    wrong.add(name)
+                elif aside < 45.0 and past < 50.0:
+                    right.add(name)
+        return wrong, right
+
+    def test_boards_beside_a_landing_turning_askew_are_named(self):
+        for stringer_type, angle, turns, width, length in (
+            ("Housed stringer", 30.0, ("From left", "To right"), 900.0, 1000.0),
+            ("Notched stringer", 60.0, ("From left", "To left"), 900.0, 2000.0),
+            ("Notched stringer", 30.0, ("From left", "To left"), 1200.0, 2200.0),
+            ("Housed stringer", 45.0, ("Straight", "To right"), 900.0, 2200.0),
+            # Its last flight's left board runs out across the flight.
+            ("Housed stringer", 120.0, ("From right", "To right"), 900.0, 2000.0),
+            # Its last flight's boards are on the sides of the narrower landing.
+            ("Housed stringer", 45.0, ("From left", "Straight"), 700.0, 1000.0),
+        ):
+            with self.subTest(stringers=stringer_type, angle=angle, turns=turns):
+                boards = self._both_stringers(stringer_type)
+                stair = self._turning_stair(
+                    boards,
+                    {
+                        **boards,
+                        "FlightType": "Straight landing",
+                        "Angle": angle,
+                        "EntryDirection": turns[0],
+                        "ExitDirection": turns[1],
+                        "Width": width,
+                        "LeftLength": length,
+                        "RightLength": length,
+                    },
+                    {**boards, "Rotation": "Right" if "right" in "".join(turns) else "Left"},
+                    FlightLength=1890.0,
+                    FloorHeight=2720.0,
+                    NumberOfSteps=16,
+                )
+                wrong, right = self._boards_astray(stair)
+                self.assertTrue(wrong)
+                (named,) = (
+                    set(part.split(": ", 1)[1].split(", "))
+                    for part in stair.GeometryStatus.split("; ")
+                    if part.startswith("these boards do not lie along their flight: ")
+                )
+                self.assertLessEqual(wrong, named)
+                self.assertFalse(right & named)
+                labels = [flight.Label for flight in get_flights(stair)]
+                unmade = "; no board could be made on: "
+                if angle == 60.0:
+                    # It begins 1.1 m before its flight, and the flights fill
+                    # the landing's left side.
+                    self.assertIn(f"{labels[2]} right", named)
+                    self.assertIn(f"{unmade}{labels[1]} left;", stair.GeometryStatus)
+                else:
+                    self.assertNotIn(unmade, stair.GeometryStatus)
+                    for side in ("Left", "Right"):
+                        (board,) = self._boards_of(stair, 2, side)
+                        self.assertFalse(board.Shape.isNull(), board.Label)
+
+    def test_a_board_beside_its_flight_is_named(self):
+        stringers = import_module("stairdesigner.object_stringers")
+        line_of = stringers._straight_flight_plane
+        boards = self._both_stringers("Housed stringer")
+        landing = {
+            **boards,
+            "FlightType": "Straight landing",
+            "EntryDirection": "Straight",
+            "ExitDirection": "Straight",
+            "LeftLength": 1000.0,
+            "RightLength": 1000.0,
+        }
+        for flights, (aside, turned) in itertools.product(
+            ((boards, boards), (boards, landing, boards)),
+            ((150.0, 0.0), (0.0, 2.0), (50.0, 0.0)),
+        ):
+
+            def moved(found, index, layouts, sections, side, _off=aside, _turn=turned):
+                (origin, direction), (rail, _direction) = line_of(
+                    found, index, layouts, sections, side
+                )
+                if index or side == "Right":
+                    return (origin, direction), (rail, direction)
+                angle = math.radians(_turn)
+                direction = (
+                    direction[0] * math.cos(angle) - direction[1] * math.sin(angle),
+                    direction[0] * math.sin(angle) + direction[1] * math.cos(angle),
+                )
+                normal = (-direction[1], direction[0])
+                origin, rail = (
+                    (point[0] + normal[0] * _off, point[1] + normal[1] * _off)
+                    for point in (origin, rail)
+                )
+                return (origin, direction), (rail, direction)
+
+            with self.subTest(flights=len(flights), aside=aside, turned=turned):
+                with patch.object(stringers, "_straight_flight_plane", moved):
+                    stair = self._turning_stair(*flights, FlightLength=1930.0)
+                named = "; these boards do not lie along their flight: "
+                if aside > 100.0 or turned:
+                    self.assertIn(
+                        f"{named}{get_flights(stair)[0].Label} left", stair.GeometryStatus
+                    )
+                else:
+                    self.assertNotIn(named, stair.GeometryStatus)
+                (board,) = self._boards_of(stair, 1, "Left")
+                self.assertFalse(board.Shape.isNull())
+                stair.Proxy.rebuild(stair)
+                self.assertNotIn(named, stair.GeometryStatus)
+
+    def test_a_board_turned_inside_out_is_named(self):
+        make_joints = StairProxy._update_stringer_joinery
+
+        def one_inside_out(proxy, stair):
+            make_joints(proxy, stair)
+            (board,) = self._boards_of(stair, 1, "Left")
+            shape = board.Shape.copy()
+            shape.reverse()
+            board.Shape = shape
+
+        stair = self._turning_stair(
+            *[self._both_stringers("Housed stringer")] * 2, FlightLength=1930.0
+        )
+        self.assertNotIn("do not lie along", stair.GeometryStatus)
+        with patch.object(StairProxy, "_update_stringer_joinery", one_inside_out):
+            stair.Proxy.rebuild(stair)
+        (board,) = self._boards_of(stair, 1, "Left")
+        self.assertLess(board.Shape.Volume, 0.0)
+        self.assertIn(
+            f"; these boards do not lie along their flight: {get_flights(stair)[0].Label} left",
+            stair.GeometryStatus,
+        )
+
+    # Stairs with a flight folding back by 150 degrees: the turns, the treads on
+    # each flight, the flight whose left board goes astray there and the values
+    # of the flights. Both lengths of a flight are the same.
+    _FOLDED_BACK_STAIRS = {
+        "behind a landing": (
+            ("Right", "Left", "Right"),
+            [1, 6, 3, 1],
+            2,
+            [
+                {
+                    "FlightType": "Straight landing",
+                    "Angle": 90.0,
+                    "LeftLength": 1000.0,
+                    "ExitDirection": "To left",
+                },
+                {"LeftLength": 1306.6177135412809},
+                {"LeftLength": 1414.7545647090847, "Angle": 150.0},
+                {"LeftLength": 120.0, "Angle": 120.0, "TurnType": "Landing"},
+            ],
+        ),
+        "behind a round flight": (
+            ("Left", "Right", "Left", "Left", "Right"),
+            [6, 5, 2, 3, 1, 5],
+            4,
+            [
+                {"LeftLength": 1164.755756606114},
+                {"FlightType": "Circular", "InnerRadius": 200.0, "Angle": 90.0},
+                {"LeftLength": 1377.1764186315936},
+                {"LeftLength": 1741.4136226291837, "Angle": 150.0, "TurnType": "Landing"},
+                {
+                    "FlightType": "Straight landing",
+                    "Angle": 90.0,
+                    "LeftLength": 1000.0,
+                    "EntryDirection": "From left",
+                    "ExitDirection": "To left",
+                },
+                {"LeftLength": 1398.556560688082},
+            ],
+        ),
+    }
+
+    def _folded_back_stair(self, where, width):
+        """Build one of ``_FOLDED_BACK_STAIRS`` and check that it came out as
+        given."""
+
+        turns, treads, _astray, table = self._FOLDED_BACK_STAIRS[where]
+        steps = sum(treads) + 1
+        stair = make_stair(
+            floor_height=175.0 * steps,
+            flight_length=1890.0,
+            width=900.0,
+            steps=steps,
+            stair_type="Wood",
+        )
+        stair.Proxy._updating = True
+        try:
+            stair.RisersEnabled = True
+            flights = resize_flights(
+                stair, len(table), length=1890.0, width=900.0, rotations=list(turns)
+            )
+            for flight, row in zip(flights, table):
+                # The two lengths are set as they are, whatever the turn: a
+                # flight on its own changes one with the other.
+                flight.Proxy._updating = True
+                values = {"Width": width, **self._both_stringers("Housed stringer"), **row}
+                if row.get("InnerRadius"):
+                    values["OuterRadius"] = row["InnerRadius"] + width
+                if "LeftLength" in row:
+                    values["RightLength"] = row["LeftLength"]
+                for name, value in values.items():
+                    setattr(flight, name, value)
+                flight.Proxy._updating = False
+        finally:
+            stair.Proxy._updating = False
+        stair.Proxy.rebuild(stair, allow_structure_changes=True)
+        self.document.recompute()
+
+        for flight, turn, row in zip(get_flights(stair), (None, *turns), table):
+            self.assertIn(turn, (None, str(flight.Rotation)))
+            for name, value in row.items():
+                if isinstance(value, float):
+                    self.assertAlmostEqual(float(getattr(flight, name)), value, places=6)
+                else:
+                    self.assertEqual(str(getattr(flight, name)), value)
+        on_flights = [
+            part.FlightIndex
+            for part in stair.StepsGroup.Group
+            if part.StairDesignerRole == "Tread"
+        ]
+        self.assertEqual([on_flights.count(index + 1) for index in range(len(table))], treads)
+        return stair
+
+    def test_boards_in_line_with_a_landing_meet_where_its_steps_begin(self):
+        # Turned by 60 degrees the direction has no exact figures: taken
+        # differently for the two boards, they met as if at a corner.
+        boards = self._both_stringers("Notched stringer")
+        turned = {**boards, "Angle": 60.0, "TurnType": "Herse balancing"}
+        landing = {
+            **boards,
+            "FlightType": "Straight landing",
+            "Angle": 90.0,
+            "EntryDirection": "Straight",
+            "ExitDirection": "Straight",
+            "LeftLength": 1000.0,
+            "RightLength": 1000.0,
+        }
+        from stairdesigner.stair_bom import flat_pieces
+
+        stair = self._turning_stair(
+            boards,
+            turned,
+            landing,
+            boards,
+            FlightLength=1890.0,
+            FloorHeight=20 * 175.0,
+            NumberOfSteps=20,
+        )
+        self.assertEqual(stair.GeometryStatus, "Multi-flight stair with landing")
+        along = (math.cos(math.radians(60.0)), math.sin(math.radians(60.0)))
+        # Where the landing starts, on the middle of the stair.
+        start = (1890.0 + 1890.0 * along[0], 450.0 + 1890.0 * along[1])
+        pieces = {piece.label: piece for piece in flat_pieces(stair)}
+        for side in ("Left", "Right"):
+            with self.subTest(side=side):
+                (board,) = self._boards_of(stair, 3, side)
+                corners = {
+                    (
+                        round((v.X - start[0]) * along[0] + (v.Y - start[1]) * along[1], 2),
+                        round(v.Z, 2),
+                    )
+                    for v in board.Shape.Vertexes
+                }
+                self.assertAlmostEqual(min(x for x, _z in corners), 0.0, places=2)
+                # Behind the riser of 18 on the last tread, whose nosing of 10
+                # past that riser is let into the board.
+                self.assertLessEqual(
+                    {(0.0, 2060.0), (28.0, 2060.0), (28.0, 2100.0), (18.0, 2100.0), (18.0, 2235.0)},
+                    corners,
+                )
+                # In the parts list as long as the landing with the tenon of 60
+                # behind it.
+                length = max(x for x, _y in pieces[board.Label].outline)
+                self.assertAlmostEqual(length, 1060.0, places=2)
+        self._assert_no_part_overlaps(stair)
+
+    def test_a_board_run_out_across_a_folded_back_flight_is_left_out(self):
+        # The left board before or on the flight that folds back runs over all of
+        # its width.
+        from stairdesigner.stair_bom import flat_pieces, stair_stock
+        from stairdesigner.stair_dxf import stock_dxf
+        from stairdesigner.stair_nesting import lay_out
+
+        for where, width in (
+            ("behind a landing", 900.0),
+            ("behind a round flight", 1000.0),
+        ):
+            with self.subTest(where=where):
+                stair = self._folded_back_stair(where, width)
+                astray = self._FOLDED_BACK_STAIRS[where][2]
+                (left_out,) = self._boards_of(stair, astray, "Left")
+                self.assertTrue(left_out.Shape.isNull())
+                name = re.escape(get_flights(stair)[astray - 1].Label)
+                self.assertRegex(
+                    stair.GeometryStatus,
+                    f"; no board could be made on: ([^;]*, )?{name} left(, |;|$)",
+                )
+                self.assertNotRegex(
+                    stair.GeometryStatus, f"do not lie along their flight: [^;]*{name} left"
+                )
+                # Nor is it in the parts list or the file they are cut from.
+                pieces = flat_pieces(stair)
+                listed = {
+                    label for row in stair_stock(stair, pieces=pieces) for label in row["parts"]
+                }
+                stocks = lay_out(
+                    [(piece, piece.outline) for piece in pieces], 20000.0, 5000.0, 10.0
+                )[0]
+                drawn = stock_dxf(stocks)
+                (kept,) = self._boards_of(stair, astray, "Right")
+                for found in (listed, drawn):
+                    self.assertIn(kept.Label, found)
+                    self.assertNotIn(left_out.Label, found)
+
+    def test_boards_set_off_with_the_handrail_are_not_named(self):
+        for offset in (-250.0, 250.0):
+            with self.subTest(offset=offset):
+                stair = self._turning_stair(
+                    *[
+                        {
+                            **self._both_stringers("Housed stringer"),
+                            "LeftHandrailEnabled": True,
+                            "RightHandrailEnabled": True,
+                        }
+                    ]
+                    * 2,
+                    HandrailOffset=offset,
+                )
+                self.assertNotIn("do not lie along", stair.GeometryStatus)
+
+    def test_a_slanted_short_flight_behind_a_landing_has_its_boards(self):
+        for stringer_type, angle in itertools.product(
+            ("Notched stringer", "Housed stringer"), (-40.0, -20.0, 20.0, 40.0)
+        ):
+            with self.subTest(stringers=stringer_type, angle=angle):
+                boards = {**self._both_stringers(stringer_type), "Width": 1200.0}
+                stair = self._turning_stair(
+                    boards,
+                    {
+                        **boards,
+                        "FlightType": "Straight landing",
+                        "EntryDirection": "Straight",
+                        "ExitDirection": "Straight",
+                        "LeftLength": 1000.0,
+                        "RightLength": 1000.0,
+                    },
+                    {**boards, "LeftLength": 500.0, "RightLength": 500.0, "EndAngle": angle},
+                    FlightLength=2600.0,
+                    FloorHeight=2275.0,
+                    NumberOfSteps=13,
+                )
+                self._assert_boards_beside_their_flights(stair)
+                self._assert_no_part_overlaps(stair)
+
+    def test_a_short_flight_of_winders_beside_a_landing_has_straight_boards(self):
+        # Around a narrow stairwell no nosing of the flight between the two
+        # corners is square to it, whether a landing comes before or after.
+        for stringer_type, turns, landing_first in itertools.product(
+            ("Notched stringer", "Housed stringer"),
+            (("Herse balancing", "Landing"), ("Herse balancing", "Herse balancing")),
+            (False, True),
+        ):
+            with self.subTest(stringers=stringer_type, turns=turns, landing_first=landing_first):
+                boards = self._both_stringers(stringer_type)
+                first, well, steps = 1600.0, 200.0, 25
+                if stringer_type == "Notched stringer" and turns[1] == "Landing":
+                    # Around 200 mm winders end at one point there: no board yet.
+                    first, well, steps = 2100.0, 400.0, 28
+                around = [
+                    {**boards, "LeftLength": first, "RightLength": first + 900.0},
+                    {
+                        **boards,
+                        "LeftLength": well,
+                        "RightLength": well + 1800.0,
+                        "TurnType": turns[0],
+                    },
+                    {**boards, "LeftLength": 1600.0, "RightLength": 2500.0, "TurnType": turns[1]},
+                ]
+                landing = {
+                    **boards,
+                    "FlightType": "Straight landing",
+                    "Angle": 90.0,
+                    "EntryDirection": "Straight",
+                    "ExitDirection": "Straight",
+                    "LeftLength": 1000.0,
+                    "RightLength": 1000.0,
+                }
+                straight = {**boards, "LeftLength": 1300.0, "RightLength": 1300.0}
+                flights = [*around, landing, straight]
+                if landing_first:
+                    flights = [straight, landing, *around]
+                stair = self._turning_stair(
+                    *flights,
+                    FlightLength=2600.0,
+                    FloorHeight=steps * 175.0,
+                    NumberOfSteps=steps,
+                )
+                self._assert_boards_beside_their_flights(stair)
                 self._assert_no_part_overlaps(stair)
 
     def test_a_side_cut_away_at_a_sharp_corner_has_no_board(self):
@@ -11554,8 +12185,8 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
             if any(board.Shape.isNull() for board in self._boards_of(stair, flight, side))
         )
         self.assertEqual(left_out, "Flight 2 left")
-        self.assertTrue(
-            stair.GeometryStatus.endswith(f"; no board could be made on: {left_out}")
+        self.assertRegex(
+            stair.GeometryStatus, f"; no board could be made on: {left_out}(;|$)"
         )
         self._assert_treads_carried(stair)
         self._assert_no_part_overlaps(stair)

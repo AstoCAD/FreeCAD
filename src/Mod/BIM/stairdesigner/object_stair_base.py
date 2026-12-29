@@ -1933,7 +1933,8 @@ class StairBaseMixin:
             if obj.StairType != "Concrete" and getattr(obj, "StringerJoinery", True):
                 self._update_stringer_joinery(obj)
             if obj.StairType != "Concrete":
-                self._leave_out_films(obj)
+                self._leave_out_boards(obj)
+                self._name_boards_astray(obj)
         except Exception as error:
             # The caller tells of the error, if anyone does.
             for name in outdated or ():

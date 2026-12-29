@@ -260,6 +260,25 @@ def has_landings_met_square(flights):
     ) and flights_end_square(flights)
 
 
+def joins_askew(flights, index):
+    """Tell whether the flight at ``index`` is a straight landing another one
+    joins from a side, at another angle than 90 degrees: there its plate meets
+    that one with a corner only."""
+
+    flight = flights[index]
+    if str(flight.FlightType) != "Straight landing" or landings_turn_square(
+        [(flight.FlightType, _quantity_value(flight.Angle))]
+    ):
+        return False
+    return (index > 0 and str(flight.EntryDirection) != "Straight") or (
+        index < len(flights) - 1 and str(flight.ExitDirection) != "Straight"
+    )
+
+
+def has_askew_landing(flights):
+    return any(joins_askew(flights, index) for index in range(len(flights)))
+
+
 def linked_flight_side_lengths(
     left_length,
     right_length,

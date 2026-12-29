@@ -33,6 +33,7 @@ from .geometry_stringer_shapes import (
 QT_TRANSLATE_NOOP = FreeCAD.Qt.QT_TRANSLATE_NOOP
 translate = FreeCAD.Qt.translate
 
+from .geometry_tangent import _tangent_path_primitives
 from .object_components import (
     _generated_parts,
     _make_component_group,
@@ -46,6 +47,7 @@ from .object_utils import (
     _child_placement,
     _clear_wedges,
     _first_line,
+    _flight_path_specs,
     _has_endpoint_angle,
     _is_landing_flight,
     _quantity_value,
@@ -54,7 +56,9 @@ from .object_utils import (
     first_step_rounded,
     flights_end_square,
     get_flights,
+    has_askew_landing,
     has_landings_met_square,
+    joins_askew,
 )
 
 # Which of two housed stringers turning a corner keeps the level block
@@ -113,6 +117,11 @@ def _unmade_status():
 # Two boards all but in line would meet farther than this from the nosing
 # they share: they are taken as parallel.
 SEAM_MAXIMUM_DISTANCE = 100000.0
+
+# A board's line farther than this from its flight's side, or turned by more
+# degrees against it, is not the flight's.
+ASTRAY_DISTANCE = 100.0
+ASTRAY_ANGLE = 1.0
 
 # A handrail span shorter than this at either end of a side is not built: two
 # posts that close are one newel. The neighbouring span's post serves it.
@@ -188,6 +197,19 @@ def _straight_flight_plane(flights, flight_index, layouts, sections, side):
     """
 
     flight = flights[flight_index]
+    if str(flight.FlightType) == "Straight" and not has_askew_landing(flights):
+        if any(str(before.FlightType) != "Straight" for before in flights[:flight_index]):
+            return _nosing_ends_plane(flights, flight_index, layouts, sections, side)
+        if flight_index < len(layouts):
+            lines = _layout_stringer_run_plane(layouts[flight_index], side)
+            # Rounded as the direction of a landing in line with it, see
+            # ``_landing_direction``.
+            x, y = (round(value, 6) for value in lines[0][1])
+            length = math.hypot(x, y)
+            return tuple((origin, (x / length, y / length)) for origin, _exact in lines)
+    # The boards of a landing turning askew lie along the flight before it. The
+    # next flight's, on their right line, would end at those: some at the wrong
+    # place, some not at all.
     # The layouts do not follow a circular flight or the turns of a landing.
     laid_end_to_end = all(
         str(before.FlightType) == "Straight" for before in flights[: flight_index + 1]
@@ -209,6 +231,124 @@ def _straight_flight_plane(flights, flight_index, layouts, sections, side):
     if str(flight.FlightType) == "Straight landing" and flights_end_square(flights):
         return _square_landing_plane(flight, sections, side, width)
     return _stringer_run_plane(sections, side, width, has_landings_met_square(flights))
+
+
+def _nosing_ends_plane(flights, flight_index, layouts, sections, side):
+    """Return what ``_straight_flight_plane`` does behind a landing or circular
+    flight: the layouts do not follow those. The flight's path gives
+    the direction, rounded as ``_stringer_run_plane`` does, and the line is the
+    one most of the flight's own nosings end on, the one nearest the path's
+    where as many end on others: winders end on the neighbours' sides too. One
+    nosing alone tells nothing: there the path's side is the line.
+    """
+
+    _specs, path = _tangent_path_primitives(_flight_path_specs(flights))
+    step = path[flight_index]
+    direction = tuple(round(value, 6) for value in step["tangent"])
+    length = math.hypot(*direction)
+    direction = (direction[0] / length, direction[1] / length)
+    normal = (-direction[1], direction[0])
+
+    def across(point):
+        return normal[0] * point[0] + normal[1] * point[1]
+
+    beside = across(step["start"]) + step["width"] / (2.0 if side == "Left" else -2.0)
+    points = [
+        getattr(section, side.lower())
+        for section in sections
+        if section.flight_index == flight_index
+    ]
+    ends = [across(point) for point in points]
+
+    def shared(end):
+        return sum(abs(end - other) < 1.0 for other in ends)
+
+    line = max(ends, key=lambda end: (shared(end), -abs(end - beside)), default=beside)
+    if shared(line) < 2:
+        line = beside
+    origin = (normal[0] * line, normal[1] * line)
+    right = line - (_steps_width(flights, flight_index, layouts) if side == "Left" else 0.0)
+    return ((normal[0] * right, normal[1] * right), direction), (origin, direction)
+
+
+def _path_side(flights, flight_index, side):
+    """Return where a side of a flight starts, its direction and its length, by
+    the flights' path."""
+
+    _specs, path = _tangent_path_primitives(_flight_path_specs(flights))
+    step = path[flight_index]
+    along = step["tangent"]
+    half = step["width"] / (2.0 if side == "Left" else -2.0)
+    start = step.get("face_start", step["start"])
+    return (start[0] - along[1] * half, start[1] + along[0] * half), along, step["length"]
+
+
+def _board_line_astray(flights, flight_index, layouts, sections, side):
+    """Return how a straight flight's board is away from its side, as a text,
+    or None where it lies along it: beside the flight's path, or where its
+    nosings end, which a stair crossing itself moves. With a landing turning
+    askew, landings count too."""
+
+    askew = has_askew_landing(flights)
+    straight = str(flights[flight_index].FlightType) == "Straight"
+    if not straight and (not askew or str(flights[flight_index].FlightType) != "Straight landing"):
+        return None
+    _plane, (origin, direction) = _straight_flight_plane(
+        flights, flight_index, layouts, sections, side
+    )
+    if any(str(flight.FlightType) != "Straight" for flight in flights):
+        start, along, _length = _path_side(flights, flight_index, side)
+    elif flight_index < len(layouts):
+        start, along = _layout_stringer_run_plane(layouts[flight_index], side)[1]
+    else:
+        return None
+    turned = math.degrees(
+        math.atan2(
+            along[0] * direction[1] - along[1] * direction[0],
+            along[0] * direction[0] + along[1] * direction[1],
+        )
+    )
+    if abs(turned) > ASTRAY_ANGLE:
+        return f"turned by {abs(turned):.0f} degrees"
+    if not askew:
+        ends = [start] + [
+            getattr(section, side.lower())
+            for section in sections
+            if section.flight_index == flight_index
+        ]
+    elif straight:
+        # A single nosing may end on a line the board is on by mistake.
+        ends = [_nosing_ends_plane(flights, flight_index, layouts, sections, side)[1][0]]
+    else:
+        ends = [start]
+    aside = min(
+        abs((end[0] - origin[0]) * direction[1] - (end[1] - origin[1]) * direction[0])
+        for end in ends
+    )
+    # There a board may follow the side of a landing little narrower than its flight.
+    limit = ASTRAY_DISTANCE / 2.0 if askew else ASTRAY_DISTANCE
+    return f"{aside:.0f} mm aside" if aside > limit else None
+
+
+def _board_ends_astray(flights, flight_index, side, points):
+    """Return how far a flight's board runs on past the flight beside a landing
+    turning askew, as a text, or None. ``points`` are the board's corners in
+    the stair's space."""
+
+    beside = {index for index in range(len(flights)) if joins_askew(flights, index)}
+    at_start = flight_index and beside & {flight_index - 1, flight_index}
+    at_end = flight_index < len(flights) - 1 and beside & {flight_index, flight_index + 1}
+    if not at_start and not at_end or str(flights[flight_index].FlightType).startswith("Circular"):
+        return None
+    start, along, length = _path_side(flights, flight_index, side)
+    reach = [
+        (point.x - start[0]) * along[0] + (point.y - start[1]) * along[1] for point in points
+    ]
+    if at_start and min(reach, default=0.0) < -ASTRAY_DISTANCE:
+        return f"begins {-min(reach):.0f} mm too early"
+    if at_end and max(reach, default=0.0) > length + ASTRAY_DISTANCE:
+        return f"ends {max(reach) - length:.0f} mm too late"
+    return None
 
 
 def _landing_direction(flight, sections):
@@ -1284,31 +1424,92 @@ def _housed_end_extension(stair, flight, side, stringer_type):
 class StairStringerMixin:
     """Implementation methods grouped by responsibility."""
 
-    def _leave_out_films(self, stair, films=None):
-        """Take away the boards the joints have left as good as empty, ``films``
-        or all there are, and name the sides then without one. A side of no
-        length misses none."""
+    def _runs_out_across(self, flight_index, side, points):
+        """Return how far ``points`` of a board, in the stair's space, reach
+        across its flight, or None where they stay beside its line."""
+
+        if (flight_index, side) not in self._board_lines:
+            return None
+        ((x, y), along), limit = self._board_lines[flight_index, side]
+        out = max(abs((p.x - x) * along[1] - (p.y - y) * along[0]) for p in points)
+        return out if out > limit else None
+
+    def _failed_boards(self, stair, boards):
+        """Return why finished ``boards``, pairs of a part and its shape, are
+        left out, by the names of the parts: the joints have left them as good
+        as empty, or they run out across their flight. Beside a landing turning
+        askew those stay and are named, see ``_name_boards_astray``."""
+
+        to_stair_space = _child_placement(stair).inverse()
+        askew = has_askew_landing(get_flights(stair))
+        failed = {}
+        for part, shape in boards:
+            if getattr(part, "GeneratedBy", "") != stair.Name:
+                continue
+            if _is_film(shape):
+                failed[part.Name] = "it comes out empty"
+            elif not askew:
+                points = [to_stair_space.multVec(vertex.Point) for vertex in shape.Vertexes]
+                out = self._runs_out_across(part.FlightIndex - 1, part.Side, points)
+                if out:
+                    failed[part.Name] = f"it runs out {out:.0f} mm across"
+        return failed
+
+    def _leave_out_boards(self, stair, failed=None):
+        """Take away the boards ``_failed_boards`` finds, ``failed`` or all there
+        are, and name the sides then without one. A side of no length misses
+        none."""
 
         boards = [
             part
             for part in (stair.StringersGroup.Group if stair.StringersGroup else [])
             if getattr(part, "GeneratedBy", "") == stair.Name and not part.Shape.isNull()
         ]
-        if films is None:
-            films = [part for part in boards if _is_film(part.Shape)]
+        if failed is None:
+            failed = self._failed_boards(stair, [(part, part.Shape) for part in boards])
         flights = get_flights(stair)
         sides = {}
-        for part in films:
+        parts = {part.Name: part for part in boards}
+        for name, reason in failed.items():
+            part = parts[name]
             part.Shape = Part.Shape()
             _clear_wedges(part)
             if (part.FlightIndex - 1, part.Side) not in self._sides_without_length and all(
                 (other.FlightIndex, other.Side) != (part.FlightIndex, part.Side)
                 for other in boards
-                if other not in films
+                if other.Name not in failed
             ):
                 label = _side_label(flights[part.FlightIndex - 1], part.Side)
-                sides[label] = "it comes out empty"
+                sides[label] = reason
         _name_sides(stair, _unmade_status(), sides)
+
+    def _name_boards_astray(self, stair):
+        """Name in the status the boards that do not lie along their flight. It
+        takes the finished parts: joints change where a board begins."""
+
+        flights = get_flights(stair)
+        to_stair_space = _child_placement(stair).inverse()
+        corners = {}
+        for part in stair.StringersGroup.Group if stair.StringersGroup else []:
+            if getattr(part, "GeneratedBy", "") == stair.Name and not part.Shape.isNull():
+                corners.setdefault((part.Side, part.FlightIndex - 1), []).extend(
+                    to_stair_space.multVec(vertex.Point) for vertex in part.Shape.Vertexes
+                )
+                if part.Shape.Volume < 0.0:
+                    self._boards_astray[part.FlightIndex - 1, part.Side] = "inside out"
+        astray = {}
+        for (side, flight_index), points in sorted(corners.items()):
+            found = self._boards_astray.get((flight_index, side)) or _board_ends_astray(
+                flights, flight_index, side, points
+            )
+            if not found:
+                out = self._runs_out_across(flight_index, side, points)
+                found = out and f"runs out {out:.0f} mm across"
+            if found:
+                astray[_side_label(flights[flight_index], side)] = found
+        _name_sides(
+            stair, translate("BIM", "{}; these boards do not lie along their flight: {}"), astray
+        )
 
     def _update_stringer_joinery(self, stair):
         """Cut housings, tenons and mortises once all members exist."""
@@ -1394,14 +1595,10 @@ class StairStringerMixin:
             mortise_cutters=mortise_cutters,
             unfitted=unfitted,
         )
-        films = [
-            part
-            for part, shape in zip(stringers, stringer_shapes)
-            if getattr(part, "GeneratedBy", "") == stair.Name and _is_film(shape)
-        ]
-        if films:
+        failed = self._failed_boards(stair, zip(stringers, stringer_shapes))
+        if failed:
             # The others are joined as if these had never been there.
-            self._leave_out_films(stair, films)
+            self._leave_out_boards(stair, failed)
             self._update_stringer_joinery(stair)
             return
         if unfitted:
@@ -1451,6 +1648,10 @@ class StairStringerMixin:
         # The parts built as short boards, for the joinery.
         self._short_stringers = set()
         self._sides_without_length = set()
+        self._boards_astray = {}
+        # The lines of the straight flights' boards, with how far those may
+        # reach from them.
+        self._board_lines = {}
         # The parts whose boards meet another's at a corner block, by name,
         # for the handrail posts standing there.
         self._corner_partners = {}
@@ -1606,6 +1807,28 @@ class StairStringerMixin:
                 profiles,
                 layouts,
             )
+            for flight_index, sections in source_runs:
+                found = _board_line_astray(flights, flight_index, layouts, sections, side)
+                if found:
+                    self._boards_astray[flight_index, side] = found
+                flight = flights[flight_index]
+                # At a side entry or exit boards do run across the flight.
+                if (
+                    str(flight.FlightType),
+                    str(flight.EntryDirection),
+                    str(flight.ExitDirection),
+                ) == ("Straight",) * 3:
+                    profile = profiles[flight_index]
+                    line = (
+                        _nosing_ends_plane if has_askew_landing(flights) else _straight_flight_plane
+                    )
+                    self._board_lines[flight_index, side] = (
+                        line(flights, flight_index, layouts, sections, side)[1],
+                        max(
+                            2.0 * ASTRAY_DISTANCE,
+                            profile["Thickness"] + profile["StepOverlap"] + ASTRAY_DISTANCE,
+                        ),
+                    )
             side_runs = [
                 (
                     flight_index,
