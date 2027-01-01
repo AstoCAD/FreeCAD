@@ -70,10 +70,15 @@
 #include <BRepTools_WireExplorer.hxx>
 #include <GeomAdaptor_Curve.hxx>
 #include <GeomConvert.hxx>
+#include <Geom2d_Curve.hxx>
+#include <GeomAbs_Shape.hxx>
 #include <Geom_BSplineCurve.hxx>
+#include <Geom_Plane.hxx>
 #include <GeomFill_BezierCurves.hxx>
 #include <GeomFill_BSplineCurves.hxx>
+#include <gp_Vec2d.hxx>
 #include <Precision.hxx>
+#include <TopTools_MapOfShape.hxx>
 #include <ShapeAnalysis_FreeBounds.hxx>
 #include <ShapeBuild_ReShape.hxx>
 #include <ShapeConstruct_Curve.hxx>
@@ -5084,6 +5089,166 @@ TopoShape& TopoShape::makeElementFace(
     return *this;
 }
 
+namespace
+{
+
+/**
+ * The 2D curves that the edges of a shape have on its faces.
+ *
+ * Refine repairs the faces it builds. Where such a face crosses the start of a periodic or closed
+ * surface this can move 2D curves of its edges to the other end of the surface. The edges and the
+ * surface are not copies: they also belong to the shape to refine and to the shapes of the earlier
+ * features it was made of. All of these become invalid, without any change of their own.
+ */
+class CurvesOnFaces
+{
+public:
+    explicit CurvesOnFaces(const TopoDS_Shape& shape)
+    {
+        for (TopExp_Explorer xpFace(shape, TopAbs_FACE); xpFace.More(); xpFace.Next()) {
+            const TopoDS_Face& face = TopoDS::Face(xpFace.Current());
+            CurveOnFace it;
+            it.surface = BRep_Tool::Surface(face, it.location);
+            if (it.surface.IsNull() || it.surface->IsKind(STANDARD_TYPE(Geom_Plane))) {
+                continue;
+            }
+            TopTools_MapOfShape done;
+            for (TopExp_Explorer xpEdge(face, TopAbs_EDGE); xpEdge.More(); xpEdge.Next()) {
+                // A face has a seam edge twice. Both of its curves are taken at once, in the order
+                // in which the edge stores them: this is the one of the forward edge.
+                it.edge = TopoDS::Edge(xpEdge.Current().Oriented(TopAbs_FORWARD));
+                if (!done.Add(it.edge)) {
+                    continue;
+                }
+                it.curve = getCurve(it, TopAbs_FORWARD, it.first, it.last);
+                if (it.curve.IsNull()) {
+                    continue;
+                }
+                it.before = Handle(Geom2d_Curve)::DownCast(it.curve->Copy());
+                it.curve2.Nullify();
+                it.before2.Nullify();
+                if (BRep_Tool::IsClosed(it.edge, it.surface, it.location)) {
+                    it.curve2 = getCurve(it, TopAbs_REVERSED, it.first, it.last);
+                    it.before2 = Handle(Geom2d_Curve)::DownCast(it.curve2->Copy());
+                    it.continuity = BRep_Tool::Continuity(
+                        it.edge,
+                        it.surface,
+                        it.surface,
+                        it.location,
+                        it.location
+                    );
+                }
+                curves.push_back(it);
+            }
+        }
+    }
+
+    /// Put back the curves that were changed since. Returns true if there was one.
+    bool restore() const
+    {
+        bool changed = false;
+        for (const auto& it : curves) {
+            // ShapeFix_Face moves some curves themselves and replaces others. An edge that a boolean
+            // operation has split shares its curve with the edge of the earlier shape, which is not
+            // part of this shape any more: so the curve itself has to go back, too.
+            changed = moveBack(it.curve, it.before, it.first, it.last) || changed;
+            if (!it.curve2.IsNull()) {
+                changed = moveBack(it.curve2, it.before2, it.first, it.last) || changed;
+            }
+            if (!isReplaced(it)) {
+                continue;
+            }
+            changed = true;
+
+            BRep_Builder builder;
+            const double tolerance = BRep_Tool::Tolerance(it.edge);
+            if (it.curve2.IsNull()) {
+                builder.UpdateEdge(it.edge, it.curve, it.surface, it.location, tolerance);
+            }
+            else {
+                builder.UpdateEdge(it.edge, it.curve, it.curve2, it.surface, it.location, tolerance);
+                // UpdateEdge() makes the seam a sharp edge
+                builder.Continuity(
+                    it.edge,
+                    it.surface,
+                    it.surface,
+                    it.location,
+                    it.location,
+                    it.continuity
+                );
+            }
+            builder.Range(it.edge, it.surface, it.location, it.first, it.last);
+        }
+        return changed;
+    }
+
+private:
+    struct CurveOnFace
+    {
+        TopoDS_Edge edge;
+        Handle(Geom_Surface) surface;
+        TopLoc_Location location;
+        /// The curve of the edge itself, and of a seam edge also the second one
+        Handle(Geom2d_Curve) curve;
+        Handle(Geom2d_Curve) curve2;
+        /// Copies, to see whether the curves were moved
+        Handle(Geom2d_Curve) before;
+        Handle(Geom2d_Curve) before2;
+        double first {};
+        double last {};
+        GeomAbs_Shape continuity {GeomAbs_C0};
+    };
+
+    static Handle(Geom2d_Curve)
+        getCurve(const CurveOnFace& it, TopAbs_Orientation orientation, double& first, double& last)
+    {
+        return BRep_Tool::CurveOnSurface(
+            TopoDS::Edge(it.edge.Oriented(orientation)),
+            it.surface,
+            it.location,
+            first,
+            last
+        );
+    }
+
+    static bool moveBack(
+        const Handle(Geom2d_Curve) & curve,
+        const Handle(Geom2d_Curve) & before,
+        double first,
+        double last
+    )
+    {
+        const gp_Pnt2d start = before->Value(first);
+        if (curve->Value(first).IsEqual(start, Precision::Confusion())
+            && curve->Value(last).IsEqual(before->Value(last), Precision::Confusion())) {
+            return false;
+        }
+        curve->Translate(gp_Vec2d(curve->Value(first), start));
+        return true;
+    }
+
+    static bool isReplaced(const CurveOnFace& it)
+    {
+        if (BRep_Tool::IsClosed(it.edge, it.surface, it.location) == it.curve2.IsNull()) {
+            return true;
+        }
+        const auto differs = [&it](TopAbs_Orientation orientation, const Handle(Geom2d_Curve) & before) {
+            double first {};
+            double last {};
+            const Handle(Geom2d_Curve) curve = getCurve(it, orientation, first, last);
+            return curve.IsNull()
+                || !curve->Value(first).IsEqual(before->Value(it.first), Precision::Confusion())
+                || !curve->Value(last).IsEqual(before->Value(it.last), Precision::Confusion());
+        };
+        return differs(TopAbs_FORWARD, it.before)
+            || (!it.curve2.IsNull() && differs(TopAbs_REVERSED, it.before2));
+    }
+
+    std::vector<CurveOnFace> curves;
+};
+
+}  // namespace
+
 class MyRefineMaker: public BRepBuilderAPI_RefineModel
 {
 public:
@@ -5116,22 +5281,35 @@ TopoShape& TopoShape::makeElementRefine(const TopoShape& shape, const char* op, 
         op = Part::OpCodes::Refine;
     }
     bool closed = shape.isClosed();
-    try {
-        MyRefineMaker mkRefine(shape.getShape());
+    const auto refine = [this, op](const TopoShape& source) {
+        MyRefineMaker mkRefine(source.getShape());
         GenericShapeMapper mapper;
         mkRefine.populate(mapper);
-        mapper.init(shape, mkRefine.Shape());
-        makeShapeWithElementMap(mkRefine.Shape(), mapper, {shape}, op);
+        mapper.init(source, mkRefine.Shape());
+        makeShapeWithElementMap(mkRefine.Shape(), mapper, {source}, op);
         // For some reason, refine operation may reverse the solid
         fixSolidOrientation();
+    };
+    const CurvesOnFaces curves(shape.getShape());
+    try {
+        refine(shape);
+        if (curves.restore()) {
+            // The result needs the changed curves but shares the edges: give it edges of its own
+            refine(shape.makeElementCopy());
+        }
         if (isClosed() == closed) {
             return *this;
         }
     }
     catch (Standard_Failure&) {
+        curves.restore();
         if (no_fail == RefineFail::throwException) {
             throw;
         }
+    }
+    catch (...) {
+        curves.restore();
+        throw;
     }
     *this = shape;
     return *this;

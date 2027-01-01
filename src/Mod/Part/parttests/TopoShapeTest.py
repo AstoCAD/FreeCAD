@@ -838,6 +838,20 @@ class TopoShapeTest(unittest.TestCase, TopoShapeAssertions):
         if removed.ElementMapVersion != "":  # Should be '4' as of Mar 2023.
             self.assertEqual(removed.ElementMapSize, 38)
 
+    def testTopoShapeRemoveSplitterKeepsItsInput(self):
+        # https://github.com/FreeCAD/FreeCAD/issues/35362
+        # The slot is away from the seam of the cylinders. Merging their faces across the seam
+        # must not change the edges of the shape that is refined.
+        ring = Part.makeCylinder(11.5, 30).cut(Part.makeCylinder(9.5, 30))
+        slotted = ring.cut(Part.makeBox(1, 5, 30, App.Vector(-0.5, 8, 0)))
+        volume = slotted.Volume
+        self.assertEqual(len(slotted.Faces), 8)
+        refined = slotted.removeSplitter()
+        self.assertEqual(len(refined.Faces), 6)
+        for shape in (slotted, refined):
+            self.assertTrue(shape.isValid())
+            self.assertAlmostEqual(shape.Volume, volume, places=3)
+
     def testTopoShapeCompSolid(self):
         # Act
         compSolid = Part.CompSolid([self.doc.Box1.Shape, self.doc.Box2.Shape])  # list of subobjects

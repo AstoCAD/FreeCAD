@@ -671,6 +671,54 @@ class TestPad(unittest.TestCase):
         self.assertIn("Invalid", pad.State)
         self.assertIn("construction geometry", pad.getStatusString())
 
+    def testPadKeepsTheEarlierFeatures(self):
+        # https://github.com/FreeCAD/FreeCAD/issues/35362
+        # A ring with a slot and a lug that is made of two pads, one on top of the other.
+        # Refining the last pad must not change the shapes of the features before it.
+        body = self.Doc.addObject("PartDesign::Body", "Body")
+
+        def addFeature(featureType, z, *wires):
+            sketch = body.newObject("Sketcher::SketchObject", "Sketch")
+            sketch.Placement.Base.z = z
+            for geometry in wires:
+                sketch.addGeometry(geometry, False)
+            feature = body.newObject(featureType, "Feature")
+            feature.Profile = sketch
+            feature.Refine = True
+            return feature
+
+        def rectangle(x1, y1, x2, y2):
+            points = [Base.Vector(x, y, 0) for x, y in ((x1, y1), (x2, y1), (x2, y2), (x1, y2))]
+            return [Part.LineSegment(points[i - 1], points[i]) for i in range(4)]
+
+        circles = [Part.Circle(Base.Vector(), Base.Vector(0, 0, 1), r) for r in (11.5, 9.5)]
+        ring = addFeature("PartDesign::Pad", 0, circles)
+        ring.Length = 30
+        self.Doc.recompute()
+        slot = addFeature("PartDesign::Pocket", 0, rectangle(-1, 8, 1, 13))
+        slot.Type = "ThroughAll"
+        slot.Reversed = True
+        self.Doc.recompute()
+        lug = addFeature("PartDesign::Pad", 0, rectangle(10.5, -2, 15.5, 2))
+        lug.Length = 4
+        self.Doc.recompute()
+        features = [ring, slot, lug]
+        volumes = [feature.Shape.Volume for feature in features]
+        names = [feature.Shape.ElementMap for feature in features]
+
+        top = addFeature("PartDesign::Pad", 4, rectangle(10.5, -2, 15.5, 2))
+        top.Length = 26
+        self.Doc.recompute()
+        for feature, volume, name in zip(features, volumes, names):
+            self.assertTrue(feature.Shape.isValid())
+            self.assertAlmostEqual(feature.Shape.Volume, volume, places=3)
+            self.assertEqual(feature.Shape.ElementMap, name)
+        self.assertTrue(top.Shape.isValid())
+        self.assertEqual(len(top.Shape.Faces), 10)
+        # The two pads are 4 and 26 mm high
+        expected = volumes[1] + (volumes[2] - volumes[1]) * 30 / 4
+        self.assertAlmostEqual(top.Shape.Volume, expected, places=3)
+
     def tearDown(self):
         # closing doc
         FreeCAD.closeDocument("PartDesignTestPad")
