@@ -28,6 +28,7 @@
 #include <QAbstractItemView>
 #include <QContextMenuEvent>
 #include <QCoreApplication>
+#include <QFontMetrics>
 #include <QLineEdit>
 #include <QMenu>
 #include <QTextBlock>
@@ -2002,29 +2003,34 @@ void ExpressionTextEdit::adjustCompleterToCursor()
         return;
     }
 
-    // get longest string width
+    // get the completion with the longest text
+    completer->popup()->ensurePolished();
+    const QFontMetrics popupMetrics = completer->popup()->fontMetrics();
+    QModelIndex longestCompletion;
     int maxCompletionWidth = 0;
     for (int i = 0; i < completionsCount; ++i) {
         const QModelIndex index = completer->completionModel()->index(i, 0);
         const QString element = completer->completionModel()->data(index).toString();
-        maxCompletionWidth = std::max(
-            maxCompletionWidth,
-            static_cast<int>(element.size()) * completer->popup()->fontMetrics().averageCharWidth()
-        );
+        const int elementWidth = popupMetrics.horizontalAdvance(element);
+        if (elementWidth > maxCompletionWidth) {
+            maxCompletionWidth = elementWidth;
+            longestCompletion = index;
+        }
     }
     if (maxCompletionWidth == 0) {
         return;  // no completions available
     }
 
-    const QPoint cursorPos = cursorRect(textCursor()).topLeft();
+    // the style and the style sheet decide how much room a row needs around its text
+    const QSize rowSize = completer->popup()->sizeHintForIndex(longestCompletion);
+
+    const QRect cursorArea = cursorRect(textCursor());
+    const QPoint cursorPos = cursorArea.topLeft();
     int posX = cursorPos.x();
     int posY = cursorPos.y();
 
-    constexpr double popupLengthRatio = 0.6;  // popup shall not be longer than 0.6 of
-                                              // TextEdit length
-    const int widthLimit = static_cast<int>(this->viewport()->width() * popupLengthRatio);
+    const int widthLimit = this->viewport()->width();  // popup shall not be wider than TextEdit
     completer->popup()->setMaximumWidth(widthLimit);
-    maxCompletionWidth = std::min(maxCompletionWidth, widthLimit);
 
     QScreen* screen = QGuiApplication::primaryScreen();
     // looking for screen on which popup appears
@@ -2043,10 +2049,10 @@ void ExpressionTextEdit::adjustCompleterToCursor()
                                              // height; keep 5% margin to screen edge
     constexpr int rowsLimit = 20;            // max. count of rows that shall be shown at once
 
-    const int rowHeight = completer->popup()->fontMetrics().height();
+    const int rowHeight = std::max(rowSize.height(), popupMetrics.height());
     int rowsToEdge = static_cast<int>(
         (screen->geometry().bottom() * (1.0 - marginToScreen)
-         - (mapToGlobal(cursorPos).y() + rowHeight))
+         - (mapToGlobal(cursorPos).y() + cursorArea.height()))
         / rowHeight
     );
     const auto adjustHeight = [&rowHeight, &completionsCount](const int _rowsToEdge) -> int {
@@ -2064,18 +2070,22 @@ void ExpressionTextEdit::adjustCompleterToCursor()
     if (rowsToEdge < 4) {
         // display above cursor
         rowsToEdge = static_cast<int>(
-            mapToGlobal(cursorPos).y() - screen->geometry().height() * marginToScreen
+            (mapToGlobal(cursorPos).y() - screen->geometry().top()
+             - screen->geometry().height() * marginToScreen)
+            / rowHeight
         );
         adjustedPopupHeight = adjustHeight(rowsToEdge);
         posY -= adjustedPopupHeight;
     }
     else {
         // display under cursor
-        posY += rowHeight;
+        posY += cursorArea.height();
     }
 
-    const QSize completerSize {maxCompletionWidth + 40, adjustedPopupHeight};  // 40 is margin for
-                                                                               // scrollbar
+    const QSize completerSize {
+        std::min(rowSize.width() + 40, widthLimit),  // 40 is margin for scrollbar
+        adjustedPopupHeight
+    };
 
     // horizontal correction to cursor
     if (posX + completerSize.width() > viewport()->width()) {

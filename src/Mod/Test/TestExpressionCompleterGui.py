@@ -181,6 +181,44 @@ class TestExpressionCompleterGui(unittest.TestCase):
         self.assertIn("Group", labels)
         self.assertEqual(self.other.evalExpression("Folder.Group"), [self.varset])
 
+    def testPopupIsLargeEnoughForItsRows(self):
+        # https://github.com/FreeCAD/FreeCAD/issues/33445
+        # A style can give a row more room than its text needs, as the one of Windows 11 does.
+        names = ["WIDTH_OF_THE_MAIN_WALL", "WIDTH_A", "WIDTH_B"]
+        for name in names:
+            self.varset.addProperty("App::PropertyLength", name)
+        self.doc.recompute()
+        self.spin = Gui.UiLoader().createWidget("Gui::QuantitySpinBox")
+        self.spin.setProperty("unit", "mm")
+        self.spin.setProperty("binding", self.doc.Name + "#" + self.other.Name + ".Length")
+        self.spin.show()
+        self.spin.setFocus()
+        QtTest.QTest.keyClicks(self.spin, "=")
+        Gui.updateGui()
+        dialogs = [widget for widget in QtWidgets.QApplication.allWidgets()
+                   if widget.objectName() == "DlgExpressionInput" and widget.isVisible()]
+        self.assertEqual(len(dialogs), 1)
+        self.dialog = dialogs[0]
+        expression = self.dialog.findChild(QtWidgets.QPlainTextEdit, "expression")
+        popup = expression.findChildren(QtWidgets.QCompleter)[0].popup()
+        for sheet in ("", "QAbstractItemView::item { padding: 7px; }"):
+            with self.subTest(sheet=sheet):
+                popup.setStyleSheet(sheet)
+                expression.clear()
+                QtTest.QTest.keyClicks(expression, "VarSet.WIDTH")
+                Gui.updateGui()
+                self.assertTrue(popup.isVisible())
+                rows = popup.model().rowCount()
+                self.assertGreaterEqual(rows, len(names))
+                if sheet:
+                    self.assertGreater(popup.sizeHintForRow(0), popup.fontMetrics().height())
+                room = popup.viewport().size()
+                self.assertGreaterEqual(room.height(), rows * popup.sizeHintForRow(0))
+                self.assertGreaterEqual(room.width(), popup.sizeHintForColumn(0))
+                self.assertLessEqual(popup.width(), expression.viewport().width())
+                left = expression.viewport().mapFromGlobal(popup.pos()).x()
+                self.assertGreaterEqual(left, 0)
+
     def testLocalCompoundPropertyWithOwnerName(self):
         self.varset.addProperty("App::PropertyPlacement", self.varset.Name)
         self.varset.VarSet = App.Placement(App.Vector(91, 92, 93), App.Rotation())
