@@ -122,6 +122,10 @@ PROFILE_GUIDE_WEIGHT = 0.3
 # block over at least this length, and no steeper than this added pitch.
 CORNER_RAMP_PITCH = 0.25
 CORNER_RAMP_MINIMUM = 250.0
+# How long the upper edge takes to turn from its pitch into the level over
+# the stair's last tread, and how far it rises on the way at most.
+LEVEL_ROUNDING = 120.0
+LEVEL_ROUNDING_RISE = 45.0
 
 
 class EdgeBlock(NamedTuple):
@@ -138,6 +142,91 @@ class EdgeBlock(NamedTuple):
     at: object
     top: object = None
     bottom: object = None
+
+
+class LastTread(NamedTuple):
+    """The end of a board over the stair's last tread, which no riser follows.
+
+    That tread is the upper floor. The upper edge keeps its pitch, or its
+    curve, to the last nosing's tip and is rounded into the level behind it,
+    see ``levelled_off``: drawn towards that level over the steps before, it
+    would widen the board there. ``stations_behind`` of the board's stations
+    stand past its last nosing, whose tip stands ``tip_before`` in front of
+    the nosing's station. ``least`` is the lowest the level edge may be: the
+    tread's top and the offset asked for above it.
+    """
+
+    stations_behind: int
+    tip_before: float
+    least: float
+
+
+def level_rounding(slope, room):
+    """Return over what length an upper edge of pitch ``slope`` turns level,
+    ``room`` at most, and how far it rises on the way.
+
+    A steep edge turns quicker, to come out no more than
+    ``LEVEL_ROUNDING_RISE`` higher.
+    """
+
+    length = min(LEVEL_ROUNDING, 2.0 * LEVEL_ROUNDING_RISE / max(slope, 1e-9), max(room, 0.0))
+    return length, slope * length / 2.0
+
+
+def levelled_off(edge, tip, u_end, least):
+    """Return ``edge`` up to ``tip``, then turned level and level from there.
+
+    It turns within ``level_rounding``, its slope and its bend running
+    through without a jump, and ends at ``least`` or higher: where the turn
+    would end lower, the edge keeps climbing until it does not. An edge that
+    does not climb at ``tip``, or has no 2 mm left before ``u_end``, is kept.
+    """
+
+    def turn(tip):
+        """Return the turn from ``tip`` on: its length, the bend at the tip
+        and halfway, and the heights it reaches there and at its end."""
+
+        slope, bend = edge.slope(tip), edge.bend(tip)
+        length, _rise = level_rounding(slope, u_end - tip)
+        if bend < 0.0:
+            # Bent this much already, a longer turn would climb over its
+            # level and come down to it.
+            length = min(length, -4.0 * slope / bend)
+        if slope < 1e-6 or length < 2.0:
+            return None
+        half = length / 2.0
+        # The bend runs evenly to its greatest halfway and back to none:
+        # together it takes the slope to nothing.
+        most = -slope / half - bend / 2.0
+        slope_halfway = slope + half * (bend + most) / 2.0
+        halfway = edge.value(tip) + slope * half + half * half * (2.0 * bend + most) / 6.0
+        level = halfway + slope_halfway * half + half * half * most / 3.0
+        return length, bend, most, halfway, level
+
+    found = turn(tip)
+    if found is None:
+        return edge
+    if found[-1] < least:
+        # The first place, to a hundredth of a millimetre, from which the
+        # turn ends high enough, or the last one with room for a turn.
+        low, high = tip, u_end
+        while high - low > 0.01:
+            middle = (low + high) / 2.0
+            there = turn(middle)
+            if there is not None and there[-1] < least:
+                low, tip, found = middle, middle, there
+            else:
+                high = middle
+        there = turn(high)
+        if there is not None:
+            tip, found = high, there
+    length, bend, most, halfway, level = found
+    kept = 0 if edge.is_straight() else sum(1 for knot in edge.knots if knot < tip - 1.0)
+    return FairCurve(
+        [*edge.knots[:kept], tip, tip + length / 2.0, tip + length],
+        [*edge.values[:kept], edge.value(tip), halfway, level],
+        [*edge.moments[:kept], bend, most, 0.0],
+    )
 
 
 def _fit_profile_line(points, bounds=()):
@@ -264,7 +353,15 @@ def _leaps(edge, low, high, cleared):
     )
 
 
-def _upper_edge(points, u_start, u_end, single=False, start_block=None, end_block=None):
+def _upper_edge(
+    points,
+    u_start,
+    u_end,
+    single=False,
+    start_block=None,
+    end_block=None,
+    held_at_last=False,
+):
     """Return a board's upper edge over the ``points`` it has to clear.
 
     One straight pitch serves when it stands close enough above them all,
@@ -273,7 +370,10 @@ def _upper_edge(points, u_start, u_end, single=False, start_block=None, end_bloc
     which follows their general line and stands off some of them rather
     than wobble from one to the next. Into a corner block the edge runs
     level, see ``EdgeBlock``. ``single`` keeps a board too short to follow
-    its nosings to one pitch, or as stiff as its blocks allow.
+    its nosings to one pitch, or as stiff as its blocks allow. With
+    ``held_at_last``, and no block at its end, a curved edge passes the last
+    of the ``points`` at just its height: leaving a corner level it would
+    else run up far above that point, where no other follows to draw it down.
     """
 
     slope, intercept, deviation = _fit_profile_line(points)
@@ -283,6 +383,9 @@ def _upper_edge(points, u_start, u_end, single=False, start_block=None, end_bloc
         return straight
     low = start_block.at if start_block is not None else u_start
     high = end_block.at if end_block is not None else u_end
+    last_value = None
+    if held_at_last and end_block is None:
+        high, last_value = points[-1]
     if high - low < 2.0:
         return straight
     pins, bearing = _sprung_pins(points, low, high)
@@ -303,7 +406,7 @@ def _upper_edge(points, u_start, u_end, single=False, start_block=None, end_bloc
             start_slope=0.0 if start_held else None,
             end_slope=0.0 if end_held else None,
             start_value=levels[0] if start_held else None,
-            end_value=levels[1] if end_held else None,
+            end_value=levels[1] if end_held else last_value,
         )
 
     cleared = [pin.value for pin in pins if pin.hard]
@@ -668,6 +771,52 @@ def _edges_above_floor(origin, direction, top, bottom, u_start, u_end):
     return edges
 
 
+def _edge_over_last_tread(
+    points, nosing, u_start, u_end, last_tread, single=False, start_block=None
+):
+    """Return the upper edge of a board ending over the stair's last tread.
+
+    ``points`` are those the edge has to clear, up to the last ``nosing``'s
+    station. Returns the edge before it is rounded off, the edge itself,
+    whether it was rounded, and the ``EdgeBlock`` it ends level at where it
+    has no room to climb and turn.
+    """
+
+    if len(points) == 1:
+        # Nothing but the last tread bears on the board: level all along.
+        level = points[0][1]
+        if start_block is not None and start_block.top is not None:
+            level = float(start_block.top)
+        edge = FairCurve.line(u_start, u_end, 0.0, max(level, last_tread.least))
+        return edge, edge, False, None
+
+    def sprung(points, end_block=None):
+        return _upper_edge(points, u_start, u_end, single, start_block, end_block, True)
+
+    tip = nosing - last_tread.tip_before
+    if start_block is not None and tip - start_block.at < LEVEL_ROUNDING:
+        # Level at a corner right before the last nosing, the edge is drawn
+        # from the one level to the other.
+        end_block = EdgeBlock(
+            min(max(tip, start_block.at + LEVEL_ROUNDING), u_end), bottom=False
+        )
+        edge = sprung(points, end_block)
+        return edge, edge, False, end_block
+    edge = sprung(points)
+    if tip - u_start > 2.0 and edge.slope(tip) < 1e-6:
+        # Coming down from a higher corner, or over a crest between uneven
+        # nosings, the edge would run on downhill over the last tread: it
+        # arrives level at the tip instead.
+        end_block = EdgeBlock(tip, last_tread.least, False)
+        edge = sprung(points, end_block)
+        return edge, edge, False, end_block
+    if tip > u_start and edge.value(tip) < last_tread.least - 1e-6:
+        # A flat edge that steepens towards the last nosing's station can
+        # pass its tip too low.
+        edge = sprung(sorted([*points, (tip, last_tread.least)]))
+    return edge, levelled_off(edge, tip, u_end, last_tread.least), True, None
+
+
 def make_stringer_profile_face(
     origin,
     direction,
@@ -681,6 +830,7 @@ def make_stringer_profile_face(
     below_direction="Perpendicular",
     start_block=None,
     end_block=None,
+    last_tread=None,
 ):
     """Return the flat side face of a board running over ``tops``.
 
@@ -692,10 +842,17 @@ def make_stringer_profile_face(
     ``supports`` are ``(u, z)`` housing corners the lower edge must clear by
     ``below``, see ``_lower_edge_under_supports``. ``start_block`` and
     ``end_block`` are the ``EdgeBlock`` the board's ends run level into,
-    placed along the board.
+    placed along the board. A board over the stair's ``last_tread``, see
+    ``LastTread``, has no end block.
     """
 
-    points = _bearing_points(parameters, tops, carried)
+    # The stations behind the last nosing are no nosings of their own.
+    nosings = len(parameters)
+    if last_tread is not None:
+        nosings -= last_tread.stations_behind
+    points = _bearing_points(
+        parameters[:nosings], tops[:nosings], carried[:nosings] if carried else carried
+    )
     u_start = parameters[0]
     u_end = parameters[-1]
     blocks = []
@@ -707,7 +864,19 @@ def make_stringer_profile_face(
             room = at - u_start if at_end else u_end - at
             block = block._replace(at=at) if room > 2.0 else None
         blocks.append(block)
-    top = _upper_edge(points, u_start, u_end, straight_profile, *blocks)
+    rounded = False
+    if last_tread is None:
+        top = plain = _upper_edge(points, u_start, u_end, straight_profile, *blocks)
+    else:
+        plain, top, rounded, blocks[1] = _edge_over_last_tread(
+            points,
+            parameters[nosings - 1],
+            u_start,
+            u_end,
+            last_tread,
+            straight_profile,
+            blocks[0],
+        )
     width = float(width)
 
     def clear(edge):
@@ -718,7 +887,9 @@ def make_stringer_profile_face(
         )
 
     bottom = _lower_edge_under_supports(
-        top,
+        # The lower edge keeps the pitch the upper one would have without
+        # its level end.
+        plain,
         supports,
         u_start,
         u_end,
@@ -731,6 +902,10 @@ def make_stringer_profile_face(
         start_block=blocks[0],
         end_block=blocks[1],
     )
+    if bottom is not None and rounded and u_end - parameters[nosings] > 2.0:
+        # Past the last tread it turns level too, or a board that runs on
+        # would end in a point.
+        bottom = levelled_off(bottom, parameters[nosings], u_end, -math.inf)
     if not clear(bottom):
         bottom = _lower_edge_parallel(top, u_start, u_end, width, *blocks)
     top_edges = _curve_edges(origin, direction, top, u_start, u_end)
@@ -796,13 +971,14 @@ def _make_planar_housed_stringer_shape(
     below_direction="Perpendicular",
     start_block=None,
     end_block=None,
+    last_tread=None,
 ):
     """Extrude a stable, shape-preserving side profile for a flat board.
 
     ``supports`` are 3D housing corners the lower edge must clear by
     ``below``, measured as ``below_direction`` says. ``start_block`` and
     ``end_block`` are the ``EdgeBlock`` the board's ends run level into,
-    placed in plan.
+    placed in plan, ``last_tread`` the ``LastTread`` it ends over.
     """
 
     if len(sections) < 2 or len(sections) != len(tops):
@@ -923,6 +1099,7 @@ def _make_planar_housed_stringer_shape(
             below_direction,
             along_board(start_block),
             along_board(end_block),
+            last_tread,
         )
         result = face.extrude(
             FreeCAD.Vector(

@@ -59,6 +59,7 @@ from .object_utils import (
     has_askew_landing,
     has_landings_met_square,
     joins_askew,
+    upper_floor_elevation,
 )
 
 # Which of two housed stringers turning a corner keeps the level block
@@ -2058,6 +2059,23 @@ class StairStringerMixin:
                             + thickness / 2.0,
                         )
                     if stringer_type == "Housed stringer":
+                        # Only the stair's last board may end on a tread
+                        # with no riser behind it.
+                        final_riser = (
+                            bool(stair.EndWithRiser)
+                            or flight_index != last_flight_index
+                            or board_index != len(boards) - 1
+                        )
+                        if not final_riser and (board[-1].top_elevation or 0.0) > (
+                            upper_floor_elevation(stair) + 1e-6
+                        ):
+                            # A plain flight's sections go up by a rise each,
+                            # the rear edge of this tread too: it is the upper
+                            # floor and lies level.
+                            board = [
+                                *board[:-1],
+                                replace(board[-1], top_elevation=board[-2].top_elevation),
+                            ]
                         return make_housed_stringer_shape(
                             board,
                             riser_height,
@@ -2077,11 +2095,7 @@ class StairStringerMixin:
                             supports=supports,
                             underside_offset=_quantity_value(part.UndersideOffset),
                             underside_direction=str(part.UndersideOffsetDirection),
-                            # Only the stair's last board may end on a
-                            # tread with no riser behind it.
-                            final_riser=bool(stair.EndWithRiser)
-                            or flight_index != last_flight_index
-                            or board_index != len(boards) - 1,
+                            final_riser=final_riser,
                             start_block=start_block,
                             end_block=end_block,
                         )

@@ -1622,7 +1622,9 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
         # A straight flight's board is a plank: its lower edge runs parallel
         # to the upper one. The last tread runs out through the board's end,
         # where its housing is cut wherever the board stops: that is no
-        # housing corner, and the lower edge is not sprung to it.
+        # housing corner, and the lower edge is not sprung to it. Without a
+        # last riser the upper edge turns level past the last nosing, so the
+        # board gets narrower from there on.
         for settings in (
             {},
             {"RiserThickness": 30.0},
@@ -1633,17 +1635,24 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
                 stair = self._straight_housed_stair(**settings)
                 boards = [part for part in stair.StringersGroup.Group if not part.Shape.isNull()]
                 self.assertEqual(len(boards), 2)
+                end = math.inf
+                if not stair.EndWithRiser:
+                    end = self._treads(stair)[-1].Shape.BoundBox.XMin
                 for board in boards:
                     box = board.Shape.optimalBoundingBox(False, False)
                     depths = []
+                    past = []
                     for index in range(1, 40):
                         x = box.XMin + box.XLength * index / 40.0
                         bottom = self._bottom_at(board.Shape, x, box.Center.y)
                         # Clear of the level cut on the floor.
                         if bottom > 20.0:
-                            depths.append(self._top_at(board.Shape, x, box.Center.y) - bottom)
+                            depth = self._top_at(board.Shape, x, box.Center.y) - bottom
+                            (depths if x < end else past).append(depth)
                     self.assertGreater(len(depths), 30, msg=board.Label)
                     self.assertLess(max(depths) - min(depths), 0.01, msg=board.Label)
+                    self.assertEqual(bool(past), not stair.EndWithRiser, msg=board.Label)
+                    self.assertTrue(all(a >= b for a, b in zip(depths[-1:] + past, past)), past)
 
     @unittest.skipUnless(FreeCAD.GuiUp, "Requires the GUI")
     def test_selected_post_shows_its_own_settings(self):
@@ -2954,6 +2963,263 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
             self.assertLess(top, floor + 0.5 * riser, end_with_riser)
             for part in parts:
                 self.assertTrue(part.Shape.isValid(), part.Label)
+
+    def test_board_over_a_single_step_comes_down_to_the_floor(self):
+        # Two risers and a side exit: the last board starts at the corner,
+        # which is higher than its only step. Level from there on it would end
+        # 336 mm above the upper floor.
+        stair = make_stair(
+            floor_height=540.0, flight_length=900.0, width=900.0, steps=2, stair_type="Wood"
+        )
+        stair.Proxy._updating = True
+        try:
+            flight = get_flights(stair)[0]
+            flight.ExitDirection = "To right"
+            flight.LeftStringerType = flight.RightStringerType = "Housed stringer"
+            stair.StringerJoinery = False
+            stair.EndWithRiser = False
+        finally:
+            stair.Proxy._updating = False
+        stair.Proxy.rebuild(stair, allow_structure_changes=True)
+        boards = [part for part in stair.StringersGroup.Group if "end board" in part.Label]
+        self.assertEqual(len(boards), 1)
+        shape = boards[0].Shape
+        self.assertTrue(shape.isValid())
+        self.assertEqual(len(shape.Solids), 1)
+        box = shape.optimalBoundingBox(False, False)
+        ends = (
+            FreeCAD.Vector(box.Center.x, box.YMin + 20.0),
+            FreeCAD.Vector(box.Center.x, box.YMax - 20.0),
+        )
+        above = [self._top_at(shape, end.x, end.y) - 540.0 for end in ends]
+        self.assertLess(min(above), 80.0)
+
+    def _boards_over_the_last_tread(self, *flights, **settings):
+        """Build a stair of ``_turning_stair`` whose housed boards end over its
+        last tread, and measure them before any joinery.
+
+        Returns for each side the nosing tips as ``(place, tread top)`` and
+        the board's edges as ``(place, upper, lower)``, along its middle.
+        """
+
+        stringers = import_module("stairdesigner.object_stringers")
+        make_board = stringers.make_housed_stringer_shape
+        made = {}
+
+        def recorded(sections, riser_height, side, thickness, width, overlap, *args, **kwargs):
+            shape = make_board(
+                sections, riser_height, side, thickness, width, overlap, *args, **kwargs
+            )
+            if not kwargs["final_riser"]:
+                # The board is built again under its housings: the last counts.
+                made[side] = sections, riser_height, overlap - thickness / 2.0, shape
+            return shape
+
+        housed = {"LeftStringerType": "Housed stringer", "RightStringerType": "Housed stringer"}
+        with patch.object(stringers, "make_housed_stringer_shape", recorded):
+            stair = self._turning_stair(
+                *({**housed, **flight} for flight in flights),
+                **{"EndWithRiser": False, "StringerJoinery": False, **settings},
+            )
+        self.assertEqual(set(made), {"Left", "Right"})
+        measured = {}
+        for side, (sections, riser_height, inside, shape) in made.items():
+            self.assertTrue(shape.isValid(), side)
+            self.assertEqual(len(shape.Solids), 1, side)
+            places = []
+            for section in sections:
+                near, far = section.left, section.right
+                if side == "Right":
+                    near, far = far, near
+                part = inside / math.dist(near, far)
+                places.append([a + (b - a) * part for a, b in zip(near, far)])
+            elevations = _stringer_elevations(sections, riser_height)
+            runs = [math.dist(first, second) for first, second in zip(places, places[1:])]
+            stations = [0.0, *itertools.accumulate(runs)]
+            tips = [
+                # Most stations stand at the tips already, some at the risers.
+                (station - (0.0 if section.profile_nosing_aligned else stair.Nosing.Value), top)
+                for station, section, top in zip(stations, sections[:-1], elevations)
+            ]
+            # Its nosings, and close together over its last metre.
+            probes = {max(place, 0.0) for place, _top in tips}
+            count = int(min(stations[-1], 1000.0) / 20.0)
+            probes.update(stations[-1] - 0.01 - 20.0 * step for step in range(count))
+            edges = []
+            for place in sorted(probes):
+                index = max(i for i, station in enumerate(stations[:-1]) if station <= place)
+                part = (place - stations[index]) / runs[index]
+                x, y = (a + (b - a) * part for a, b in zip(places[index], places[index + 1]))
+                probe = Part.makeLine(
+                    FreeCAD.Vector(x, y, -1000.0), FreeCAD.Vector(x, y, 10000.0)
+                )
+                crossing = shape.common(probe)
+                if crossing.Edges:
+                    bounds = crossing.BoundBox
+                    edges.append((place, bounds.ZMax, bounds.ZMin))
+            measured[side] = tips, edges
+        return stair, measured
+
+    @staticmethod
+    def _upper_edge_at(edges, place):
+        after = next(index for index, edge in enumerate(edges) if edge[0] >= place)
+        first, second = edges[max(after, 1) - 1], edges[max(after, 1)]
+        part = (place - first[0]) / (second[0] - first[0])
+        return first[1] + (second[1] - first[1]) * part
+
+    @staticmethod
+    def _flights_turning_left(*lengths, **last):
+        """The flights of a stair turning left, 900 wide, by their lengths
+        along the middle."""
+
+        flights = []
+        for index, length in enumerate(lengths):
+            inner = 450.0 * ((index > 0) + (index + 1 < len(lengths)))
+            flights.append({"LeftLength": length - inner, "RightLength": length + inner})
+        flights[-1].update(last)
+        return flights
+
+    def test_no_board_widens_before_a_last_tread_without_a_riser(self):
+        # The boards used to be level from the last nosing on, and their upper
+        # edge, a stiff curve, climbed towards that level over the steps
+        # before: 72 wider than the pitch on the quarter turn, more beside
+        # winders at the exit. Those of a straight flight ran on uphill.
+        turning = self._flights_turning_left
+        stairs = (
+            # Whether the last flight's nosings fit one pitch on both sides.
+            ("straight", [{}], {"FlightLength": 3500.0}, True),
+            ("landing", turning(2180.0, 1930.0, TurnType="Landing"), {}, False),
+            ("quarter turn", turning(1930.0, 1930.0), {}, False),
+            ("winders at the exit", turning(2600.0, 1000.0), {}, False),
+        )
+        for name, flights, settings, one_pitch in stairs:
+            stair, boards = self._boards_over_the_last_tread(*flights, **settings)
+            offset = stair.StringerNosingOffset.Value
+            for side, (tips, edges) in boards.items():
+                with self.subTest(stair=name, side=side):
+                    self._assert_edge_keeps_to_the_last_nosing(tips, edges, one_pitch)
+                    # It covers every nosing.
+                    for place, top in tips:
+                        if place > edges[0][0]:
+                            over = self._upper_edge_at(edges, place) - top
+                            self.assertGreater(over, offset - 0.5, place)
+
+    def _assert_edge_keeps_to_the_last_nosing(self, tips, edges, one_pitch):
+        third, second, last = tips[-3:]
+
+        def over(tip):
+            return self._upper_edge_at(edges, tip[0]) - tip[1]
+
+        # Along one pitch the edge is a line. Beside winders it is a fair curve
+        # standing off uneven nosings by up to 25; drawn towards the level it
+        # stood 80 to 170 higher.
+        for tip in (second, third):
+            if tip is second or one_pitch or tip[0] > last[0] - 250.0:
+                self.assertLess(over(tip), over(last) + (1.0 if one_pitch else 30.0))
+        at_last = self._upper_edge_at(edges, last[0])
+        if one_pitch:
+            slope = (at_last - self._upper_edge_at(edges, second[0])) / (last[0] - second[0])
+            for place, upper, _lower in edges:
+                if second[0] < place < last[0]:
+                    line = at_last - slope * (last[0] - place)
+                    self.assertAlmostEqual(upper, line, delta=1.0)
+        # Behind the last nosing it turns level, no more than 45 higher.
+        behind = [edge for edge in edges if edge[0] >= last[0]]
+        level = behind[-1][1]
+        self.assertGreater(level, at_last)
+        self.assertLess(level, at_last + 46.0)
+        for place, upper, _lower in behind:
+            if place > last[0] + 130.0:
+                self.assertAlmostEqual(upper, level, delta=0.1)
+        for first, second in zip(edges, edges[1:]):
+            self.assertGreater(second[1], first[1] - 0.01, second[0] - last[0])
+        if one_pitch:
+            # The lower edge keeps its line to the end.
+            first, second = (
+                [edge for edge in edges if edge[0] <= last[0] - back][-1] for back in (900.0, 300.0)
+            )
+            slope = (second[2] - first[2]) / (second[0] - first[0])
+            for place, _upper, lower in edges:
+                if place > second[0]:
+                    self.assertAlmostEqual(lower, second[2] + slope * (place - second[0]), delta=1.0)
+
+    def test_level_end_of_a_board_covers_its_tread_behind_a_corner(self):
+        # Steps right behind a corner or a landing, whose board leaves it level
+        # and has no room to climb and turn.
+        def behind_a_landing(going):
+            flights = self._flights_turning_left(1500.0, 900.0, going)
+            flights[1].update({"FlightType": "Straight landing", "ExitDirection": "To left"})
+            return flights, {"FloorHeight": 1500.0, "NumberOfSteps": 8}
+
+        stairs = {
+            "two steps behind a landing": behind_a_landing(800.0),
+            "one step behind a landing": behind_a_landing(300.0),
+        }
+        for name, (flights, settings) in stairs.items():
+            _stair, boards = self._boards_over_the_last_tread(*flights, **settings)
+            for side, (tips, edges) in boards.items():
+                with self.subTest(stair=name, side=side):
+                    place, top = tips[-1]
+                    self.assertGreater(edges[-1][1] - top, 49.5)
+                    self.assertLess(edges[-1][1] - top, 160.0)
+                    for first, second in zip(edges, edges[1:]):
+                        if first[0] > place - 300.0:
+                            self.assertGreater(second[1], first[1] - 0.01, second[0] - place)
+
+    def test_an_edge_falling_from_a_corner_ends_level_over_the_last_tread(self):
+        paths = import_module("stairdesigner.geometry_stringer_path")
+        # Two boards that leave a corner level and whose edge arrives at the
+        # last nosing falling: from a corner higher than the only nosing, and
+        # over a short step followed by a deep one.
+        for parameters, tops, corner in (
+            ([0.0, 200.0, 450.0], [1030.0, 1000.0, 1000.0], 1030.0),
+            ([0.0, 150.0, 550.0, 800.0], [1000.0, 1180.0, 1190.0, 1190.0], 1000.0),
+        ):
+            least = tops[-1]
+            face = paths.make_stringer_profile_face(
+                (0.0, 0.0),
+                (1.0, 0.0),
+                parameters,
+                tops,
+                250.0,
+                start_block=paths.EdgeBlock(0.0, corner),
+                last_tread=paths.LastTread(1, 0.0, least),
+            )
+            nosing, end = parameters[-2:]
+            for place in (nosing, nosing + 60.0, nosing + 150.0, end - 0.01):
+                with self.subTest(nosings=parameters, behind=place - nosing):
+                    over = self._top_at(face, place, 0.0) - least
+                    self.assertGreater(over, -0.1)
+                    self.assertLess(over, 45.0)
+
+    def test_an_edge_is_rounded_into_its_level_without_a_kink(self):
+        paths = import_module("stairdesigner.geometry_stringer_path")
+        straight = paths.FairCurve.line(0.0, 1000.0, 0.8, 0.0)
+        curved = paths.FairCurve.through([(0.0, 0.0), (400.0, 380.0), (1000.0, 800.0)])
+        # A steep edge turns over a shorter length: it rises by 45 at most.
+        steep = paths.FairCurve.line(0.0, 1000.0, 1.5, 0.0)
+        for name, edge, length in (
+            ("straight", straight, 112.5),
+            ("curved", curved, None),
+            ("steep", steep, 60.0),
+        ):
+            # The level may be asked for higher than the turn reaches at once.
+            for higher in (0.0, 120.0):
+                with self.subTest(edge=name, higher=higher):
+                    least = edge.value(700.0) + higher
+                    turned = paths.levelled_off(edge, 700.0, 1000.0, least)
+                    tip, _half, end = turned.knots[-3:]
+                    if length and not higher:
+                        self.assertAlmostEqual(tip, 700.0)
+                        self.assertAlmostEqual(end - tip, length)
+                        self.assertAlmostEqual(turned.value(end) - turned.value(tip), 45.0)
+                    self.assertGreater(turned.value(1000.0), least - 0.05)
+                    self.assertAlmostEqual(turned.value(end), turned.value(1000.0))
+                    for place in range(0, int(tip), 50):
+                        self.assertAlmostEqual(turned.value(place), edge.value(place))
+                    for knot in turned.knots[-3:]:
+                        for read in (turned.value, turned.slope, turned.bend):
+                            self.assertAlmostEqual(read(knot - 1e-7), read(knot + 1e-7), places=5)
 
     def test_bill_of_materials_lists_the_stock_of_every_member(self):
         import csv

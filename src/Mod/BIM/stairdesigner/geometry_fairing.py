@@ -182,6 +182,16 @@ class FairCurve:
             - (3.0 * before * before - 1.0) * moments[index]
         ) * span / 6.0
 
+    def bend(self, u):
+        """Return the second derivative at ``u``; none past the ends."""
+
+        knots, moments = self.knots, self.moments
+        if not knots[0] <= u <= knots[-1]:
+            return 0.0
+        index = self._span(u)
+        part = (u - knots[index]) / (knots[index + 1] - knots[index])
+        return moments[index] + (moments[index + 1] - moments[index]) * part
+
     def is_straight(self, tolerance=1e-7):
         """Tell whether the curve bows less than ``tolerance`` off a line."""
 

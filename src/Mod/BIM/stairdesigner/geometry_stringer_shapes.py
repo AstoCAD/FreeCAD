@@ -23,6 +23,7 @@ from .geometry_stringer_path import (
     PROFILE_MAXIMUM_PITCH,
     STRINGER_TIMBER_BELOW_STEPS,
     EdgeBlock,
+    LastTread,
     _circular_stringer_data,
     _edges_above_floor,
     _make_planar_housed_stringer_shape,
@@ -105,7 +106,8 @@ def make_housed_stringer_shape(
     ``underside_offset``, measured as ``underside_direction`` says.
     ``final_riser`` tells whether a riser rises behind the board's last
     tread; without one, as at the top of a stair ending on its last tread,
-    that tread is the floor and the board runs on level over it.
+    that tread is the floor and the board turns level over it, see
+    ``LastTread``.
     ``start_block`` and ``end_block`` are the ``EdgeBlock`` a flat board's
     ends run level into, see ``level_board_corners``.
     """
@@ -244,6 +246,18 @@ def _make_housed_stringer_run(
         )
         return elevation + compensation + vertical_offset
 
+    # With a single step behind a higher corner, a board level from the corner
+    # on would stand far above the floor: it comes down over the tread.
+    comes_down = (
+        level_end
+        and circular is None
+        and end_block is None
+        and len(sections) == 2
+        and start_block is not None
+        and start_block.top is not None
+        and float(start_block.top) > elevations[0] + max(float(nosing_offset), 0.0)
+    )
+
     if pitches is None:
         pitches = [slope] * len(sections)
     else:
@@ -255,15 +269,18 @@ def _make_housed_stringer_run(
         points = [section.left if side == "Left" else section.right for section in sections]
         distances = [math.dist(points[0], point) for point in points]
         carried = [bool(section.profile_at_newel) for section in sections]
+        # The last tread's rear edge, level with its nosing, has no say in
+        # the pitch.
+        bearing = len(sections) - (1 if level_end and not comes_down else 0)
         for _attempt in range(3):
             straight = stringer_straight_pitch(
-                distances,
+                distances[:bearing],
                 [
                     top_above(section, elevation, pitch)
                     for section, elevation, pitch in zip(sections, elevations, pitches)
-                ],
+                ][:bearing],
                 single_pitch,
-                carried,
+                carried[:bearing],
             )
             if straight is None or all(abs(pitch - straight) < 1e-12 for pitch in pitches):
                 break
@@ -274,18 +291,22 @@ def _make_housed_stringer_run(
         top_above(section, elevation, pitch)
         for section, elevation, pitch in zip(sections, elevations, pitches)
     ]
+    last_tread = None
     if level_end:
-        # The final tread is the floor: the board runs on level over it, at
-        # the height it has above the last nosing, rather than climbing a
-        # riser that is not there.
+        # The final tread is the floor: the board runs on level over it,
+        # rather than climbing a riser that is not there.
         tops[-1] = tops[-2]
         pitches = list(pitches)
         pitches[-1] = 0.0
-        if end_block is None:
-            # Its upper edge arrives level at the last nosing; nothing
-            # asks the lower one to.
-            last_nosing = sections[-2].left if side == "Left" else sections[-2].right
+        if comes_down:
+            last_nosing = sections[0].left if side == "Left" else sections[0].right
             end_block = EdgeBlock(last_nosing, bottom=False)
+        elif end_block is None:
+            last_tread = LastTread(
+                2 if end_extension > 1e-9 else 1,
+                0.0 if sections[-2].profile_nosing_aligned else max(float(nosing), 0.0),
+                elevations[-1] + max(float(nosing_offset), 0.0),
+            )
     if circular is not None:
         profile = circular["profile"]
         direction = 1.0 if profile.sweep > 0.0 else -1.0
@@ -357,6 +378,7 @@ def _make_housed_stringer_run(
         underside_direction,
         start_block,
         end_block,
+        last_tread,
     )
     if planar_shape is not None:
         return planar_shape
