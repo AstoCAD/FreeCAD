@@ -508,6 +508,45 @@ void TaskDressUpParameters::updateFeature(
     }
 }
 
+void TaskDressUpParameters::slotUndoDocument(const Gui::Document& doc)
+{
+    Q_UNUSED(doc)
+    refreshReferences();
+}
+
+void TaskDressUpParameters::slotRedoDocument(const Gui::Document& doc)
+{
+    Q_UNUSED(doc)
+    refreshReferences();
+}
+
+void TaskDressUpParameters::refreshReferences()
+{
+    // the feature is gone when its creation was undone
+    if (!referencesWidget || DressUpView.expired()) {
+        return;
+    }
+
+    // a reference that is no longer there might be selected
+    Gui::Selection().clearSelection();
+
+    {
+        QSignalBlocker block(referencesWidget);
+        referencesWidget->clear();
+        for (const auto& name : getReferences()) {
+            referencesWidget->addItem(QString::fromStdString(name));
+        }
+    }
+
+    if (selectionMode == refSel) {
+        DressUpView->highlightReferences(false);
+        DressUpView->highlightReferences(true);
+    }
+    else {
+        hideOnError();
+    }
+}
+
 void TaskDressUpParameters::onButtonRefSel(bool checked)
 {
     setSelectionMode(checked ? refSel : none);
@@ -627,6 +666,7 @@ void TaskDressUpParameters::createDeleteAction(QListWidget* parentList)
 {
     // creates a context menu, a shortcut for it and connects it to a slot function
 
+    referencesWidget = parentList;
     deleteAction = new QAction(tr("Remove"), this);
     deleteAction->setShortcut(Gui::QtTools::deleteKeySequence());
 

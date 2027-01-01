@@ -574,6 +574,60 @@ class PartDesignGuiTestCases(unittest.TestCase):
             else:
                 preferences.RemBool("EnableGizmos")
 
+    def testDressUpReferencesFollowUndo(self):
+        """#35328: the list kept the undone references, removing one of them crashed"""
+        Gui.activateWorkbench("PartDesignWorkbench")
+        self.Doc.UndoMode = 1
+        for feature_type, first, second in (
+            ("Fillet", "Edge1", "Edge3"),
+            ("Chamfer", "Edge1", "Edge3"),
+            ("Draft", "Face1", "Face2"),
+            ("Thickness", "Face1", "Face2"),
+        ):
+            with self.subTest(feature=feature_type):
+                body = self.Doc.addObject("PartDesign::Body", "Body")
+                box = body.newObject("PartDesign::AdditiveBox", "Box")
+                feature = body.newObject("PartDesign::" + feature_type, feature_type)
+                feature.Base = (box, [first])
+                if feature_type == "Draft":
+                    feature.NeutralPlane = (box, ["Face5"])
+                self.Doc.recompute()
+                self.assertTrue(feature.isValid(), feature.State)
+                try:
+                    self.assertTrue(Gui.getDocument(self.Doc.Name).setEdit(feature.Name))
+                    Gui.updateGui()
+                    references = self.visiblePanelWidget(QtGui.QListWidget, "listWidgetReferences")
+
+                    def shown():
+                        return [references.item(i).text() for i in range(references.count())]
+
+                    self.visiblePanelWidget(QtGui.QToolButton, "buttonRefSel").setChecked(True)
+                    Gui.Selection.addSelection(self.Doc.Name, box.Name, second)
+                    Gui.updateGui()
+                    self.assertEqual(list(feature.Base[1]), [first, second])
+                    self.assertEqual(shown(), [first, second])
+
+                    self.Doc.undo()
+                    Gui.updateGui()
+                    self.assertEqual(list(feature.Base[1]), [first])
+                    self.assertEqual(shown(), [first])
+
+                    self.Doc.redo()
+                    Gui.updateGui()
+                    self.assertEqual(list(feature.Base[1]), [first, second])
+                    self.assertEqual(shown(), [first, second])
+
+                    # the rows match the references again, so the right one is removed
+                    references.item(1).setSelected(True)
+                    references.actions()[0].trigger()
+                    Gui.updateGui()
+                    self.assertEqual(list(feature.Base[1]), [first])
+                    self.assertEqual(shown(), [first])
+                finally:
+                    Gui.getDocument(self.Doc.Name).resetEdit()
+                    if Gui.Control.activeDialog():
+                        Gui.Control.closeDialog()
+
     def testRefuseToMoveSingleFeature(self):
         FreeCAD.Console.PrintMessage(
             "Testing refuse to move the feature with dependencies from one body to another\n"

@@ -127,6 +127,11 @@ private:
     void tryAddSelection(const std::string& doc, const std::string& obj, const std::string& sub);
     void setDressUpVisibility(bool visible);
 
+    void slotUndoDocument(const Gui::Document& doc) override;
+    void slotRedoDocument(const Gui::Document& doc) override;
+    /// Shows the references of the feature again after they were changed from outside of the panel
+    void refreshReferences();
+
 protected:
     QWidget* proxy;
     QAction* deleteAction;
@@ -149,6 +154,9 @@ protected:
 
 private:
     Gui::WeakPtrT<ViewProviderDressUp> DressUpView;
+
+    /// The list of the references, its rows match the sub-elements of the Base property
+    QListWidget* referencesWidget {nullptr};
 
     Gui::ViewProvider* previouslyShownViewProvider {nullptr};
 };
