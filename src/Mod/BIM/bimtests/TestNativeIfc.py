@@ -321,6 +321,57 @@ class TestNativeIfc(TestArchBase.TestArchBase):
         )
         self.assertClassEnumMatchesFamily(wall.Type, "IfcTypeProduct")
 
+    def checkAssigningTypes(self, schema):
+        """Assigns, changes, clears and reloads the type of a wall in a file of the given schema."""
+
+        doc = self.document
+        proj = ifc_tools.create_document(doc, silent=True)
+        proj.Proxy.silent = True
+        proj.Schema = schema
+        doc.recompute()
+        wall = ifc_tools.aggregate(Arch.makeWall(None, 200, 400, 20), proj)
+        doc.recompute()
+        ifcfile = ifc_tools.get_ifcfile(wall)
+        self.assertEqual(ifcfile.schema, schema)
+        elements = [
+            ifc_tools.api_run("root.create_entity", ifcfile, ifc_class="IfcWallType", name=name)
+            for name in ("Thin", "Thick")
+        ]
+        thin, thick = [ifc_tools.create_object(element, doc, ifcfile) for element in elements]
+        ifc_tools.get_group(proj, "IfcTypesGroup").addObjects([thin, thick])
+
+        def typeInFile():
+            element = ifcopenshell.util.element.get_type(ifc_tools.get_ifc_element(wall))
+            return element.Name if element else None
+
+        self.assertIsNone(typeInFile())
+        wall.Type = thin
+        self.assertEqual(typeInFile(), "Thin", "the type was not assigned")
+        wall.Type = thick
+        self.assertEqual(typeInFile(), "Thick", "the type was not changed")
+        self.assertEqual(len(ifcfile.by_type("IfcRelDefinesByType")), 1)
+
+        # An empty Type property leaves the file alone, and since IFC4 the type can be shown again
+        wall.Type = None
+        self.assertEqual(typeInFile(), "Thick")
+        if schema != "IFC2X3":
+            ifc_types.show_type(wall)
+            self.assertEqual(wall.Type, thick, "the type of the file was not shown")
+        wall.Type = thin
+        self.assertEqual(typeInFile(), "Thin", "the type was not assigned again")
+
+        # A type has no type itself
+        ifc_types.show_type(thin)
+        self.assertIsNone(getattr(thin, "Type", None))
+
+    def test08d_AssignTypesIFC2X3(self):
+        FreeCAD.Console.PrintMessage("NativeIFC 08d: Assigning types in IFC2X3...")
+        self.checkAssigningTypes("IFC2X3")
+
+    def test08e_AssignTypesIFC4(self):
+        FreeCAD.Console.PrintMessage("NativeIFC 08e: Assigning types in IFC4...")
+        self.checkAssigningTypes("IFC4")
+
     def test09_CreateBIMObjects(self):
         FreeCAD.Console.PrintMessage("NativeIFC 09: Creating BIM objects...")
         doc = self.document

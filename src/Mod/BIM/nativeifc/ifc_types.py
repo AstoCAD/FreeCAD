@@ -156,7 +156,8 @@ def edit_type(obj):
     if not element or not ifcfile:
         return
 
-    typerel = getattr(element, "IsTypedBy", None)
+    # IFC2x3 has no IsTypedBy attribute. get_type knows where to look in each schema.
+    old_type = ifc_tools.ifcopenshell.util.element.get_type(element)
     if obj.Type:
         # verify the type is compatible -ex IFcWall in IfcWallType
         if obj.Type.Class != element.is_a().removesuffix("StandardCase") + "Type":
@@ -168,14 +169,13 @@ def edit_type(obj):
         new_type = ifc_tools.get_ifc_element(obj.Type)
         if not new_type:
             return
-        for rel in typerel:
-            if rel.RelatingType == new_type:
-                return
+        if old_type == new_type:
+            return
         # assign the new type
         ifc_tools.api_run(
             "type.assign_type", ifcfile, related_objects=[element], relating_type=new_type
         )
-    elif typerel:
+    elif old_type:
         # TODO remove type?
         # Not doing anything right now because an unset Type property could screw the ifc file
         pass
