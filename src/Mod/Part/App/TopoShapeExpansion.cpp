@@ -6548,7 +6548,6 @@ long TopoShape::isElementGenerated(const Data::MappedName& _name, int depth) con
     long res = 0;
     long tag = 0;
     traceElement(_name, [&](const Data::MappedName& name, int offset, long tag2, long) {
-        (void)offset;
         if (tag2 < 0) {
             tag2 = -tag2;
         }
@@ -6558,9 +6557,16 @@ long TopoShape::isElementGenerated(const Data::MappedName& _name, int depth) con
             }
         }
         tag = tag2;
-        if (depth == 1 && name.startsWith(genPostfix(), offset)) {
-            res = tag;
-            return true;
+        if (depth == 1) {
+            // An element made from several ones, e.g. a face where edges of a fillet meet, has the
+            // other names in brackets: Edge1;:G(Edge2;K-1;:H5:4,E);FLT;:H5:1a,F. The offset is then
+            // behind the tag in the brackets, but the operation starts before them.
+            int start = offset;
+            name.findTagInElementName(nullptr, &start, nullptr, nullptr, true, false);
+            if (name.startsWith(genPostfix(), offset) || name.startsWith(genPostfix(), start)) {
+                res = tag;
+                return true;
+            }
         }
         return false;
     });

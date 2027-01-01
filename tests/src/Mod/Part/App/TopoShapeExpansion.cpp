@@ -3629,4 +3629,33 @@ TEST_F(TopoShapeExpansionTest, makeElementOffset2D)
     ));
 }
 
+TEST_F(TopoShapeExpansionTest, isElementGenerated)
+{
+    TopoShape shape(1L);
+    shape.resetElementMap(std::make_shared<Data::ElementMap>());
+    // made from one edge
+    EXPECT_EQ(shape.isElementGenerated(MappedName("Edge1;:G;FLT;:H5:7,F")), 5);
+    // made from two and from three elements: the brackets hold the other names and their tags
+    EXPECT_EQ(shape.isElementGenerated(MappedName("Edge1;:G(Edge2;K-1;:H5:4,E);FLT;:H5:1a,F")), 5);
+    EXPECT_EQ(
+        shape.isElementGenerated(
+            MappedName("Edge1;:G2(Edge2;K-1;:H5:4,E|Edge3;:M;CUT;:H4:7,E);FLT;:H5:30,F")
+        ),
+        5
+    );
+    // modified only, or made by an earlier operation and then modified or left alone
+    EXPECT_EQ(shape.isElementGenerated(MappedName("Face1;:M;FLT;:H5:7,F")), 0);
+    EXPECT_EQ(shape.isElementGenerated(MappedName("Face1;:M(Face2;K-1;:H5:4,F);FLT;:H5:1a,F")), 0);
+    EXPECT_EQ(
+        shape.isElementGenerated(
+            MappedName("Edge1;:G(Edge2;K-1;:H4:4,E);FLT;:H4:1a,F;:M;FLT;:H5:7,F")
+        ),
+        0
+    );
+    EXPECT_EQ(
+        shape.isElementGenerated(MappedName("Edge1;:G(Edge2;K-1;:H4:4,E);FLT;:H4:1a,F;:H5,F")),
+        0
+    );
+}
+
 // NOLINTEND(readability-magic-numbers,cppcoreguidelines-avoid-magic-numbers)
