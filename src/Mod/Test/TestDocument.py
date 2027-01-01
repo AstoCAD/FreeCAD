@@ -4581,6 +4581,31 @@ class DocumentExpressionCases(unittest.TestCase):
         self.Doc.recompute()
         self.assertEqual(dependent.Value, 3.5)
 
+    def testDeleteSpreadsheetLeavesNoBackLink(self):
+        # a deleted spreadsheet stayed in the InListProp of the objects its cells refer to. Without
+        # undo it is destroyed at once, and whoever walks these links used it (access violation)
+        import Spreadsheet  # noqa: F401, registers the type
+
+        source = self._addValueObject("Source")
+        for undoMode in (1, 0):
+            with self.subTest(undoMode=undoMode):
+                self.Doc.UndoMode = undoMode
+                sheet = self.Doc.addObject("Spreadsheet::Sheet", "Sheet")
+                sheet.set("A1", "=Source.Value")
+                self.Doc.recompute()
+                self.assertEqual(len(source.InListProp), 1)
+                self.Doc.openTransaction("Delete sheet")
+                self.Doc.removeObject(sheet.Name)
+                self.Doc.commitTransaction()
+                self.assertEqual(source.InList, [])
+                self.assertEqual(len(source.InListProp), 0)
+                if undoMode:
+                    self.Doc.undo()
+                    self.assertEqual(len(source.InList), 1)
+                    self.assertEqual(len(source.InListProp), 1)
+                    self.Doc.redo()
+                    self.assertEqual(len(source.InListProp), 0)
+
     def testUndoDeleteThenClearExpressionLeavesNoBackLink(self):
         # undo registered the back links of the restored object twice (from a
         # stale out-list and again from the restored expression); removing the

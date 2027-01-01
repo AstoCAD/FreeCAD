@@ -5918,6 +5918,8 @@ void PropertyXLinkContainer::breakLink(App::DocumentObject* obj, bool clear)
         onBreakLink(key);
         if (!v.second && key->getDocument() == owner->getDocument()) {
             key->_removeBackLink(owner);
+            // the cells of a spreadsheet have no dependencies on single properties
+            key->_removeBackLinkProp(getName(), owner);
         }
     }
     removePropDeps(nullptr, owner);
