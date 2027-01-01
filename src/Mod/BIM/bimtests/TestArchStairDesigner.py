@@ -3085,9 +3085,11 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
         # before: 72 wider than the pitch on the quarter turn, more beside
         # winders at the exit. Those of a straight flight ran on uphill.
         turning = self._flights_turning_left
+        circular = {"FlightType": "Circular", "InnerRadius": 300.0, "Angle": 270.0}
         stairs = (
             # Whether the last flight's nosings fit one pitch on both sides.
             ("straight", [{}], {"FlightLength": 3500.0}, True),
+            ("circular", [circular], {}, True),
             ("landing", turning(2180.0, 1930.0, TurnType="Landing"), {}, False),
             ("quarter turn", turning(1930.0, 1930.0), {}, False),
             ("winders at the exit", turning(2600.0, 1000.0), {}, False),
@@ -3097,14 +3099,18 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
             offset = stair.StringerNosingOffset.Value
             for side, (tips, edges) in boards.items():
                 with self.subTest(stair=name, side=side):
-                    self._assert_edge_keeps_to_the_last_nosing(tips, edges, one_pitch)
-                    # It covers every nosing.
+                    self._assert_edge_keeps_to_the_last_nosing(
+                        tips, edges, one_pitch, name == "circular"
+                    )
+                    # It covers every nosing. The curved board's offset is
+                    # square to the pitch of the path its steps are measured on.
+                    least = 25.0 if name == "circular" else offset
                     for place, top in tips:
                         if place > edges[0][0]:
                             over = self._upper_edge_at(edges, place) - top
-                            self.assertGreater(over, offset - 0.5, place)
+                            self.assertGreater(over, least - 0.5, place)
 
-    def _assert_edge_keeps_to_the_last_nosing(self, tips, edges, one_pitch):
+    def _assert_edge_keeps_to_the_last_nosing(self, tips, edges, one_pitch, circular):
         third, second, last = tips[-3:]
 
         def over(tip):
@@ -3121,8 +3127,9 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
             slope = (at_last - self._upper_edge_at(edges, second[0])) / (last[0] - second[0])
             for place, upper, _lower in edges:
                 if second[0] < place < last[0]:
+                    # Round a curve the places are measured along chords.
                     line = at_last - slope * (last[0] - place)
-                    self.assertAlmostEqual(upper, line, delta=1.0)
+                    self.assertAlmostEqual(upper, line, delta=2.0 if circular else 1.0)
         # Behind the last nosing it turns level, no more than 45 higher.
         behind = [edge for edge in edges if edge[0] >= last[0]]
         level = behind[-1][1]
@@ -3133,7 +3140,7 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
                 self.assertAlmostEqual(upper, level, delta=0.1)
         for first, second in zip(edges, edges[1:]):
             self.assertGreater(second[1], first[1] - 0.01, second[0] - last[0])
-        if one_pitch:
+        if one_pitch and not circular:
             # The lower edge keeps its line to the end.
             first, second = (
                 [edge for edge in edges if edge[0] <= last[0] - back][-1] for back in (900.0, 300.0)
@@ -3143,17 +3150,23 @@ class TestArchStairDesigner(TestArchBase.TestArchBase):
                 if place > second[0]:
                     self.assertAlmostEqual(lower, second[2] + slope * (place - second[0]), delta=1.0)
 
-    def test_level_end_of_a_board_covers_its_tread_behind_a_corner(self):
+    def test_level_end_of_a_board_covers_its_tread_behind_a_corner_and_round_a_curve(self):
         # Steps right behind a corner or a landing, whose board leaves it level
-        # and has no room to climb and turn.
+        # and has no room to climb and turn, and curves whose inner board is far
+        # steeper than the walking line.
         def behind_a_landing(going):
             flights = self._flights_turning_left(1500.0, 900.0, going)
             flights[1].update({"FlightType": "Straight landing", "ExitDirection": "To left"})
             return flights, {"FloorHeight": 1500.0, "NumberOfSteps": 8}
 
+        def curve(radius, angle):
+            return [{"FlightType": "Circular", "InnerRadius": radius, "Angle": angle}], {}
+
         stairs = {
             "two steps behind a landing": behind_a_landing(800.0),
             "one step behind a landing": behind_a_landing(300.0),
+            "a shallow curve": curve(1500.0, 120.0),
+            "a tight curve": curve(150.0, 360.0),
         }
         for name, (flights, settings) in stairs.items():
             _stair, boards = self._boards_over_the_last_tread(*flights, **settings)

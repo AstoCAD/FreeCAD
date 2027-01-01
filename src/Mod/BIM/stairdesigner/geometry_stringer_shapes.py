@@ -19,6 +19,8 @@ from .geometry_helical import (
     _make_sectioned_helical_band_solid,
 )
 
+from .geometry_fairing import FairCurve
+
 from .geometry_stringer_path import (
     PROFILE_MAXIMUM_PITCH,
     STRINGER_TIMBER_BELOW_STEPS,
@@ -32,9 +34,90 @@ from .geometry_stringer_path import (
     _stringer_inward,
     _stringer_section_runs,
     _stringer_slope,
+    levelled_off,
     notched_board_edges,
     stringer_straight_pitch,
 )
+
+
+# How many short climbs a curved board's edge turns level in over the stair's
+# last tread, at most: each is four faces more for the board's later cuts.
+ROUNDING_CLIMBS = 4
+# The least angle such a climb takes: a shorter one is no more than a sliver.
+LEAST_CLIMB = math.radians(0.54)
+
+
+def _even_turns(edge, start, end, count):
+    """Return the places parting ``edge`` from ``start`` to ``end``, where its
+    slope only falls, into ``count`` runs turning by the same angle.
+
+    Of all chords of as many runs, these meet in the smallest corners.
+    """
+
+    first, last = math.atan(edge.slope(start)), math.atan(edge.slope(end))
+    places = [start]
+    for index in range(1, count):
+        angle = first + (last - first) * index / count
+        low, high = start, end
+        for _step in range(40):
+            middle = (low + high) / 2.0
+            if math.atan(edge.slope(middle)) > angle:
+                low = middle
+            else:
+                high = middle
+        places.append((low + high) / 2.0)
+    return [*places, end]
+
+
+def _round_level_end(circular, slope, angles, tops, last_tread):
+    """Return the stations of a curved board ending over the last tread.
+
+    ``angles`` and ``tops`` are the board's own stations, its upper edge
+    climbing at ``slope`` along the path. Behind the last nosing's tip that
+    edge turns level as a flat board's does, in short climbs of one pitch
+    each.
+    """
+
+    profile, path_radius = circular["profile"], circular["path_radius"]
+    direction = 1.0 if profile.sweep > 0.0 else -1.0
+
+    def run(angle):
+        return direction * (angle - profile.start_angle) * path_radius
+
+    at = len(angles) - last_tread.stations_behind - 1
+    nosing, end = run(angles[at]), run(angles[-1])
+    # The heights are measured along the path, the turn along the board,
+    # which is shorter or longer: the nosing stands out as far on both.
+    scale = (profile.inner_radius + profile.outer_radius) / 2.0 / path_radius
+    before = last_tread.tip_before / scale
+    # The tip stays on the board, and behind the nosing before it.
+    before = max(min(before, nosing - run(angles[at - 1]) - 1.0 if at else 0.0), 0.0)
+    tip = nosing - before
+    room = (end - tip) * scale
+    pitch = FairCurve.line(-1.0, 0.0, slope / scale, tops[at] - slope * before)
+    edge = levelled_off(pitch, 0.0, room, last_tread.least)
+    # The turn lies between the edge's first and last knot; before it the
+    # pitch goes on.
+    turned = edge.knots[0] >= 0.0
+    start, stop = (edge.knots[0], edge.knots[-1]) if turned else (0.0, room)
+    least_run = LEAST_CLIMB * path_radius
+    count = int(min(max((stop - start) / scale / least_run, 1.0), ROUNDING_CLIMBS))
+    # The nosings before the tip stand on the same pitch: one close to it is
+    # not missed. The board's own start stays, and then the tip gives way.
+    kept = sum(1 for angle in angles if run(angle) < tip - least_run)
+    if run(angles[0]) < tip:
+        kept = max(kept, 1)
+    angles, tops = list(angles[:kept]), list(tops[:kept])
+    for place in (0.0, *_even_turns(edge, start, stop, count), room):
+        along = tip + place / scale
+        if place == room and len(angles) > kept + 1 and along < run(angles[-1]) + least_run:
+            # The level that is left is too short for a piece of its own.
+            angles.pop()
+            tops.pop()
+        if not angles or along > run(angles[-1]) + 0.9 * least_run:
+            angles.append(profile.start_angle + direction * along / path_radius)
+            tops.append(edge.value(place))
+    return angles, tops
 
 
 def _local_pitches(sections, elevations, side, rear_edge=False):
@@ -213,9 +296,12 @@ def _make_housed_stringer_run(
         True,
     )
     if circular is not None:
-        circular_run = (
-            abs(circular["profile"].sweep) * circular["path_radius"]
-        )
+        sweep = abs(circular["profile"].sweep)
+        if level_end and len(circular["angles"]) > 2:
+            # The last tread is level: its nosing is where the pitch ends.
+            to_nosing = abs(circular["angles"][-2] - circular["angles"][0])
+            sweep = to_nosing if to_nosing > 1e-9 else sweep
+        circular_run = sweep * circular["path_radius"]
         slope = (
             (elevations[-1] - elevations[0]) / circular_run
             if circular_run > 1e-9
@@ -339,16 +425,21 @@ def _make_housed_stringer_run(
                 + profile.sweep
                 + direction * end_angle_extension
             )
-            end_slope = 0.0 if level_end else slope
-            circular_tops.append(tops[-1] + end_slope * end_extension)
+            circular_tops.append(tops[-1] + slope * end_extension)
             circular_bottoms.append(
                 max(
                     tops[-1]
                     - vertical_width
-                    + end_slope * end_extension,
+                    + slope * end_extension,
                     0.0,
                 )
             )
+        if last_tread is not None:
+            angles, circular_tops = _round_level_end(
+                circular, slope, angles, circular_tops, last_tread
+            )
+            # The lower edge turns with the upper one.
+            circular_bottoms = [max(top - vertical_width, 0.0) for top in circular_tops]
         circular_shape = _make_sectioned_helical_band_solid(
             profile,
             angles,
