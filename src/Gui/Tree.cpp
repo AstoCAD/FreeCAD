@@ -3443,6 +3443,13 @@ void TreeWidget::sortDroppedObjects(
     auto sortIntoList = [&sortedObjList, &draggedObjects, underMouseObj, &targetInfo](
                             const std::vector<App::DocumentObject*>& objects
                         ) {
+        // The item under the mouse gives no position when it is no member itself, like the origin
+        // of a part. Then the dropped objects stay where they were added.
+        if (std::ranges::find(objects, underMouseObj) == objects.end()) {
+            sortedObjList = objects;
+            return;
+        }
+
         for (auto* obj : objects) {
             if (obj == underMouseObj) {
                 if (targetInfo.inBottomHalf) {

@@ -574,3 +574,104 @@ class TestTreeContextMenu(unittest.TestCase):
         self._open_menu(other.Label, new_group)
         self.assertEqual(len(other.findObjects("App::DocumentObjectGroup")), 1)
         self.assertEqual(len(self.doc.findObjects("App::DocumentObjectGroup")), 1)
+
+
+class TestTreeDrop(unittest.TestCase):
+    """Objects that are dropped on another item of the tree."""
+
+    def setUp(self):
+        self.params = FreeCAD.ParamGet("User parameter:BaseApp/Preferences/TreeView")
+        self.sync = self.params.GetBool("SyncPlacement", False)
+        self.doc = FreeCAD.newDocument("TestTreeDrop")
+        self.doc.UndoMode = 1
+        self.part = self.doc.addObject("App::Part", "DropPart")
+        self.part.Placement = self._placement(100)
+        self.group = self.doc.addObject("App::DocumentObjectGroup", "DropGroup")
+        self.part.addObject(self.group)
+        self.inner = self._add_box("DropInner", 5)
+        self.part.addObject(self.inner)
+        self.box = self._add_box("DropBox", 7)
+        self.doc.recompute()
+
+    def tearDown(self):
+        self.params.SetBool("SyncPlacement", self.sync)
+        Selection.clearSelection()
+        FreeCAD.closeDocument(self.doc.Name)
+
+    @staticmethod
+    def _placement(x):
+        axis = FreeCAD.Vector(0, 0, 1)
+        return FreeCAD.Placement(FreeCAD.Vector(x, 0, 0), FreeCAD.Rotation(axis, 30))
+
+    def _add_box(self, name, x):
+        box = self.doc.addObject("Part::Box", name)
+        box.Placement = self._placement(x)
+        return box
+
+    @staticmethod
+    def _find_item(label):
+        flags = QtCore.Qt.MatchExactly | QtCore.Qt.MatchRecursive
+        for tree in FreeCADGui.getMainWindow().findChildren(QtWidgets.QTreeWidget):
+            if indexes := tree.model().match(
+                tree.model().index(0, 0), QtCore.Qt.DisplayRole, label, 1, flags
+            ):
+                tree.scrollTo(indexes[0])  # opens the items around it
+                return tree, indexes[0]
+        raise LookupError(label)
+
+    def _drop(self, source, target, height=0.5):
+        """Drags an item onto another one. Returns the text of the error message, if there is one."""
+        messages = []
+
+        def close_message():
+            if message := QtWidgets.QApplication.activeModalWidget():
+                messages.append(message.text())
+                message.close()
+
+        timer = QtCore.QTimer()
+        timer.timeout.connect(close_message)
+        timer.start(50)
+        QtTest.QTest.qWait(300)
+        tree, index = self._find_item(source)
+        tree.selectionModel().select(
+            index,
+            QtCore.QItemSelectionModel.ClearAndSelect | QtCore.QItemSelectionModel.Rows,
+        )
+        QtTest.QTest.qWait(50)
+        tree, index = self._find_item(target)
+        rect = tree.visualRect(index)
+        pos = QtCore.QPoint(rect.left() + 10, rect.top() + int(rect.height() * height))
+        data = QtCore.QMimeData()
+        data.setData("application/x-qabstractitemmodeldatalist", b"")
+        for event_type in (QtGui.QDragEnterEvent, QtGui.QDragMoveEvent, QtGui.QDropEvent):
+            event = event_type(
+                pos,
+                QtCore.Qt.MoveAction | QtCore.Qt.CopyAction | QtCore.Qt.LinkAction,
+                data,
+                QtCore.Qt.LeftButton,
+                QtCore.Qt.NoModifier,
+            )
+            QtWidgets.QApplication.sendEvent(tree.viewport(), event)
+        # These events leave the view in its dragging state, in which the tree is not updated
+        QtWidgets.QApplication.sendEvent(tree.viewport(), QtGui.QDragLeaveEvent())
+        QtTest.QTest.qWait(50)
+        timer.stop()
+        return "".join(messages)
+
+    def test_drop_on_the_origin_of_the_own_part(self):
+        # https://github.com/FreeCAD/FreeCAD/issues/23824
+        # The origin is an item of the part but not in its Group, so sorting the dropped object
+        # next to it took the object out of the part.
+        origin = self.part.Origin.Label
+        for height in (0.1, 0.5, 0.9):
+            for name in ("DropInner", "DropBox"):
+                with self.subTest(height=height, name=name):
+                    self.assertEqual(self._drop(name, origin, height), "")
+                    self.assertIn(self.doc.getObject(name), self.part.Group)
+        self.assertEqual(len(self.part.Group), 3)
+
+    def test_drop_keeps_sorting_between_members(self):
+        self.assertEqual(self._drop("DropInner", "DropGroup", 0.1), "")
+        self.assertEqual(self.part.Group, [self.inner, self.group])
+        self.assertEqual(self._drop("DropBox", "DropInner", 0.9), "")
+        self.assertEqual(self.part.Group, [self.inner, self.box, self.group])
