@@ -30,6 +30,7 @@
 
 #include <BRepBuilderAPI_MakeShape.hxx>
 #include <GeomAbs_SurfaceType.hxx>
+#include <TopoDS_Compound.hxx>
 #include <TopoDS_Edge.hxx>
 #include <TopoDS_Face.hxx>
 #include <TopoDS_Shell.hxx>
@@ -52,6 +53,11 @@ using ShapePairType = std::pair<TopoDS_Shape, TopoDS_Shape>;
 void getFaceEdges(const TopoDS_Face& face, EdgeVectorType& edges);
 void boundaryEdges(const FaceVectorType& faces, EdgeVectorType& edgesOut);
 TopoDS_Shell removeFaces(const TopoDS_Shell& shell, const FaceVectorType& faces);
+
+/// Adds the shapes of this type that lie free in the source compound, or in a compound inside it.
+/// A TopExp_Explorer would also find parts of other shapes, e.g. the vertex a face has where the
+/// tip of a cone touches it, and booleans refuse a compound with a solid and a vertex.
+void addFreeShapes(const TopoDS_Shape& source, TopAbs_ShapeEnum type, TopoDS_Compound& target);
 
 class FaceTypedBase
 {

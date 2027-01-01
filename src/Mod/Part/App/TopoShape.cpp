@@ -3525,25 +3525,8 @@ TopoDS_Shape TopoShape::removeSplitter() const
             }
         }
         // the rest
-        for (xp.Init(_Shape, TopAbs_FACE, TopAbs_SHELL); xp.More(); xp.Next()) {
-            if (!xp.Current().IsNull()) {
-                builder.Add(comp, xp.Current());
-            }
-        }
-        for (xp.Init(_Shape, TopAbs_WIRE, TopAbs_FACE); xp.More(); xp.Next()) {
-            if (!xp.Current().IsNull()) {
-                builder.Add(comp, xp.Current());
-            }
-        }
-        for (xp.Init(_Shape, TopAbs_EDGE, TopAbs_WIRE); xp.More(); xp.Next()) {
-            if (!xp.Current().IsNull()) {
-                builder.Add(comp, xp.Current());
-            }
-        }
-        for (xp.Init(_Shape, TopAbs_VERTEX, TopAbs_EDGE); xp.More(); xp.Next()) {
-            if (!xp.Current().IsNull()) {
-                builder.Add(comp, xp.Current());
-            }
+        for (auto type : {TopAbs_FACE, TopAbs_WIRE, TopAbs_EDGE, TopAbs_VERTEX}) {
+            ModelRefine::addFreeShapes(_Shape, type, comp);
         }
 
         return TopoDS_Shape(std::move(comp));

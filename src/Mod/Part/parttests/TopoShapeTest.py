@@ -861,6 +861,46 @@ class TopoShapeTest(unittest.TestCase, TopoShapeAssertions):
         if compSolid.ElementMapVersion != "":  # Should be '4' as of Mar 2023.
             self.assertEqual(compSolid.ElementMapSize, 78)
 
+    def testRemoveSplitterKeepsVertexInFace(self):
+        """A vertex inside a face stays there, so that the refined shape can be fused (#34662)."""
+        box = Part.makeBox(10, 10, 10)
+        tip = App.Vector(5, 5, 10)
+        other = Part.makeBox(2, 2, 2, App.Vector(9, 9, 9))
+        for name, shape in (
+            # the tip touches the top face from above and from below
+            ("two solids", box.fuse(Part.makeCone(0, 2, 5, tip))),
+            ("one solid", box.cut(Part.makeCone(0, 2, 5, tip, App.Vector(0, 0, -1)))),
+        ):
+            source = self.doc.addObject("Part::Feature", "Source")
+            source.Shape = shape
+            feature = self.doc.addObject("Part::Refine", "Refine")
+            feature.Source = source
+            self.doc.recompute()
+            for how, refined in (("method", shape.removeSplitter()), ("feature", feature.Shape)):
+                with self.subTest(name, how=how):
+                    self.assertEqual(
+                        [sub.ShapeType for sub in refined.SubShapes],
+                        ["Solid"] * len(shape.Solids),
+                    )
+                    fused = refined.fuse(other)
+                    self.assertTrue(fused.isValid())
+                    self.assertAlmostEqual(fused.Volume, shape.Volume + 7, 5)
+
+    def testRemoveSplitterKeepsFreeShapes(self):
+        """What lies free in a compound, or in a compound inside it, is still there afterwards."""
+        vertex = Part.Vertex(50, 0, 0)
+        edge = Part.makeLine(App.Vector(0, 50, 0), App.Vector(1, 50, 0))
+        wire = Part.Wire([edge, Part.makeLine(App.Vector(1, 50, 0), App.Vector(1, 51, 0))])
+        face = Part.makePlane(1, 1, App.Vector(0, 70, 0))
+        inner = Part.Compound([Part.Vertex(80, 0, 0)])
+        refined = Part.Compound(
+            [Part.makeBox(1, 1, 1), vertex, edge, wire, face, inner]
+        ).removeSplitter()
+        self.assertEqual(
+            [sub.ShapeType for sub in refined.SubShapes],
+            ["Solid", "Face", "Wire", "Edge", "Vertex", "Vertex"],
+        )
+
     def testTopoShapeFaceOffset(self):
         # Arrange
         box_toposhape = self.doc.Box1.Shape

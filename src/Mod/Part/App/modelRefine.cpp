@@ -60,6 +60,7 @@
 #include <TColStd_Array1OfReal.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Compound.hxx>
+#include <TopoDS_Iterator.hxx>
 #include <TopoDS_Shape.hxx>
 #include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
@@ -1405,6 +1406,22 @@ void FaceUniter::fixOrientation(const TopoDS_Shell& shell)
     }
 }
 
+void ModelRefine::addFreeShapes(
+    const TopoDS_Shape& source,
+    TopAbs_ShapeEnum type,
+    TopoDS_Compound& target
+)
+{
+    for (TopoDS_Iterator it(source); it.More(); it.Next()) {
+        if (it.Value().ShapeType() == TopAbs_COMPOUND) {
+            addFreeShapes(it.Value(), type, target);
+        }
+        else if (it.Value().ShapeType() == type) {
+            BRep_Builder().Add(target, it.Value());
+        }
+    }
+}
+
 /////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 // BRepBuilderAPI_RefineModel implement a way to log all modifications on the faces
@@ -1495,25 +1512,8 @@ void Part::BRepBuilderAPI_RefineModel::Build(const Message_ProgressRange&)
             }
         }
         // the rest
-        for (xp.Init(myShape, TopAbs_FACE, TopAbs_SHELL); xp.More(); xp.Next()) {
-            if (!xp.Current().IsNull()) {
-                builder.Add(comp, xp.Current());
-            }
-        }
-        for (xp.Init(myShape, TopAbs_WIRE, TopAbs_FACE); xp.More(); xp.Next()) {
-            if (!xp.Current().IsNull()) {
-                builder.Add(comp, xp.Current());
-            }
-        }
-        for (xp.Init(myShape, TopAbs_EDGE, TopAbs_WIRE); xp.More(); xp.Next()) {
-            if (!xp.Current().IsNull()) {
-                builder.Add(comp, xp.Current());
-            }
-        }
-        for (xp.Init(myShape, TopAbs_VERTEX, TopAbs_EDGE); xp.More(); xp.Next()) {
-            if (!xp.Current().IsNull()) {
-                builder.Add(comp, xp.Current());
-            }
+        for (auto type : {TopAbs_FACE, TopAbs_WIRE, TopAbs_EDGE, TopAbs_VERTEX}) {
+            ModelRefine::addFreeShapes(myShape, type, comp);
         }
 
         myShape = comp;
