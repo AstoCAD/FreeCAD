@@ -33,3 +33,29 @@ class TestArchSchedule(TestArchBase.TestArchBase):
         obj = Arch.makeSchedule()
         self.assertIsNotNone(obj, "makeSchedule failed to create an object")
         self.assertEqual(obj.Label, "Schedule", "Incorrect default label for Schedule")
+
+    def test_numbers_as_text(self):
+        """A text property that holds a number is listed like any other text."""
+        for tags in (("1", "2"), ("1.5", "W2")):
+            with self.subTest(tags=tags):
+                walls = []
+                for tag in tags:
+                    wall = Arch.makeWall(None, 1000, 200, 3000)
+                    wall.Tag = tag
+                    walls.append(wall)
+                schedule = Arch.makeSchedule()
+                schedule.Operation = ["Walls", "Tags"]
+                schedule.Value = ["Count", "Tag"]
+                schedule.Unit = ["", ""]
+                schedule.Objects = [";".join(wall.Name for wall in walls)] * 2
+                schedule.Filter = ["IfcType:Wall"] * 2
+                schedule.DetailedResults = True
+                self.document.recompute()
+
+                self.assertTrue(schedule.isValid())
+                values = list(schedule.Proxy.data.values())
+                self.assertIn("2", values)
+                for wall, tag in zip(walls, tags):
+                    row = f"{wall.Name} ({wall.Label})"
+                    cell = next(key for key, value in schedule.Proxy.data.items() if value == row)
+                    self.assertEqual(schedule.Proxy.data["B" + cell[1:]], tag)
