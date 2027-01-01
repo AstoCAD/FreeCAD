@@ -700,3 +700,30 @@ class TestTreeDrop(unittest.TestCase):
                 self.assertNotIn(self.box, self.part.Group)
                 self._assert_position(self.box, local)
                 root.removeObject(self.box)
+
+    def test_drop_into_the_object_of_an_input_property(self):
+        # https://github.com/FreeCAD/FreeCAD/issues/35339
+        params = FreeCAD.ParamGet("User parameter:BaseApp/Preferences/General")
+        fine_grained = params.GetBool("FineGrainedRecompute", True)
+        self.addCleanup(params.SetBool, "FineGrainedRecompute", fine_grained)
+        params.SetBool("FineGrainedRecompute", True)
+
+        compound = self.doc.addObject("Part::Compound", "DropCompound")
+        for target in (compound, self.group, self.part):
+            target.addProperty("App::PropertyLength", "Height")
+            target.Height = 12
+            box = self._add_box("Reads" + target.Name, 0)
+            box.setExpression("Height", target.Name + ".Height")
+            self.doc.recompute()
+
+            # a normal property makes the box depend on its container
+            self._drop(box.Name, target.Name)
+            self.assertNotIn(target, box.InList)
+
+            target.setPropertyStatus("Height", "Input")
+            self.assertEqual(self._drop(box.Name, target.Name), "")
+            self.assertIn(target, box.InList)
+            target.Height = 15
+            self.doc.recompute()
+            self.assertEqual(box.Height.Value, 15)
+            self.assertTrue(box.isValid() and target.isValid())

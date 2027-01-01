@@ -3214,7 +3214,7 @@ bool TreeWidget::dropInObject(
                 }
             }
 
-            if (inList.contains(obj)) {
+            if (!parentObj->testIfLinkDAGCompatible(obj)) {
                 FC_THROWM(Base::RuntimeError, "Dependency loop detected for " << obj->getFullName());
             }
 

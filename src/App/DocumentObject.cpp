@@ -755,9 +755,35 @@ bool DocumentObject::testIfLinkDAGCompatible(DocumentObject* linkTo) const
     return this->testIfLinkDAGCompatible(linkTo_in_vector);
 }
 
+// helper for testIfLinkDAGCompatible(): all objects that directly or indirectly depend on obj
+static std::set<DocumentObject*> getDependentObjects(const DocumentObject* obj)
+{
+    if (!GetApplication().isFineGrainedRecomputeEnabled()) {
+        return obj->getInListEx(true);
+    }
+
+    // An expression that only refers to an input property does not depend on the object that has
+    // this property, see Document::getDependencyList() and PropertyExpressionEngine.
+    std::set<DocumentObject*> dependents;
+    std::stack<const DocumentObject*> pendings;
+    pendings.push(obj);
+    while (!pendings.empty()) {
+        auto current = pendings.top();
+        pendings.pop();
+        for (const auto& edge : current->getInListProp()) {
+            if (edge.fromObj && edge.fromObj->isAttachedToDocument()
+                && !current->isInputProperty(edge.toProp)
+                && dependents.insert(edge.fromObj).second) {
+                pendings.push(edge.fromObj);
+            }
+        }
+    }
+    return dependents;
+}
+
 bool DocumentObject::testIfLinkDAGCompatible(const std::vector<DocumentObject*>& linksTo) const
 {
-    auto inLists = getInListEx(true);
+    auto inLists = getDependentObjects(this);
     inLists.emplace(const_cast<DocumentObject*>(this));
     for (auto obj : linksTo) {
         if (inLists.contains(obj)) {

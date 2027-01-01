@@ -543,6 +543,45 @@ class FineGrainedRecomputeCases(unittest.TestCase):
         self.Doc.removeObject(part.Name)
 
     @finegrained((True, False))
+    def testAddObjectThatReadsInputPropertyOfGroup(self):
+        # https://github.com/FreeCAD/FreeCAD/issues/35339
+        # Only in fine-grained mode an object can be put into a group after it refers to an input
+        # property of this group, as it can refer to it when it is already in the group.
+        for typeId in ("App::DocumentObjectGroup", "App::Part"):
+            with self.subTest(typeId=typeId):
+                # arrange
+                group = self.Doc.addObject(typeId, "Group")
+                cube = self.Doc.addObject("Part::Box", "Cube")
+                group.addProperty("App::PropertyLength", "Length", "Params")
+                group.Length = "10 mm"
+                cube.setExpression("Length", group.Name + ".Length")
+                self.Doc.recompute()
+
+                # a reference to any other property is a dependency
+                with self.assertRaises(FreeCAD.Base.FreeCADError):
+                    group.addObject(cube)
+                self.assertEqual(group.Group, [])
+
+                # activate / assert
+                group.setPropertyStatus("Length", ["Input"])
+                if self.fineGrained:
+                    self.assertEqual(group.addObject(cube), [cube])
+                    group.Group = []
+                    group.Group = [cube]
+                    self.assertEqual(group.Group, [cube])
+                    group.Length = "20 mm"
+                    self.assertGreater(self.Doc.recompute(), 0)
+                    self.assertEqual(cube.Length.Value, 20.0)
+                else:
+                    with self.assertRaises(FreeCAD.Base.FreeCADError):
+                        group.addObject(cube)
+                    self.assertEqual(group.Group, [])
+
+                # teardown
+                self.Doc.removeObject(cube.Name)
+                self.Doc.removeObject(group.Name)
+
+    @finegrained((True, False))
     def testCyclicDependency(self):
         # arrange
         part = self.Doc.addObject("App::Part", "Part")

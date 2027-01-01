@@ -169,7 +169,7 @@ bool ViewProviderGroupExtension::extensionCanDropObject(App::DocumentObject* obj
 
     // Check for possible cyclic dependencies if we allowed to drop the object
     const auto& list = obj->getOutList();
-    if (std::ranges::find(list, extobj) != list.end()) {
+    if (std::ranges::find(list, extobj) != list.end() && !extobj->testIfLinkDAGCompatible(obj)) {
         Base::Console().warning("Do not add cyclic dependency to {}\n", extobj->Label.getValue());
         return false;
     }
