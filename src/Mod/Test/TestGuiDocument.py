@@ -435,6 +435,49 @@ class TestGuiDocument(unittest.TestCase):
             finally:
                 FreeCAD.closeDocument(hidden_doc.Name)
 
+    def testDeleteCopyOnChangeLinkKeepsReferencedObjects(self):
+        # https://github.com/FreeCAD/FreeCAD/issues/13501
+        # The private copies go with the link, the objects that the copies refer to stay.
+        other = self.doc.addObject("App::FeaturePython", "Other")
+        other.addProperty("App::PropertyFloat", "Value")
+        other.Value = 7.0
+        source = self.doc.addObject("App::Part", "Source")
+        source.addObject(self.doc.addObject("App::FeaturePython", "Inner"))
+        source.addProperty("App::PropertyFloat", "Free")
+        source.addProperty("App::PropertyFloat", "Config")
+        source.setPropertyStatus("Config", "CopyOnChange")
+        self.doc.recompute()
+        before = {obj.Name for obj in self.doc.Objects}
+
+        link = self.doc.addObject("App::Link", "Link")
+        link.LinkedObject = source
+        self.doc.recompute()
+        link.LinkCopyOnChange = "Owned"
+        self.doc.recompute()
+        copy = link.LinkedObject
+        self.assertNotEqual(copy, source)
+        copy.setExpression("Free", "Other.Value")
+        # an object that the user puts into the private copy goes with it
+        copy.addObject(self.doc.addObject("App::FeaturePython", "Added"))
+        self.doc.recompute()
+        self.assertEqual(copy.Free, 7.0)
+        names = {obj.Name for obj in self.doc.Objects}
+        self.doc.clearUndos()
+
+        FreeCADGui.Selection.clearSelection()
+        self.addCleanup(FreeCADGui.Selection.clearSelection)
+        FreeCADGui.Selection.addSelection(link)
+        FreeCADGui.runCommand("Std_Delete", 0)
+
+        self.assertEqual({obj.Name for obj in self.doc.Objects}, before)
+
+        self.doc.undo()
+        self.assertEqual({obj.Name for obj in self.doc.Objects}, names)
+        copy = self.doc.getObject("Link").LinkedObject
+        self.assertEqual(copy.ExpressionEngine, [("Free", "Other.Value")])
+        self.doc.redo()
+        self.assertEqual({obj.Name for obj in self.doc.Objects}, before)
+
     def testViewObjectRequiresMainThread(self):
         obj = self.doc.addObject("App::FeaturePython", "ThreadGuard")
 

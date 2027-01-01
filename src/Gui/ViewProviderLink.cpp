@@ -57,6 +57,7 @@
 #include <boost/range.hpp>
 #include <App/ElementNamingUtils.h>
 #include <App/Document.h>
+#include <App/GeoFeatureGroupExtension.h>
 #include <App/SuppressibleExtension.h>
 #include <Base/BoundBoxPy.h>
 #include <Base/MatrixPy.h>
@@ -2961,9 +2962,32 @@ bool ViewProviderLink::onDelete(const std::vector<std::string>&)
         auto linked = ext->getLinkedObjectValue();
         auto doc = ext->getContainer()->getDocument();
         if (linked->getDocument() == doc) {
+            // The private copies made by the link are the elements of its copy-on-change group.
+            // Only they and what was put into them belong to the link. Other objects that a copy
+            // depends on, e.g. through an expression, must stay.
+            std::vector<App::DocumentObject*> copies;
+            if (auto group = freecad_cast<App::LinkGroup*>(ext->getLinkCopyOnChangeGroupValue())) {
+                copies = group->ElementList.getValues();
+            }
+            auto belongsToLink = [&copies](App::DocumentObject* obj) {
+                if (copies.empty()) {
+                    return true;  // made before the copies were recorded in a group
+                }
+                // Ask for the groups that really hold the object. getFirstParent() also returns a
+                // part that only refers to the object, e.g. in an expression.
+                std::set<App::DocumentObject*> visited;
+                while (obj && visited.insert(obj).second) {
+                    if (std::ranges::find(copies, obj) != copies.end()) {
+                        return true;
+                    }
+                    auto group = App::GroupExtension::getGroupOfObject(obj);
+                    obj = group ? group : App::GeoFeatureGroupExtension::getGroupOfObject(obj);
+                }
+                return false;
+            };
             std::deque<std::string> objs;
             for (auto obj : ext->getOnChangeCopyObjects(nullptr, linked)) {
-                if (obj->getDocument() == doc) {
+                if (obj->getDocument() == doc && belongsToLink(obj)) {
                     // getOnChangeCopyObjects() returns object in depending
                     // order. So we delete it in reverse to avoid error
                     // reported by some parent object failing to find child
