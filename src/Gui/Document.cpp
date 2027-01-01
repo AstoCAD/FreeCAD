@@ -797,6 +797,19 @@ void Document::setEditingTransform(const Base::Matrix4D& mat)
 
 void Document::resetEdit()
 {
+    // An object that is edited through a link of another document is in edit mode there. Whoever
+    // closes the edit mode, e.g. its dialog, only knows the object and so the document it is in.
+    // The dialog is shown with the document in edit mode, so this is the active one. Others keep
+    // their edit mode: this function is often called a second time, e.g. by the Esc key.
+    auto editDoc = Application::Instance->activeDocument();
+    if (!d->_editViewProvider && editDoc && editDoc != this) {
+        auto vp = freecad_cast<ViewProviderDocumentObject*>(editDoc->getEditViewProvider());
+        if (vp && vp->getDocument() == this) {
+            editDoc->resetEdit();
+            return;
+        }
+    }
+
     bool vpIsNotNull = d->_editViewProvider != nullptr;
     bool vpHasChanged = d->_editViewProvider != d->_editViewProviderPrevious;
     int modeToRestore = d->_editModePrevious;

@@ -418,6 +418,70 @@ class TestGuiDocument(unittest.TestCase):
 
         self.assertTrue(True)
 
+    def testResetEditOfObjectInLinkedDocument(self):
+        # https://github.com/FreeCAD/FreeCAD/issues/35038
+        # An object that is edited through a link of another document is in edit mode there. Its
+        # task dialog resets the edit mode of the document the object is in.
+        class ViewProvider:
+            def __init__(self, vobj):
+                self.editing = False
+                vobj.Proxy = self
+
+            def setEdit(self, vobj, mode):
+                self.editing = True
+                return True
+
+            def unsetEdit(self, vobj, mode):
+                self.editing = False
+                return True
+
+        def add(doc):
+            obj = doc.addObject("App::FeaturePython", "Object")
+            return obj, ViewProvider(obj.ViewObject)
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            self.doc.saveAs(os.path.join(temp_dir, "linked.FCStd"))
+            linked = self.doc
+            linked_gui = FreeCADGui.getDocument(linked.Name)
+            obj, proxy = add(linked)
+            own, own_proxy = add(linked)
+            doc = FreeCAD.newDocument("TestDocWithLink")
+            self.addCleanup(FreeCAD.closeDocument, doc.Name)
+            doc.saveAs(os.path.join(temp_dir, "links.FCStd"))
+            gui = FreeCADGui.getDocument(doc.Name)
+            part = doc.addObject("App::Part", "Part")
+            link = doc.addObject("App::Link", "Link")
+            link.LinkedObject = obj
+            part.addObject(link)
+            other, other_proxy = add(doc)
+
+            self.assertTrue(gui.setEdit(part, 0, "Link."))
+            self.assertTrue(proxy.editing)
+            linked_gui.resetEdit()
+            self.assertFalse(proxy.editing)
+            self.assertIsNone(gui.getInEdit())
+
+            # an object of the document with the link stays in edit mode
+            self.assertTrue(gui.setEdit(other, 0))
+            linked_gui.resetEdit()
+            self.assertTrue(other_proxy.editing)
+            gui.resetEdit()
+            self.assertFalse(other_proxy.editing)
+
+            # the edit mode of the document itself comes first
+            self.assertTrue(gui.setEdit(part, 0, "Link."))
+            self.assertTrue(linked_gui.setEdit(own, 0))
+            linked_gui.resetEdit()
+            self.assertFalse(own_proxy.editing)
+            self.assertTrue(proxy.editing)
+            # a second call, as the Esc key makes, does not end the edit mode of a document that is
+            # not the active one
+            self.assertEqual(FreeCADGui.ActiveDocument.Document.Name, linked.Name)
+            linked_gui.resetEdit()
+            self.assertTrue(proxy.editing)
+            gui.resetEdit()
+            self.assertFalse(proxy.editing)
+
     def testIssue33181(self):
         self.doc.addObject("App::FeaturePython", "Object")
 
