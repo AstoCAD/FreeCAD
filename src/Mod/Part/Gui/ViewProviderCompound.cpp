@@ -29,6 +29,7 @@
 #include <algorithm>
 
 #include <App/Document.h>
+#include <App/Link.h>
 #include <Gui/Application.h>
 #include <Gui/Document.h>
 #include <Gui/MainWindow.h>
@@ -39,6 +40,21 @@
 
 
 using namespace PartGui;
+
+namespace
+{
+/// Tells whether the object is a shape, or a link (also a link array) to one
+bool hasOwnShape(const App::DocumentObject* obj)
+{
+    // A link array resolves to itself: look at the object that it repeats
+    if (const auto* link = obj->getExtensionByType<App::LinkBaseExtension>(true)) {
+        if (const auto* linked = link->getTrueLinkedObject(true)) {
+            obj = linked;
+        }
+    }
+    return obj->isDerivedFrom<Part::Feature>();
+}
+}  // namespace
 
 PROPERTY_SOURCE(PartGui::ViewProviderCompound, PartGui::ViewProviderPart)
 
@@ -225,7 +241,7 @@ bool ViewProviderCompound::canDragObjects() const
 
 bool ViewProviderCompound::canDragObject(App::DocumentObject* obj) const
 {
-    return obj->isDerivedFrom<Part::Feature>();
+    return hasOwnShape(obj);
 }
 
 void ViewProviderCompound::dragObject(App::DocumentObject* obj)
@@ -248,7 +264,7 @@ bool ViewProviderCompound::canDropObjects() const
 
 bool ViewProviderCompound::canDropObject(App::DocumentObject* obj) const
 {
-    return obj->isDerivedFrom<Part::Feature>();
+    return hasOwnShape(obj);
 }
 
 void ViewProviderCompound::dropObject(App::DocumentObject* obj)
