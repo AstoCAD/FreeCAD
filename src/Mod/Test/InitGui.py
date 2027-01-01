@@ -175,4 +175,5 @@ FreeCAD.__unit_test__ += [
     "TestAddonManagerProxyGui",
     "TestNewObjectTaskDialogGui",
     "TestPropertyGroupIndicatorGui",
+    "TestNotificationAreaGui",
 ]

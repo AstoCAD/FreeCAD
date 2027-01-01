@@ -82,6 +82,7 @@ SET(Test_SRCS
     TestAddonManagerProxyGui.py
     TestNewObjectTaskDialogGui.py
     TestPropertyGroupIndicatorGui.py
+    TestNotificationAreaGui.py
     TestRecordedCommandImportsGui.py
     TestWorkbenchSelectorGui.py
     TestRubberbandSelection.py

@@ -25,6 +25,7 @@
 #include <QActionEvent>
 #include <QApplication>
 #include <QEvent>
+#include <QFontMetrics>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QMenu>
@@ -36,6 +37,7 @@
 #include <QTreeWidget>
 #include <QDockWidget>
 #include <QWidgetAction>
+#include <algorithm>
 #include <memory>
 #include <mutex>
 
@@ -322,6 +324,29 @@ void NotificationAreaObserver::sendLog(
 }
 
 
+/// Returns the start of the text that fits into the given number of rows of the given width, with
+/// an ellipsis at the end when something was left out
+static QString firstRows(const QString& text, const QFontMetrics& metrics, int width, int rows)
+{
+    QStringList shown;
+    const QStringList lines = text.split(QLatin1Char('\n'));
+    for (const QString& line : lines) {
+        if (rows == 0) {
+            shown.last() += QChar(0x2026);
+            break;
+        }
+        // a long line is wrapped
+        const int needed = std::max(1, (metrics.horizontalAdvance(line) + width - 1) / width);
+        if (needed > rows) {
+            shown << metrics.elidedText(line, Qt::ElideRight, rows * width);
+            break;
+        }
+        shown << line;
+        rows -= needed;
+    }
+    return shown.join(QLatin1Char('\n'));
+}
+
 /******************* Notification Widget *******************************************************/
 
 /** Specialised Item class for the Widget notifications/errors/warnings
@@ -450,17 +475,34 @@ public:
 
     QString getMessage() const
     {
-        if (repetitions == 0) {
-            return msg;
+        return withRepetitions(msg);
+    }
+
+    /// The message for the non-intrusive notification. Of a long error or warning only the first
+    /// two rows are returned: the notifications widget and the report view show the whole text.
+    /// User notifications are never shortened, they do not appear in the report view.
+    QString getShortMessage(const QFontMetrics& metrics, int width) const
+    {
+        constexpr int maxRows = 2;
+
+        if (isType(Base::LogStyle::Error) || isType(Base::LogStyle::Warning)) {
+            return withRepetitions(firstRows(msg, metrics, width, maxRows));
         }
-        else {
-            return msg + QObject::tr(" (%1 times)").arg(repetitions + 1);
-        }
+        return getMessage();
     }
 
     const QString& getNotifier()
     {
         return notifierName;
+    }
+
+private:
+    QString withRepetitions(const QString& text) const
+    {
+        if (repetitions == 0) {
+            return text;
+        }
+        return text + QObject::tr(" (%1 times)").arg(repetitions + 1);
     }
 
 private:
@@ -1244,6 +1286,11 @@ void NotificationArea::showInNotificationArea()
                         );
         }
 
+        const QFontMetrics metrics(NotificationBox::font());
+        // Icon column and padding of the table cells, see the style above
+        constexpr int usedWidth = 16 + 3 * 2 * 15;
+        constexpr int minimumMessageWidth = 200;
+
         int i = 0;
 
         // NOLINTNEXTLINE
@@ -1267,8 +1314,16 @@ void NotificationArea::showInNotificationArea()
                     iconstr = QStringLiteral(":/icons/info.svg");
                 }
 
-                QString tmpmessage
-                    = convertFromPlainText(item->getMessage(), Qt::WhiteSpaceMode::WhiteSpaceNormal);
+                const int messageWidth = std::max(
+                    minimumMessageWidth,
+                    pImp->notificationWidth - usedWidth
+                        - metrics.horizontalAdvance(item->getNotifier())
+                );
+
+                QString tmpmessage = convertFromPlainText(
+                    item->getShortMessage(metrics, messageWidth),
+                    Qt::WhiteSpaceMode::WhiteSpaceNormal
+                );
 
                 msgw += QStringLiteral(
                             "                                                                                   \
