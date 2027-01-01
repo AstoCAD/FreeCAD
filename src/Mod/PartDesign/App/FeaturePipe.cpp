@@ -621,8 +621,10 @@ App::DocumentObjectExecReturn* Pipe::execute()
         }
 
         TopoShape solid = getSolid(boolOp);
-        // lets check if the result is a solid
-        if (solid.isNull()) {
+        // lets check if the result is a solid. A pipe that intersects itself can make the fusion
+        // return an empty compound: adding to a solid never leaves nothing.
+        const bool isUnion = getBooleanOperation() == BooleanOperation::Union;
+        if (solid.isNull() || (isUnion && !solid.hasSubShape(TopAbs_SOLID))) {
             return new App::DocumentObjectExecReturn(
                 QT_TRANSLATE_NOOP("Exception", "Resulting shape is not a solid")
             );

@@ -223,6 +223,39 @@ class TestPipe(unittest.TestCase):
         self.assertTrue(self.AdditivePipe.isValid(), self.AdditivePipe.getStatusString())
         self.assertAlmostEqual(self.AdditivePipe.Shape.Volume, 4.0)
 
+    def testSelfIntersectingPipeIsAnError(self):
+        # https://github.com/FreeCAD/FreeCAD/issues/21699
+        # The pipe turns inside out at the top of the path and the fusion with the base is empty.
+        # The body must not disappear without an error.
+        body = self.Doc.addObject("PartDesign::Body", "Body")
+        baseSketch = body.newObject("Sketcher::SketchObject", "BaseSketch")
+        TestSketcherApp.CreateRectangleSketch(baseSketch, (-50, -10), (100, 20))
+        pad = body.newObject("PartDesign::Pad", "Pad")
+        pad.Profile = baseSketch
+        pad.Length = 5
+        profile = body.newObject("Sketcher::SketchObject", "Profile")
+        TestSketcherApp.CreateCircleSketch(profile, (-35.25, 0), 3)
+        spine = body.newObject("Sketcher::SketchObject", "Spine")
+        spine.Placement.Rotation = App.Rotation(App.Vector(1, 0, 0), 90)
+        points = [(-35.25, 0), (-35.25, 75), (0, 175), (35.25, 75), (35.25, 0)]
+        points = [App.Vector(x, y, 0) for x, y in points]
+        for start, end in zip(points, points[1:]):
+            spine.addGeometry(Part.LineSegment(start, end), False)
+        self.Doc.recompute()
+        pipe = body.newObject("PartDesign::AdditivePipe", "AdditivePipe")
+        pipe.Profile = profile
+        pipe.Spine = spine
+        pipe.Transition = "Transformed"
+        self.Doc.recompute()
+        self.assertFalse(pipe.isValid())
+        self.assertIn("Resulting shape is not a solid", pipe.getStatusString())
+
+        # The same path is fine with a transition that makes a clean corner
+        pipe.Transition = "Right corner"
+        self.Doc.recompute()
+        self.assertTrue(pipe.isValid(), pipe.getStatusString())
+        self.assertGreater(pipe.Shape.Volume, pad.Shape.Volume)
+
     def tearDown(self):
         # closing doc
         FreeCAD.closeDocument("PartDesignTestPipe")
