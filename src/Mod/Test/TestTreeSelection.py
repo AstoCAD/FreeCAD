@@ -675,3 +675,28 @@ class TestTreeDrop(unittest.TestCase):
         self.assertEqual(self.part.Group, [self.inner, self.group])
         self.assertEqual(self._drop("DropBox", "DropInner", 0.9), "")
         self.assertEqual(self.part.Group, [self.inner, self.box, self.group])
+
+    def _assert_position(self, obj, expected):
+        position = obj.getGlobalPlacement().Base
+        self.assertLess(position.distanceToPoint(expected), 1e-7, (position, expected))
+
+    def test_sync_placement_with_groups(self):
+        # https://github.com/FreeCAD/FreeCAD/issues/19659
+        # A plain group has no placement, but the part around it has one.
+        root = self.doc.addObject("App::DocumentObjectGroup", "DropRoot")
+        for sync in (True, False):
+            with self.subTest(sync=sync):
+                self.params.SetBool("SyncPlacement", sync)
+                self.box.Placement = self._placement(7)
+                local = self.box.Placement.Base
+                self.assertEqual(self._drop("DropBox", "DropGroup"), "")
+                self.assertIn(self.box, self.group.Group)
+                self.assertIn(self.box, self.part.Group)
+                inside = self.part.Placement.multVec(local)
+                self._assert_position(self.box, local if sync else inside)
+
+                self.assertEqual(self._drop("DropBox", "DropRoot"), "")
+                self.assertEqual(root.Group, [self.box])
+                self.assertNotIn(self.box, self.part.Group)
+                self._assert_position(self.box, local)
+                root.removeObject(self.box)

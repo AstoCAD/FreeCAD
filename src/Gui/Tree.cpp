@@ -3005,7 +3005,11 @@ bool TreeWidget::dropInObject(
         );
     }
 
-    bool syncPlacement = TreeParams::getSyncPlacement() && targetItemObj->isGroup();
+    // isGroup() knows a plain group only below a link. It changes the coordinate system of the
+    // dropped object as well when one of them is inside a part and the other one is not.
+    bool syncPlacement = TreeParams::getSyncPlacement()
+        && (targetItemObj->isGroup()
+            || targetObj->hasExtension(App::GroupExtension::getExtensionClassTypeId()));
     bool setSelection = true;
     std::vector<App::DocumentObject*> draggedObjects;
     std::vector<std::pair<App::DocumentObject*, std::string>> droppedObjects;
